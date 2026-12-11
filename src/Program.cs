@@ -17,7 +17,7 @@ namespace QiDian
 {
     public static class App
     {
-        public const string Version = "1.11.1";
+        public const string Version = "1.11.2";
         const string MutexName = "QiDianStartupManager.SingleInstance";
         const string WakeName = "QiDianStartupManager.Wake";
         const string QuitName = "QiDianStartupManager.Quit";
@@ -413,9 +413,11 @@ namespace QiDian
         public static void Quit()
         {
             _quitting = true;
+            long tQuit = Prof.Now;
             try { if (Tray != null) { Tray.Dispose(); Tray = null; } } catch { }
             try { if (_wake != null) { _wake.Dispose(); _wake = null; } } catch { }
             try { if (_mutex != null) { try { _mutex.ReleaseMutex(); } catch { } _mutex.Dispose(); _mutex = null; } } catch { }
+            Prof.Span("退出·清理", tQuit);
             if (_app != null) { try { _app.Shutdown(); } catch { } }
         }
 
@@ -528,112 +530,73 @@ namespace QiDian
         readonly Action _open, _settings, _log, _rescan, _auto, _quit;
 
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-        struct HookPoint { public int X; public int Y; }
+        struct CursorPoint { public int X; public int Y; }
 
-        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-        struct HookMouse { public HookPoint Pt; public uint MouseData; public uint Flags; public uint Time; public IntPtr Extra; }
+        // 只读按键与光标状态，绝不接管输入：全局低级钩子会把每一个鼠标事件串行送进本进程，
+        // 本进程一忙或者正在退出，整台机器的指针就会顿住——这里之前就是「启动/退出时鼠标卡一下」的来源。
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern short GetAsyncKeyState(int vKey);
 
-        delegate IntPtr MouseHookProc(int nCode, IntPtr wParam, IntPtr lParam);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool GetCursorPos(out CursorPoint p);
 
-        delegate IntPtr KeyboardHookProc(int nCode, IntPtr wParam, IntPtr lParam);
-
-        const int WH_MOUSE_LL = 14;
-        const int WH_KEYBOARD_LL = 13;
-        const int WM_LBUTTONDOWN = 0x0201;
-        const int WM_RBUTTONDOWN = 0x0204;
-        const int WM_KEYDOWN = 0x0100;
-        const int WM_SYSKEYDOWN = 0x0104;
+        const int VK_LBUTTON = 0x01;
+        const int VK_RBUTTON = 0x02;
         const int VK_ESCAPE = 0x1B;
 
-        [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
-        static extern IntPtr SetWindowsHookEx(int idHook, MouseHookProc lpfn, IntPtr hMod, uint threadId);
-
-        [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true, EntryPoint = "SetWindowsHookExW")]
-        static extern IntPtr SetWindowsHookExKb(int idHook, KeyboardHookProc lpfn, IntPtr hMod, uint threadId);
-
-        [System.Runtime.InteropServices.DllImport("user32.dll")]
-        static extern bool UnhookWindowsHookEx(IntPtr hook);
-
-        [System.Runtime.InteropServices.DllImport("user32.dll")]
-        static extern IntPtr CallNextHookEx(IntPtr hook, int nCode, IntPtr wParam, IntPtr lParam);
-
-        IntPtr _hook;
-        MouseHookProc _hookProc;
-        IntPtr _kbHook;
-        KeyboardHookProc _kbProc;
+        System.Windows.Threading.DispatcherTimer _dismissWatch;
+        bool _watchPrimed;
         Rect _menuRect;
 
         /// <summary>
-        /// 全局鼠标钩子：菜单弹出时软件通常不是前台窗口，WPF 靠失活关闭在这条路上不生效，
-        /// 所以自己看鼠标按下位置——点在菜单矩形外就收起来。
+        /// 收起菜单靠 60 ms 轮询，不装 SetWindowsHookEx。
+        /// 全局低级钩子（WH_MOUSE_LL / WH_KEYBOARD_LL）会把系统里每一个鼠标键盘事件先同步投给本进程，
+        /// 本进程一忙（扫描、布局）或者正在退出，整台机器的指针就会顿住——之前「启动/退出时鼠标卡一下」就是它。
+        /// 这里只用 GetAsyncKeyState / GetCursorPos 看状态，输入链路完全不经过我们。
         /// </summary>
         void InstallDismissHook(ContextMenu cm)
         {
             RemoveDismissHook();
             try
             {
-                var o = cm.PointToScreen(new Point(0, 0));
-                _menuRect = new Rect(o.X, o.Y, cm.ActualWidth, cm.ActualHeight);
-                _hookProc = HookCallback;
-                _hook = SetWindowsHookEx(WH_MOUSE_LL, _hookProc, IntPtr.Zero, 0);
-                _kbProc = KeyboardCallback;
-                _kbHook = SetWindowsHookExKb(WH_KEYBOARD_LL, _kbProc, IntPtr.Zero, 0);
-                if (_hook == IntPtr.Zero)
-                {
-                    // 钩子装不上就别常开了，退回系统自己的关闭逻辑，免得关不掉
-                    cm.StaysOpen = false;
-                    AppPaths.Log("托盘菜单：鼠标钩子安装失败 code=" + System.Runtime.InteropServices.Marshal.GetLastWin32Error());
-                }
+                Point o = cm.PointToScreen(new Point(0, 0));
+                Point e = cm.PointToScreen(new Point(cm.ActualWidth, cm.ActualHeight));
+                _menuRect = new Rect(o, e);   // 两个点都是设备像素，避免高 DPI 下宽高按 DIP 算偏小
+                _watchPrimed = false;
+                _dismissWatch = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Background);
+                _dismissWatch.Interval = TimeSpan.FromMilliseconds(60);
+                _dismissWatch.Tick += (s, a) => DismissTick();
+                _dismissWatch.Start();
             }
-            catch (Exception ex) { AppPaths.Log(ex, "托盘菜单钩子"); }
+            catch (Exception ex) { AppPaths.Log(ex, "托盘菜单轮询"); cm.StaysOpen = false; }
         }
 
         void RemoveDismissHook()
         {
+            try { if (_dismissWatch != null) { _dismissWatch.Stop(); _dismissWatch = null; } } catch { }
+            _watchPrimed = false;
+        }
+
+        void DismissTick()
+        {
             try
             {
-                if (_hook != IntPtr.Zero) UnhookWindowsHookEx(_hook);
-                if (_kbHook != IntPtr.Zero) UnhookWindowsHookEx(_kbHook);
+                if (_menu == null) { RemoveDismissHook(); return; }
+                bool lb = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+                bool rb = (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
+                if (!_watchPrimed)
+                {
+                    // 菜单刚弹出时右键往往还按着，等它松开再开始判定
+                    if (!lb && !rb) _watchPrimed = true;
+                    return;
+                }
+                if ((GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0) { CloseMenu(); return; }
+                if (!lb && !rb) return;
+                CursorPoint cp;
+                if (!GetCursorPos(out cp)) return;
+                if (!_menuRect.Contains(new Point(cp.X, cp.Y))) CloseMenu();
             }
             catch { }
-            _hook = IntPtr.Zero;
-            _hookProc = null;
-            _kbHook = IntPtr.Zero;
-            _kbProc = null;
-        }
-
-        IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam)
-        {
-            try
-            {
-                if (nCode >= 0)
-                {
-                    int msg = wParam.ToInt32();
-                    if (msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN)
-                    {
-                        var d = (HookMouse)System.Runtime.InteropServices.Marshal.PtrToStructure(lParam, typeof(HookMouse));
-                        if (!_menuRect.Contains(new Point(d.Pt.X, d.Pt.Y))) CloseMenu();
-                    }
-                }
-            }
-            catch (Exception ex) { AppPaths.Log(ex, "托盘菜单钩子回调"); }
-            return CallNextHookEx(_hook, nCode, wParam, lParam);
-        }
-
-        /// <summary>Esc 收起菜单：菜单拿不到焦点（抢焦点会把它自己关掉），只能靠全局键盘钩子听。</summary>
-        IntPtr KeyboardCallback(int nCode, IntPtr wParam, IntPtr lParam)
-        {
-            try
-            {
-                if (nCode >= 0)
-                {
-                    int msg = wParam.ToInt32();
-                    int vk = System.Runtime.InteropServices.Marshal.ReadInt32(lParam);
-                    if ((msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) && vk == VK_ESCAPE) CloseMenu();
-                }
-            }
-            catch (Exception ex) { AppPaths.Log(ex, "托盘菜单键盘钩子"); }
-            return CallNextHookEx(_kbHook, nCode, wParam, lParam);
         }
 
         public TrayHost(Action open, Action openSettings, Action openLog, Action rescan, Action toggleAuto, Action quit)
@@ -705,6 +668,7 @@ namespace QiDian
         void CloseMenu()
         {
             try { if (_menu != null) { _menu.IsOpen = false; _menu = null; } } catch { }
+            RemoveDismissHook();   // 任何一条收起路径都先把轮询停掉，退出时不留后台定时器
         }
 
         /// <summary>菜单跟着鼠标走，但按工作区收边：托盘在屏幕下沿时往上翻，点完自动消失（WPF 菜单自己捕获鼠标）。</summary>
@@ -814,6 +778,7 @@ namespace QiDian
 
         public void Dispose()
         {
+            RemoveDismissHook();
             try { _ni.Visible = false; _ni.Dispose(); } catch { }
             try { if (_menu != null) { _menu.IsOpen = false; _menu = null; } } catch { }
         }

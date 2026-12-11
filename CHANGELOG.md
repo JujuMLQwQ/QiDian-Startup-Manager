@@ -4,6 +4,14 @@
 
 ---
 
+## v1.11.2 撤掉全局输入钩子，退出时鼠标不再顿一下
+
+- **根因是全局低级钩子**：托盘菜单为了让「点菜单外」与「Esc」收起，装了 `SetWindowsHookEx(WH_MOUSE_LL)` 与 `WH_KEYBOARD_LL`。低级钩子是串行投递——系统每一个鼠标事件都必须先同步交给本进程的回调返回，才继续下发。于是本进程消息循环一忙（扫描启动项、列表布局）或正在退出（WPF 拆 Dispatcher），全机器的指针就等在我们这里；钩子若在进程死亡前没卸掉，系统还要按 `LowLevelHooksTimeout` 等超时才放弃。这就是「退出（已确认）/ 启动（偶尔）鼠标卡一下」的来源。
+- **改成轮询**：删掉 `HookCallback` / `KeyboardCallback` / `SetWindowsHookEx` / `CallNextHookEx` / `HookMouse` 这一整套，换成 `DispatcherTimer(DispatcherPriority.Background)` 每 60 ms 用 `GetAsyncKeyState` + `GetCursorPos` 判断左/右键与 Esc。菜单刚弹出时右键往往还按着，所以先等一次「无按键」状态才开始判定。
+- **菜单矩形按设备像素算**：原来用 `PointToScreen(0,0)` 配 `ActualWidth/Height`（DIP），125%/150% 缩放下矩形会偏小；现在取左上与右下两个 `PointToScreen` 点构造 `Rect`。
+- **任何一条收起路径都停轮询**：`CloseMenu()` 与 `TrayHost.Dispose()` 都调 `RemoveDismissHook()`，退出时不留后台定时器。
+- **验证**：新增 `Prof.Span("退出·清理", tQuit)`，实测日志 `[T] 退出·清理 1 ms (到 @6923)`、随后 `ALIVE=0`；启动遮罩 327 ms，扫描 137 / 9 ms，说明退出代码本身一直是毫秒级，卡顿来自输入链路。
+
 ## v1.11.1 标题栏更新胶囊，最大化钩子修到根
 
 - **标题栏常驻更新状态**：标题栏右侧按钮组之前新增 `BtnUpdateBadge`（GhostBtn + 6×6 圆点 + 10.5 px 文案），`Shell.RenderUpdate()` 同步四种状态——「正在检查…」Accent、「已是最新」Success、「发现新版本 vX.Y.Z」Accent、「检查失败」RiskMed，还没查过显示「检查更新」TextMuted；ToolTip 给完整标题与说明，`WindowChrome.SetIsHitTestVisibleInChrome(BtnUpdateBadge, true)` 保证在自绘标题栏里点得到。点击走 `UpdatePrimary()`：有新版本就 `OpenUrl(_upd.Page)`，否则当场查一次。

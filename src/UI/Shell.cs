@@ -1803,6 +1803,11 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.11.2", new string[]
+            {
+                I18n.T("托盘菜单不再挂全局鼠标与键盘钩子：以前它会把每个鼠标事件同步送进本进程，退出或扫描时整台机器的指针会顿一下；现在只按 60 ms 读一次按键状态"),
+                I18n.T("退出流程加了计时：实测收尾 1 ms，托盘菜单在任何一条收起路径上都会立刻停掉轮询")
+            });
             AddLog(host, "v1.11.1", new string[]
             {
                 I18n.T("标题栏右上角常驻更新状态：已是最新、发现新版本、检查失败一眼可见，点一下就能查或去下载"),
