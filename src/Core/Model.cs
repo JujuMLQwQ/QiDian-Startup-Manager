@@ -68,14 +68,44 @@ namespace QiDian
         public bool Busy { get { return _busy; } set { if (_busy == value) return; _busy = value; Notify("Busy"); } }
 
         // ---- 文件元信息 ----
-        public string Publisher { get; set; }
-        public bool Signed { get; set; }
+        private string _publisher;
+        public string Publisher
+        {
+            get { return _publisher; }
+            set { if (_publisher == value) return; _publisher = value; Notify("Publisher"); Notify("PublisherText"); Notify("MetaLine"); }
+        }
+
+        private bool _signed;
+        public bool Signed
+        {
+            get { return _signed; }
+            set { if (_signed == value) return; _signed = value; Notify("Signed"); Notify("PublisherText"); }
+        }
+
+        /// <summary>签名是否已校验。首屏先不算签名，第二阶段补上后再显示「未签名」判断，避免启动时被 26 个文件的 WinVerifyTrust 拖住。</summary>
+        private bool _signedKnown;
+        public bool SignedKnown
+        {
+            get { return _signedKnown; }
+            set { if (_signedKnown == value) return; _signedKnown = value; Notify("PublisherText"); Notify("RiskNote"); }
+        }
         public bool FileExists { get; set; }
         public string FilePath { get; set; }
         public long FileSize { get; set; }
         public DateTime FileTime { get; set; }
-        public string RiskLevel { get; set; }
-        public string RiskNote { get; set; }
+        private string _riskLevel;
+        public string RiskLevel
+        {
+            get { return _riskLevel; }
+            set { if (_riskLevel == value) return; _riskLevel = value; Notify("RiskLevel"); Notify("RiskVisible"); Notify("RiskVisibility"); Notify("RiskBrush"); }
+        }
+
+        private string _riskNote;
+        public string RiskNote
+        {
+            get { return _riskNote; }
+            set { if (_riskNote == value) return; _riskNote = value; Notify("RiskNote"); }
+        }
         public ImageSource Icon { get; set; }
         public string IconKey { get; set; }
 
@@ -183,6 +213,8 @@ namespace QiDian
             get
             {
                 if (!FileExists) return "—";
+                // 签名还在后台校验时不急着贴「未签名」，否则首屏会有一堆假警告
+                if (!SignedKnown) return string.IsNullOrEmpty(Publisher) ? "未知发布者" : Publisher;
                 if (Signed) return string.IsNullOrEmpty(Publisher) ? "已签名" : Publisher;
                 return string.IsNullOrEmpty(Publisher) ? "未知发布者" : Publisher + "（未签名）";
             }

@@ -132,19 +132,14 @@ namespace QiDian
             _names.Add("max"); _acts.Add(() =>
             {
                 _shell.ShowPage(0);
-                _win.WindowState = WindowState.Maximized;
-                Console.WriteLine("  state=" + _win.WindowState);
-                var t = new DispatcherTimer();
-                t.Interval = TimeSpan.FromMilliseconds(60);
-                t.Tick += (st2, e2) =>
-                {
-                    t.Stop();
-                    var c = _win.Content as FrameworkElement;
-                    Console.WriteLine("  max70 opacity=" + (c == null ? "-" : c.Opacity.ToString("0.00")) + " size=" + (int)_win.ActualWidth + "x" + (int)_win.ActualHeight);
-                };
-                t.Start();
+                ClickMax();
+                SampleSizes("max", 8);
             });
-            _names.Add("restore"); _acts.Add(() => { _win.WindowState = WindowState.Normal; });
+            _names.Add("restore"); _acts.Add(() =>
+            {
+                ClickMax();
+                SampleSizes("res", 8);
+            });
 
             var start = new DispatcherTimer();
             start.Interval = TimeSpan.FromMilliseconds(900);
@@ -156,6 +151,32 @@ namespace QiDian
         }
 
         /// <summary>写一份带命令行、退出码和错误的样例日志，用来验收日志页的命令分类。</summary>
+        /// <summary>点最大化按钮（走 Shell.ToggleMaximize 的逐帧动画），并逐帧采样尺寸。</summary>
+        static void ClickMax()
+        {
+            var btn = _win.FindName("BtnMax") as Button;
+            if (btn == null) { Console.WriteLine("  NOMAX"); return; }
+            btn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Console.WriteLine("  state@0=" + _win.WindowState + " size=" + (int)_win.ActualWidth + "x" + (int)_win.ActualHeight);
+        }
+
+        static void SampleSizes(string tag, int n)
+        {
+            var t = new DispatcherTimer();
+            t.Interval = TimeSpan.FromMilliseconds(45);
+            int i = 0;
+            t.Tick += (s, e) =>
+            {
+                i++;
+                var c = _win.Content as FrameworkElement;
+                Console.WriteLine("  " + tag + (i * 45) + " state=" + _win.WindowState
+                    + " size=" + (int)_win.ActualWidth + "x" + (int)_win.ActualHeight
+                    + " opacity=" + (c == null ? "-" : c.Opacity.ToString("0.00")));
+                if (i >= n) t.Stop();
+            };
+            t.Start();
+        }
+
         static void SeedLog()
         {
             try
@@ -414,7 +435,7 @@ namespace QiDian
             if (_tray == null)
             {
                 // 探针不走 App.Main，托盘没被创建：自己造一个只为截菜单
-                _tray = new TrayHost(() => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { });
+                _tray = new TrayHost(() => { }, () => { }, () => { }, () => { }, () => { }, () => { });
                 Console.WriteLine("  TRAY built");
             }
             return _tray;

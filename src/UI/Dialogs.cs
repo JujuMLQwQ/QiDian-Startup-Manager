@@ -475,14 +475,14 @@ namespace QiDian
                     RegistrySource.Write("HKCU", @"Software\Microsoft\Windows\CurrentVersion\Run", name, data);
                     break;
                 case 1:
-                    if (!OsInfo.IsAdmin) throw new Exception("写入「所有用户」的注册表需要管理员权限，请先以管理员身份重启启点。");
+                    if (!Priv.CanLocal && !Priv.Ensure(true)) throw new Exception("写入「所有用户」的注册表需要管理员权限，请在 UAC 提示里点「是」启用提权代理。");
                     RegistrySource.Write("HKLM", @"Software\Microsoft\Windows\CurrentVersion\Run", name, data);
                     break;
                 case 2:
                     if (!FolderSource.Create(false, name, target, args, workdir, minimized ? 7 : 1)) throw new Exception("创建启动文件夹快捷方式失败");
                     break;
                 case 3:
-                    if (!OsInfo.IsAdmin) throw new Exception("写入「所有用户」的启动文件夹需要管理员权限。");
+                    if (!Priv.CanLocal && !Priv.Ensure(true)) throw new Exception("写入「所有用户」的启动文件夹需要管理员权限，请在 UAC 提示里点「是」启用提权代理。");
                     if (!FolderSource.Create(true, name, target, args, workdir, minimized ? 7 : 1)) throw new Exception("创建启动文件夹快捷方式失败");
                     break;
                 case 4:

@@ -14,7 +14,7 @@ namespace QiDianSetup
     static class Program
     {
         public const string AppName = "启点启动管理器";
-        public const string Version = "1.3.7";
+        public const string Version = "1.4.1";
         public const string Publisher = "启点工作室";
         public const string PayloadName = "QiDianApp.exe";
         public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\QiDianStartupManager";
@@ -155,7 +155,42 @@ namespace QiDianSetup
                 }
             }
 
+            // 安装器此刻是提权的：顺手把提权代理登记成登录计划任务，
+            // 之后软件里的系统级操作都能直接走代理，不必每次弹 UAC
+            Step(report, 96, "登记提权代理…");
+            CreateBrokerTask(exe);
+
             Step(report, 100, "安装完成");
+        }
+
+        /// <summary>登录计划任务的名称，与主程序 SelfStart.TaskName 保持一致。</summary>
+        public const string BrokerTask = "QiDian Startup Manager";
+
+        static void CreateBrokerTask(string exe)
+        {
+            try
+            {
+                // 让主程序自己登记：任务目标路径、参数与权限设置都在它那边，避免两处定义漂移
+                var psi = new ProcessStartInfo(exe, "--admin-task=on");
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                psi.WindowStyle = ProcessWindowStyle.Hidden;
+                using (var p = Process.Start(psi)) { p.WaitForExit(8000); }
+            }
+            catch { }
+        }
+
+        static void DeleteBrokerTask()
+        {
+            try
+            {
+                var psi = new ProcessStartInfo("schtasks.exe", "/delete /tn \"" + BrokerTask + "\" /f");
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                psi.WindowStyle = ProcessWindowStyle.Hidden;
+                using (var p = Process.Start(psi)) { p.WaitForExit(6000); }
+            }
+            catch { }
         }
 
         public static void Remove(string dir, bool purgeData)
@@ -171,6 +206,9 @@ namespace QiDianSetup
                     if (run != null && run.GetValue(Program.RunValue) != null) run.DeleteValue(Program.RunValue, false);
             }
             catch { }
+
+            // 先撤掉登录任务，否则卸载后它会指向一个不存在的 exe
+            DeleteBrokerTask();
 
             Kill(Path.Combine(root, "启点启动管理器.exe"));
 

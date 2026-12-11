@@ -122,8 +122,88 @@ namespace QiDian
 
         private static bool _sigSupported = true;
 
-        /// <summary>返回文件是否具有有效的 Authenticode 签名。</summary>
+        // ---------------- 签名结果缓存 ----------------
+        // WinVerifyTrust 每个文件要几毫秒到几十毫秒，二十多个启动项串起来就是几百毫秒；
+        // 结果按「路径 + 大小 + 修改时间」缓存，内存一层、磁盘一层，第二次启动直接命中。
+        private static readonly System.Collections.Generic.Dictionary<string, bool> SigCache =
+            new System.Collections.Generic.Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        private static System.Collections.Generic.Dictionary<string, string> _sigDisk;
+        private static bool _sigDirty;
+        private static readonly object SigLock = new object();
+
+        private static string SigCachePath { get { return Path.Combine(AppPaths.DataDir, "signatures.json"); } }
+
+        private static string SigKey(string path)
+        {
+            try
+            {
+                var fi = new FileInfo(path);
+                if (!fi.Exists) return null;
+                return (path + "|" + fi.Length + "|" + fi.LastWriteTimeUtc.Ticks).ToLowerInvariant();
+            }
+            catch { return null; }
+        }
+
+        private static void LoadSigDisk()
+        {
+            if (_sigDisk != null) return;
+            try { _sigDisk = Json.Load<System.Collections.Generic.Dictionary<string, string>>(SigCachePath); }
+            catch { }
+            if (_sigDisk == null) _sigDisk = new System.Collections.Generic.Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        /// <summary>把签名缓存落盘（扫描结束时调一次，避免每次校验都写盘）。</summary>
+        public static void FlushSignatureCache()
+        {
+            try
+            {
+                lock (SigLock)
+                {
+                    if (!_sigDirty || _sigDisk == null) return;
+                    Json.Save(SigCachePath, _sigDisk);
+                    _sigDirty = false;
+                }
+            }
+            catch (Exception ex) { AppPaths.Log(ex, "保存签名缓存"); }
+        }
+
+        /// <summary>返回文件是否具有有效的 Authenticode 签名（带内存 + 磁盘缓存）。</summary>
         public static bool VerifySignature(string path)
+        {
+            if (!_sigSupported) return false;
+            if (string.IsNullOrEmpty(path)) return false;
+            string key = SigKey(path);
+            if (key == null) return false;
+
+            lock (SigLock)
+            {
+                bool hit;
+                if (SigCache.TryGetValue(key, out hit)) return hit;
+                LoadSigDisk();
+                string v;
+                if (_sigDisk.TryGetValue(key, out v))
+                {
+                    bool cached = v == "1";
+                    SigCache[key] = cached;
+                    return cached;
+                }
+            }
+
+            bool ok = VerifyRaw(path);
+
+            lock (SigLock)
+            {
+                SigCache[key] = ok;
+                LoadSigDisk();
+                if (_sigDisk.Count > 1000) _sigDisk.Clear();   // 防止文件无上限增长
+                _sigDisk[key] = ok ? "1" : "0";
+                _sigDirty = true;
+            }
+            return ok;
+        }
+
+        /// <summary>真正调用 WinVerifyTrust 的实现。</summary>
+        private static bool VerifyRaw(string path)
         {
             if (!_sigSupported) return false;
             if (string.IsNullOrEmpty(path) || !File.Exists(path)) return false;

@@ -58,8 +58,8 @@ namespace QiDian
             return Run("schtasks.exe", "/query /tn \"" + TaskName + "\"", out output) == 0;
         }
 
-        /// <summary>计划任务固定带 --minimized：管理员常驻就是登录后静默进托盘。</summary>
-        public const string TaskArgs = "--minimized";
+        /// <summary>计划任务现在拉起的是提权代理：登录后静默常驻，主窗口仍然以普通权限运行。</summary>
+        public const string TaskArgs = Broker.Switch;
 
         public static bool CreateTask()
         {
@@ -115,15 +115,34 @@ namespace QiDian
             if (!IsTaskInstalled()) return false;
             string cmd = TaskCommand();
             if (TaskMatchesExe(cmd)) return false;
-            if (!OsInfo.IsAdmin) return false;
+            if (!Priv.CanLocal && !Priv.Ensure(false)) return false;
             bool ok = CreateTask();
             AppPaths.Log((ok ? "管理员自启任务已改指向 " : "管理员自启任务改指向失败 ") + AppPaths.ExePath + "（原为 " + cmd + "）");
             return ok;
         }
 
-        static int Run(string exe, string args, out string output)
+        static bool IsWrite(string args)
+        {
+            if (string.IsNullOrEmpty(args)) return false;
+            string s = args.ToLowerInvariant();
+            return s.IndexOf("/create") >= 0 || s.IndexOf("/delete") >= 0 || s.IndexOf("/change") >= 0 || s.IndexOf("/run") >= 0;
+        }
+
+        public static int Run(string exe, string args, out string output)
         {
             output = "";
+            // 普通权限下改任务计划必然被拒：直接交给提权代理，别再让用户自己开管理员
+            if (!Priv.CanLocal && IsWrite(args) && exe.ToLowerInvariant().IndexOf("schtasks") >= 0 && Broker.Ping(300))
+            {
+                var a = new System.Collections.Generic.Dictionary<string, object>();
+                a["args"] = args;
+                string err;
+                var resp = Broker.Call("task.cmd", a, 25000, out err);
+                if (resp == null) { output = err == null ? "提权代理不可用" : err; return -1; }
+                output = Priv.Str(resp, "out", "");
+                if (err != null) output = (output + " " + err).Trim();
+                return Priv.Int(resp, "code", -1);
+            }
             try
             {
                 var psi = new ProcessStartInfo(exe, args);

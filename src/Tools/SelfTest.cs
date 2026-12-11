@@ -56,16 +56,26 @@ namespace QiDian
             if (e == null) { return; }
             Check(!e.Disabled, "新项状态为启用", "Disabled 标记异常");
 
-            Check(RegistrySource.SetEnabled(e, false), "禁用（写入隔离区并移除原值）", "SetEnabled(false) 返回 false");
-            Check(RegValue(key, Tag) == null, "原位置注册表值已移除", "值仍在 " + key);
+            bool soft = RegistrySource.CanSoftToggle(e);
+            Check(RegistrySource.SetEnabled(e, false), soft ? "禁用（只写标记，值留在原地）" : "禁用（移入隔离区）", "SetEnabled(false) 返回 false");
+            if (soft)
+            {
+                Check(RegValue(key, Tag) != null, "原位置注册表值仍在", "值被移除了 " + key);
+                Check(Approved.IsDisabled("HKCU", Approved.RunKeyOf("HKCU"), Tag), "StartupApproved 标记为禁用", "标记没写进 StartupApproved");
+            }
+            else
+            {
+                Check(RegValue(key, Tag) == null, "原位置注册表值已移除", "值仍在 " + key);
+                Check(!string.IsNullOrEmpty(QuarantineOf(Tag)), "隔离区留有备份", "隔离区没有该项");
+            }
             var off = Find(RegistrySource.Scan(), SourceKind.Registry, Tag);
             Check(off != null && off.Disabled, "扫描结果中标记为已禁用", "未标记为禁用");
-            Check(!string.IsNullOrEmpty(QuarantineOf(Tag)), "隔离区留有备份", "隔离区没有该项");
 
             if (off != null)
             {
-                Check(RegistrySource.SetEnabled(off, true), "启用（从隔离区写回原位）", "SetEnabled(true) 返回 false");
-                Check(RegValue(key, Tag) != null, "注册表值已写回", "值未恢复");
+                Check(RegistrySource.SetEnabled(off, true), soft ? "启用（清除标记）" : "启用（从隔离区写回原位）", "SetEnabled(true) 返回 false");
+                Check(RegValue(key, Tag) != null, "注册表值在原位可用", "值未就绪");
+                if (soft) Check(!Approved.IsDisabled("HKCU", Approved.RunKeyOf("HKCU"), Tag), "标记已清除", "标记仍为禁用");
                 var on = Find(RegistrySource.Scan(), SourceKind.Registry, Tag);
                 Check(on != null && !on.Disabled, "扫描结果状态恢复为启用", "状态仍为禁用");
                 if (on != null)
@@ -92,14 +102,21 @@ namespace QiDian
             string path = e.ItemPath;
             Check(File.Exists(path), "快捷方式文件存在", path);
 
-            Check(FolderSource.SetEnabled(e, false), "禁用（移入隔离目录）", "SetEnabled(false) 返回 false");
-            Check(!File.Exists(path), "原快捷方式已移走", "文件仍在 " + path);
+            bool soft = FolderSource.CanSoftToggle(e);
+            Check(FolderSource.SetEnabled(e, false), soft ? "禁用（只写标记，文件留在原地）" : "禁用（移入隔离目录）", "SetEnabled(false) 返回 false");
+            if (soft)
+            {
+                Check(File.Exists(path), "快捷方式仍在启动文件夹", "文件被移走了 " + path);
+                Check(Approved.IsDisabled("HKCU", Approved.FolderKey, Path.GetFileName(path)), "StartupApproved 标记为禁用", "标记没写进 StartupApproved");
+            }
+            else Check(!File.Exists(path), "原快捷方式已移走", "文件仍在 " + path);
             var off = Find(FolderSource.Scan(), SourceKind.Folder, Tag);
             Check(off != null && off.Disabled, "扫描结果中标记为已禁用", "未标记为禁用");
             if (off != null)
             {
-                Check(FolderSource.SetEnabled(off, true), "启用（移回启动文件夹）", "SetEnabled(true) 返回 false");
-                Check(File.Exists(path), "快捷方式已回到原位", "文件未恢复");
+                Check(FolderSource.SetEnabled(off, true), soft ? "启用（清除标记）" : "启用（移回启动文件夹）", "SetEnabled(true) 返回 false");
+                Check(File.Exists(path), "快捷方式在原位可用", "文件缺失");
+                if (soft) Check(!Approved.IsDisabled("HKCU", Approved.FolderKey, Path.GetFileName(path)), "标记已清除", "标记仍为禁用");
                 var on = Find(FolderSource.Scan(), SourceKind.Folder, Tag);
                 if (on != null)
                 {
@@ -259,6 +276,12 @@ namespace QiDian
             catch { }
             try
             {
+                using (var m = Registry.CurrentUser.OpenSubKey(Approved.RunKeyOf("HKCU"), true))
+                    if (m != null && m.GetValue(Tag) != null) m.DeleteValue(Tag, false);
+            }
+            catch { }
+            try
+            {
                 using (var q = Registry.CurrentUser.OpenSubKey(@"Software\QiDian\Quarantine", true))
                 {
                     if (q == null) return;
@@ -271,6 +294,16 @@ namespace QiDian
 
         static void CleanupFolder()
         {
+            try
+            {
+                using (var m = Registry.CurrentUser.OpenSubKey(Approved.FolderKey, true))
+                {
+                    if (m != null)
+                        foreach (var vn in m.GetValueNames())
+                            if (vn.IndexOf(Tag, StringComparison.OrdinalIgnoreCase) >= 0) m.DeleteValue(vn, false);
+                }
+            }
+            catch { }
             try
             {
                 foreach (var f in Directory.GetFiles(FolderSource.UserStartup))

@@ -9,6 +9,12 @@ namespace QiDian
         /// <summary>补齐文件元信息、图标、签名与风险标记（可后台线程调用，属性写入需回 UI 线程）。</summary>
         public static void Enrich(StartupEntry e)
         {
+            Enrich(e, true);
+        }
+
+        /// <summary>withSignature=false 时跳过 Authenticode 校验：首屏先用它，签名留到第三阶段补，免得开界面要等所有文件算签名。</summary>
+        public static void Enrich(StartupEntry e, bool withSignature)
+        {
             try
             {
                 string exe = Cmd.ExtractExe(e.Command);
@@ -35,7 +41,11 @@ namespace QiDian
                         }
                         catch { }
 
-                        try { e.Signed = FileMeta.VerifySignature(exe); } catch { }
+                        if (withSignature)
+                        {
+                            try { e.Signed = FileMeta.VerifySignature(exe); } catch { }
+                            e.SignedKnown = true;
+                        }
                         try { e.Icon = FileMeta.GetIcon(exe, FileMeta.IconSize); } catch { }
                     }
                 }
@@ -54,6 +64,24 @@ namespace QiDian
             catch (Exception ex)
             {
                 AppPaths.Log(ex, "Enricher.Enrich " + e.Name);
+            }
+        }
+
+        /// <summary>第三阶段：只补签名（命中缓存时几乎不花时间），补完重算风险；属性会通知，列表行自己刷新，不用重建列表。</summary>
+        public static void EnrichSignature(StartupEntry e)
+        {
+            try
+            {
+                if (e.FileExists && !string.IsNullOrEmpty(e.FilePath))
+                {
+                    try { e.Signed = FileMeta.VerifySignature(e.FilePath); } catch { }
+                }
+                e.SignedKnown = true;
+                EvaluateRisk(e);
+            }
+            catch (Exception ex)
+            {
+                AppPaths.Log(ex, "Enricher.EnrichSignature " + e.Name);
             }
         }
 
@@ -94,7 +122,8 @@ namespace QiDian
                 return;
             }
 
-            if (!e.Signed && e.FileExists && lower.EndsWith(".exe"))
+            // 签名还没校验出来时先不下「未签名」的结论，免得首屏一堆假警告
+            if (e.SignedKnown && !e.Signed && e.FileExists && lower.EndsWith(".exe"))
             {
                 e.RiskLevel = "low";
                 e.RiskNote = I18n.T("未签名程序，无法校验来源");

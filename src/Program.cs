@@ -16,7 +16,7 @@ namespace QiDian
 {
     public static class App
     {
-        public const string Version = "1.3.7";
+        public const string Version = "1.4.1";
         const string MutexName = "QiDianStartupManager.SingleInstance";
         const string WakeName = "QiDianStartupManager.Wake";
         const string QuitName = "QiDianStartupManager.Quit";
@@ -40,6 +40,13 @@ namespace QiDian
             try { I18n.Load(Settings.Current.Language); } catch { }
             AppPaths.Log("==== 启动 " + Version + " argc=" + args.Length + " : " + string.Join(" ", args));
 
+            if (Has(args, Broker.Switch))
+            {
+                // 提权代理：不开窗口，只开管道。由计划任务在登录时拉起，或首次需要提权时用一次 UAC 拉起。
+                try { Broker.Run(); }
+                catch (Exception ex) { AppPaths.Log(ex, "提权代理"); }
+                return;
+            }
             if (Has(args, "--daemon"))
             {
                 try { HostedSource.RunDaemon(); }
@@ -176,7 +183,7 @@ namespace QiDian
             _shell.Init();
             if (st.Maximized && !minimized) win.WindowState = WindowState.Maximized;
 
-            Tray = new TrayHost(ShowWindow, ShowSettingsPage, ShowLogPage, () => { _shell.StartScan(); }, ToggleSelfStart, ToggleAdminStart, Quit);
+            Tray = new TrayHost(ShowWindow, ShowSettingsPage, ShowLogPage, () => { _shell.StartScan(); }, ToggleSelfStart, Quit);
             // 窗口在前台时也把托盘图标钉住：切换最小化/最大化、重新激活都补一次
             win.Activated += (s, e) => { if (Tray != null) Tray.EnsureVisible(); };
             win.StateChanged += (s, e) => { if (Tray != null) Tray.EnsureVisible(); };
@@ -342,16 +349,6 @@ namespace QiDian
             }
         }
 
-        /// <summary>托盘菜单里的「管理员常驻」：复用设置页那套提权逻辑，状态跟着一起更新。</summary>
-        static void ToggleAdminStart()
-        {
-            bool on = !SelfStart.IsTaskInstalled();
-            if (_shell == null) return;
-            ShowWindow();
-            _shell.ToggleAdminStart(on);
-            _shell.ShowPage(1);
-        }
-
         public static void Quit()
         {
             _quitting = true;
@@ -471,7 +468,7 @@ namespace QiDian
     {
         readonly System.Windows.Forms.NotifyIcon _ni;
         System.Windows.Controls.ContextMenu _menu;
-        readonly Action _open, _settings, _log, _rescan, _auto, _admin, _quit;
+        readonly Action _open, _settings, _log, _rescan, _auto, _quit;
 
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
         struct HookPoint { public int X; public int Y; }
@@ -582,10 +579,10 @@ namespace QiDian
             return CallNextHookEx(_kbHook, nCode, wParam, lParam);
         }
 
-        public TrayHost(Action open, Action openSettings, Action openLog, Action rescan, Action toggleAuto, Action toggleAdmin, Action quit)
+        public TrayHost(Action open, Action openSettings, Action openLog, Action rescan, Action toggleAuto, Action quit)
         {
             _open = open; _settings = openSettings; _log = openLog;
-            _rescan = rescan; _auto = toggleAuto; _admin = toggleAdmin; _quit = quit;
+            _rescan = rescan; _auto = toggleAuto; _quit = quit;
 
             _ni = new System.Windows.Forms.NotifyIcon();
             _ni.Icon = LoadAppIcon();
@@ -624,7 +621,6 @@ namespace QiDian
                 cm.Items.Add(Item("重新扫描", _rescan, false, null));
                 cm.Items.Add(Sep());
                 cm.Items.Add(Item("开机自动启动", _auto, false, SelfStart.IsEnabled()));
-                cm.Items.Add(Item("以管理员身份常驻", _admin, false, SelfStart.IsTaskInstalled()));
                 cm.Items.Add(Sep());
                 cm.Items.Add(Item("设置…", _settings, false, null));
                 cm.Items.Add(Item("操作日志", _log, false, null));

@@ -529,7 +529,7 @@
                   <Ellipse x:Name="AdminDot" Width="7" Height="7" Fill="{DynamicResource WarnBrush}" VerticalAlignment="Center"/>
                   <StackPanel Grid.Column="1" Margin="9,0,6,0" VerticalAlignment="Center">
                     <TextBlock x:Name="AdminTitle" Text="普通权限" FontSize="11.5" Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock x:Name="AdminHint" Text="点击以管理员身份重启" FontSize="10" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="AdminHint" Text="点击启用提权代理" FontSize="10" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
                   </StackPanel>
                   <Path x:Name="AdminArrow" Grid.Column="2" Width="12" Height="12" Stretch="Uniform" Data="{StaticResource IcoChevron}"
                         Stroke="{DynamicResource MutedBrush}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
@@ -620,7 +620,7 @@
           </Border>
 
           <!-- 统计卡 -->
-          <UniformGrid Grid.Row="2" Rows="1" Columns="4" Margin="0,0,0,12">
+          <UniformGrid Grid.Row="2" Rows="1" Columns="5" Margin="0,0,0,12">
             <Border x:Name="StatReg" Background="{DynamicResource CardBrush}" CornerRadius="10" Padding="14,10" Margin="0,0,10,0" Cursor="Hand">
               <StackPanel>
                 <TextBlock Text="注册表" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
@@ -639,10 +639,16 @@
                 <TextBlock x:Name="StatTaskN" Text="0" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource OkBrush}" Margin="0,2,0,0"/>
               </StackPanel>
             </Border>
-            <Border x:Name="StatHosted" Background="{DynamicResource CardBrush}" CornerRadius="10" Padding="14,10" Cursor="Hand">
+            <Border x:Name="StatHosted" Background="{DynamicResource CardBrush}" CornerRadius="10" Padding="14,10" Margin="0,0,10,0" Cursor="Hand">
               <StackPanel>
                 <TextBlock Text="软件托管" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
                 <TextBlock x:Name="StatHostedN" Text="0" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource WarnBrush}" Margin="0,2,0,0"/>
+              </StackPanel>
+            </Border>
+            <Border x:Name="StatBoot" Background="{DynamicResource CardBrush}" CornerRadius="10" Padding="14,10" Cursor="Hand">
+              <StackPanel>
+                <TextBlock x:Name="StatBootLabel" Text="上次开机" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
+                <TextBlock x:Name="StatBootN" Text="—" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" Margin="0,2,0,0"/>
               </StackPanel>
             </Border>
           </UniformGrid>
@@ -780,16 +786,6 @@
             <TextBlock Text="设置" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
             <TextBlock Text="偏好设置立即生效，不需要点保存" FontSize="12" Foreground="{DynamicResource MutedBrush}" Margin="0,5,0,0"/>
           </StackPanel>
-          <Border x:Name="AdminNotice" Grid.Row="1" Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource WarnBrush}" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="0,0,0,12" Visibility="Collapsed">
-            <Grid>
-              <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-              <StackPanel>
-                <TextBlock Text="当前以普通权限运行" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource WarnBrush}"/>
-                <TextBlock Text="系统级启动项（HKLM、公共启动文件夹）、计划任务与「管理员常驻」需要管理员权限。点到这类开关时会请求一次 UAC；也可以直接点右侧按钮整体提权。" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
-              </StackPanel>
-              <Button x:Name="BtnAdminRestart" Grid.Column="1" Style="{StaticResource GhostBtn}" Content="以管理员身份重启" VerticalAlignment="Center" Margin="12,0,0,0"/>
-            </Grid>
-          </Border>
           <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
             <StackPanel Margin="0,0,0,8">
 
@@ -886,15 +882,6 @@
                     </StackPanel>
                     <CheckBox x:Name="SetStartHidden" Grid.Column="1" Style="{StaticResource Switch}" VerticalAlignment="Center" Margin="12,0,0,0"/>
                   </Grid>
-                  <Grid Margin="0,0,0,14">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <StackPanel>
-                      <TextBlock Text="以管理员身份常驻" FontSize="13" Foreground="{DynamicResource TextBrush}"/>
-                      <TextBlock Text="创建登录计划任务，随系统静默提权启动；需要管理员账户，开启时会请求一次 UAC" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
-                    </StackPanel>
-                    <CheckBox x:Name="SetAdminStart" Grid.Column="1" Style="{StaticResource Switch}" VerticalAlignment="Center" Margin="12,0,0,0"/>
-                  </Grid>
-                  <TextBlock x:Name="AdminTakeover" Text="管理员常驻正在生效：登录时由计划任务以最高权限拉起启点。上面两项仍可单独开关，两条同时开启只会多起一个进程，程序自己会合并。" Visibility="Collapsed" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,6" TextWrapping="Wrap" LineHeight="18"/>
                   <TextBlock Text="有托管项时会自动把启点注册为登录启动项，按设定的延迟依次拉起，不需要额外开关。" FontSize="11" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" LineHeight="18"/>
                 </StackPanel>
               </Border>
@@ -969,9 +956,9 @@
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                       </Grid>
                       <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
-                        <TextBlock x:Name="AboutAuthorName" Text="JujuMLQwQ" FontSize="14" FontWeight="SemiBold"
+                        <TextBlock x:Name="AboutAuthorName" Text="Little Code Sauce" FontSize="14" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextBrush}"/>
-                        <TextBlock x:Name="AboutAuthorTag" Text="GitHub · B站 · 邮箱" FontSize="11"
+                        <TextBlock x:Name="AboutAuthorTag" Text="设计与实现 · AI 助手" FontSize="11"
                                    Foreground="{DynamicResource MutedBrush}" Margin="0,5,0,0"/>
                       </StackPanel>
                     </Grid>

@@ -77,7 +77,7 @@ namespace QiDian
                         catch { }
                     }
 
-                    list.Add(new StartupEntry
+                    var entry = new StartupEntry
                     {
                         Id = "dir|" + file,
                         Name = Path.GetFileNameWithoutExtension(file),
@@ -87,7 +87,11 @@ namespace QiDian
                         Scope = scope,
                         NeedsAdmin = admin,
                         ItemPath = file
-                    });
+                    };
+                    // 任务管理器里关掉的启动文件夹项：快捷方式还在，只是打了禁用标记
+                    if (Approved.IsDisabled(Approved.FolderHive(admin), Approved.FolderKey, Path.GetFileName(file)))
+                        entry.Disabled = true;
+                    list.Add(entry);
                 }
             }
             catch (Exception ex) { AppPaths.Log(ex, "FolderSource.ScanDir " + dir); }
@@ -137,14 +141,64 @@ namespace QiDian
             return def;
         }
 
+        /// <summary>启动文件夹项能不能走软禁用（隔离区里的历史项不行）。</summary>
+        public static bool CanSoftToggle(StartupEntry e)
+        {
+            if (!OsInfo.HasStartupApproved) return false;
+            if ((e.Id ?? "").StartsWith("qdir|")) return false;
+            return !string.IsNullOrEmpty(e.ItemPath) && File.Exists(e.ItemPath);
+        }
+
         public static bool SetEnabled(StartupEntry e, bool enable)
         {
+            // 优先软禁用：快捷方式留在原处，只改标记，随时可逆
+            if (CanSoftToggle(e))
+            {
+                bool soft = Approved.Set(Approved.FolderHive(e.NeedsAdmin), Approved.FolderKey,
+                    Path.GetFileName(e.ItemPath), !enable);
+                if (soft)
+                {
+                    AppPaths.Log((enable ? "启用" : "禁用") + "启动文件夹项（标记）" + e.Name);
+                    return true;
+                }
+                AppPaths.Log("写启动文件夹标记失败，退回隔离式禁用：" + e.Name);
+            }
+            var a = ArgsOf(e, enable);
+            // 用户启动文件夹普通权限就能动；公共启动文件夹（所有用户）交给提权代理
+            if (!e.NeedsAdmin || Priv.CanLocal) return ApplyToggle(a);
+            string err;
+            bool ok = Priv.ExecBool("folder.toggle", a, out err);
+            if (err != null) AppPaths.Log("切换启动文件夹项失败：" + err);
+            return ok;
+        }
+
+        static Dictionary<string, object> ArgsOf(StartupEntry e, bool enable)
+        {
+            var a = new Dictionary<string, object>();
+            a["enable"] = enable;
+            a["id"] = e.Id ?? "";
+            a["itemPath"] = e.ItemPath ?? "";
+            a["name"] = e.Name ?? "";
+            a["command"] = e.Command ?? "";
+            a["scope"] = string.IsNullOrEmpty(e.Scope) ? "用户" : e.Scope;
+            return a;
+        }
+
+        /// <summary>真正干活的实现：本地调用与提权代理共用同一份逻辑。</summary>
+        internal static bool ApplyToggle(Dictionary<string, object> a)
+        {
+            bool enable = Priv.Bool(a, "enable", false);
+            string id = Priv.Str(a, "id", "");
+            string itemPath = Priv.Str(a, "itemPath", "");
+            string name = Priv.Str(a, "name", "");
+            string command = Priv.Str(a, "command", "");
+            string scope = Priv.Str(a, "scope", "用户");
             try
             {
                 if (enable)
                 {
-                    if (!e.Id.StartsWith("qdir|")) return true;
-                    var meta = Json.LoadDict(e.ItemPath);
+                    if (!id.StartsWith("qdir|")) return true;
+                    var meta = Json.LoadDict(itemPath);
                     if (meta == null) return false;
                     string orig = GetStr(meta, "location");
                     string fileName = GetStr(meta, "file");
@@ -153,14 +207,14 @@ namespace QiDian
                     string dst = Path.Combine(orig, fileName);
                     if (File.Exists(dst)) File.Delete(dst);
                     File.Move(qfile, dst);
-                    try { File.Delete(e.ItemPath); } catch { }
+                    try { File.Delete(itemPath); } catch { }
                     AppPaths.Log("启用启动文件夹项 " + fileName);
                     return true;
                 }
                 else
                 {
-                    if (e.Id.StartsWith("qdir|")) return true;
-                    string src = e.ItemPath;
+                    if (id.StartsWith("qdir|")) return true;
+                    string src = itemPath;
                     if (!File.Exists(src)) return false;
                     Directory.CreateDirectory(QuarantineRoot);
                     string qname = Guid.NewGuid().ToString("N") + "_" + Path.GetFileName(src);
@@ -168,44 +222,84 @@ namespace QiDian
                     File.Move(src, qpath);
 
                     var meta = new Dictionary<string, object>();
-                    meta["name"] = e.Name;
-                    meta["command"] = e.Command;
+                    meta["name"] = name;
+                    meta["command"] = command;
                     meta["location"] = Path.GetDirectoryName(src);
                     meta["file"] = Path.GetFileName(src);
                     meta["quarantined"] = qpath;
-                    meta["scope"] = e.Scope;
+                    meta["scope"] = scope;
                     meta["time"] = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
                     Json.Save(qpath + ".qdz.json", meta);
-                    AppPaths.Log("禁用启动文件夹项 " + e.Name);
+                    AppPaths.Log("禁用启动文件夹项 " + name);
                     return true;
                 }
             }
-            catch (Exception ex) { AppPaths.Log(ex, "FolderSource.SetEnabled"); return false; }
+            catch (Exception ex) { AppPaths.Log(ex, "FolderSource.ApplyToggle"); return false; }
         }
 
         public static bool Delete(StartupEntry e)
         {
+            var a = new Dictionary<string, object>();
+            a["id"] = e.Id ?? "";
+            a["itemPath"] = e.ItemPath ?? "";
+            if (!e.NeedsAdmin || Priv.CanLocal) return ApplyDelete(a);
+            string err;
+            bool ok = Priv.ExecBool("folder.delete", a, out err);
+            if (err != null) AppPaths.Log("删除启动文件夹项失败：" + err);
+            return ok;
+        }
+
+        internal static bool ApplyDelete(Dictionary<string, object> a)
+        {
+            string id = Priv.Str(a, "id", "");
+            string itemPath = Priv.Str(a, "itemPath", "");
             try
             {
-                if (e.Id.StartsWith("qdir|"))
+                if (id.StartsWith("qdir|"))
                 {
-                    var meta = Json.LoadDict(e.ItemPath);
+                    var meta = Json.LoadDict(itemPath);
                     if (meta != null)
                     {
                         string qfile = GetStr(meta, "quarantined");
                         if (File.Exists(qfile)) File.Delete(qfile);
                     }
-                    if (File.Exists(e.ItemPath)) File.Delete(e.ItemPath);
+                    if (File.Exists(itemPath)) File.Delete(itemPath);
                     return true;
                 }
-                if (File.Exists(e.ItemPath)) { File.Delete(e.ItemPath); return true; }
+                if (File.Exists(itemPath)) { File.Delete(itemPath); return true; }
                 return false;
             }
-            catch (Exception ex) { AppPaths.Log(ex, "FolderSource.Delete"); return false; }
+            catch (Exception ex) { AppPaths.Log(ex, "FolderSource.ApplyDelete"); return false; }
         }
 
         /// <param name="windowStyle">1 正常窗口，7 最小化（写进 .lnk 的 WindowStyle）。</param>
         public static bool Create(bool machine, string name, string target, string args, string workdir, int windowStyle = 1)
+        {
+            // 写「所有用户」的启动文件夹要提权，普通权限时交给代理
+            if (machine && !Priv.CanLocal)
+            {
+                var a = new Dictionary<string, object>();
+                a["machine"] = true;
+                a["name"] = name ?? "";
+                a["target"] = target ?? "";
+                a["args"] = args ?? "";
+                a["workdir"] = workdir ?? "";
+                a["windowStyle"] = windowStyle;
+                string err;
+                bool ok = Priv.ExecBool("shortcut.create", a, out err);
+                if (err != null) AppPaths.Log("创建启动文件夹快捷方式失败：" + err);
+                return ok;
+            }
+            return ApplyCreate(machine, name, target, args, workdir, windowStyle);
+        }
+
+        internal static bool ApplyCreate(Dictionary<string, object> a)
+        {
+            return ApplyCreate(Priv.Bool(a, "machine", true), Priv.Str(a, "name", ""), Priv.Str(a, "target", ""),
+                Priv.Str(a, "args", ""), Priv.Str(a, "workdir", ""), Priv.Int(a, "windowStyle", 1));
+        }
+
+        internal static bool ApplyCreate(bool machine, string name, string target, string args, string workdir, int windowStyle)
         {
             try
             {

@@ -27,6 +27,10 @@ namespace QiDian
         readonly ObservableCollection<StartupEntry> _view = new ObservableCollection<StartupEntry>();
         ScanResult _last;
         bool _scanning;
+        bool _animWin;                    // 正在逐帧跑最大化 / 还原，期间忽略再次点击
+        System.Windows.Threading.DispatcherTimer _animTimer;
+        RECT _normalRect;                 // 进最大化之前的普通态矩形（像素）
+        bool _hasNormalRect;
         int _kindFilter = -1;     // -1 全部 0 注册表 1 文件夹 2 任务 3 托管
         int _stateFilter;         // 0 全部 1 启用 2 禁用 3 风险 4 缺失
         string _search = "";
@@ -111,7 +115,7 @@ namespace QiDian
 
             Find<Button>("BtnClose").Click += (s, e) => CloseSmart();
             Find<Button>("BtnMin").Click += (s, e) => App.MinimizeSmart();
-            Find<Button>("BtnMax").Click += (s, e) => { _win.WindowState = _win.WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized; };
+            Find<Button>("BtnMax").Click += (s, e) => ToggleMaximize();
             Find<Button>("BtnTheme").Click += (s, e) => ToggleTheme();
             Find<Button>("BtnRefresh").Click += (s, e) => StartScan();
             Find<Button>("BtnAdd").Click += (s, e) => ShowAdd();
@@ -173,21 +177,26 @@ namespace QiDian
 
             BindStat("StatReg", 0); BindStat("StatFolder", 1); BindStat("StatTask", 2); BindStat("StatHosted", 3);
 
+            // 第五张卡：上次开机耗时（只读系统日志，点一下重新读）
+            var bootCard = Find<Border>("StatBoot");
+            if (bootCard != null) bootCard.MouseLeftButtonUp += (s, e) => { BootStats.Refresh(); UpdateBootCard(); };
+            UpdateBootCard();
+
+            // CanLocal 表示本进程就能提权（管理员身份或代理进程）；否则看代理是否已常驻
+            bool privReady = Priv.CanLocal || Priv.BrokerUp();
             var adminCard = Find<Border>("AdminCard");
             if (adminCard != null)
             {
-                adminCard.Cursor = OsInfo.IsAdmin ? Cursors.Arrow : Cursors.Hand;
-                if (!OsInfo.IsAdmin) adminCard.MouseLeftButtonUp += (s, e) => RelaunchAsAdmin();
+                adminCard.Cursor = privReady ? Cursors.Arrow : Cursors.Hand;
+                if (!privReady) adminCard.MouseLeftButtonUp += (s, e) => EnableBroker();
             }
             RefreshAdminCard();
             // 任务可能还指向旧位置（换过安装目录、装版与便携版互换）：管理员身份下自动改指向
             try { if (Settings.Current.AdminAutostart && SelfStart.EnsureTaskTarget()) RefreshAdminCard(); } catch { }
 
-            // 非管理员时在设置页顶部给一条明确说明 + 一键提权
-            var notice = Find<Border>("AdminNotice");
-            if (notice != null) notice.Visibility = OsInfo.IsAdmin ? Visibility.Collapsed : Visibility.Visible;
-            var btnAdmin = Find<Button>("BtnAdminRestart");
-            if (btnAdmin != null) btnAdmin.Click += (s, e) => RelaunchAsAdmin();
+            // 提权入口全局只留侧栏这一张卡片，设置页不再放第二个「管理员开关」。
+            // 代理没在线时卡片自己会变成可点的一次性 UAC 入口（文案与箭头由 RefreshAdminCard 管）。
+            if (!privReady && SelfStart.IsTaskInstalled()) TryRunBrokerTask();
 
             var tabInfo = Find<RadioButton>("TabInfo");
             if (tabInfo != null) tabInfo.Checked += (s, e) => ShowAboutTab(0);
@@ -202,12 +211,14 @@ namespace QiDian
 
             _win.StateChanged += (s, e) => { UpdateChromeMargin(); AnimateWindowState(); };
             _win.Closing += (s, e) => { SaveWindowState(); };
+            HookCaptionDoubleClick();
 
             var vb = Find<TextBlock>("VersionBadge");
             if (vb != null) vb.Text = "v" + App.Version + (AppPaths.Portable ? " · " + I18n.T("便携") : "");
 
             SetStatus(I18n.T("就绪") + " · " + I18n.T("正在扫描启动项…"));
-            StartScan();   // 启动必定扫描一次：列表空着就没有使用价值
+            // 启动必定扫描一次，但要等首帧画完：splash 的滑动动画先跑起来，别跟加载抢 CPU
+            _win.Dispatcher.BeginInvoke(new Action(StartScan), DispatcherPriority.ApplicationIdle);
         }
 
         void UpdateChromeMargin()
@@ -265,6 +276,177 @@ namespace QiDian
             var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
             var dur = TimeSpan.FromMilliseconds(170);
             target.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0.82, 1, dur) { EasingFunction = ease });
+        }
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        struct RECT { public int L, T, R, B; }
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        struct MONITORINFO { public int cbSize; public RECT Monitor; public RECT Work; public int Flags; }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool GetWindowRect(IntPtr hWnd, out RECT r);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern IntPtr MonitorFromWindow(IntPtr hWnd, uint flags);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
+        static extern bool GetMonitorInfo(IntPtr mon, ref MONITORINFO mi);
+
+        /// <summary>最大化 / 还原走逐帧改窗口矩形，系统那条「一帧跳过去」的硬切就没有了。</summary>
+        void ToggleMaximize()
+        {
+            if (_animWin) return;
+            var h = new System.Windows.Interop.WindowInteropHelper(_win).Handle;
+            if (h == IntPtr.Zero) return;
+
+            if (!Settings.Current.Animate)
+            {
+                _win.WindowState = _win.WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+                return;
+            }
+
+            RECT from;
+            if (!GetWindowRect(h, out from)) return;
+
+            if (_win.WindowState == WindowState.Maximized)
+            {
+                // 还原目标：优先用自己记下的普通态矩形。动画期间窗口一直处于 Normal，
+                // WPF 的 RestoreBounds 会被这串 SetWindowPos 改写成接近全屏的尺寸，不能信。
+                RECT to;
+                if (_hasNormalRect && _normalRect.R - _normalRect.L > 300 && _normalRect.B - _normalRect.T > 200)
+                {
+                    to = _normalRect;
+                }
+                else
+                {
+                    var rb = _win.RestoreBounds;
+                    if (rb.Width < 200 || rb.Height < 200) { _win.WindowState = WindowState.Normal; return; }
+                    double sx = 1, sy = 1;
+                    var ps = PresentationSource.FromVisual(_win);
+                    if (ps != null && ps.CompositionTarget != null)
+                    {
+                        var m = ps.CompositionTarget.TransformToDevice;
+                        sx = m.M11; sy = m.M22;
+                    }
+                    to = new RECT
+                    {
+                        L = (int)Math.Round(rb.Left * sx),
+                        T = (int)Math.Round(rb.Top * sy),
+                        R = (int)Math.Round((rb.Left + rb.Width) * sx),
+                        B = (int)Math.Round((rb.Top + rb.Height) * sy)
+                    };
+                }
+                _hasNormalRect = false;
+                // 先切回普通态（WPF 会立刻按普通尺寸摆放），紧接着钉回最大化矩形，避免露一帧
+                _win.WindowState = WindowState.Normal;
+                MovePx(h, from);
+                AnimateRect(h, from, to, null);
+            }
+            else
+            {
+                var to = WorkAreaPx(h);
+                if (to.R - to.L < 200 || to.B - to.T < 200) { _win.WindowState = WindowState.Maximized; return; }
+                _normalRect = from;          // 先记好，还原时就照这个矩形回来
+                _hasNormalRect = true;
+                AnimateRect(h, from, to, delegate { _win.WindowState = WindowState.Maximized; });
+            }
+        }
+
+        /// <summary>12 帧 × 15ms 的 ease-out 收放，比系统动画轻，长任务也不会堆积。</summary>
+        void AnimateRect(IntPtr h, RECT from, RECT to, Action done)
+        {
+            if (_animTimer != null) { _animTimer.Stop(); _animTimer = null; }
+            _animWin = true;
+            int frame = 0;
+            const int total = 12;
+            _animTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(15) };
+            _animTimer.Tick += delegate
+            {
+                frame++;
+                double t = Math.Min(1.0, (double)frame / total);
+                double k = 1 - (1 - t) * (1 - t);
+                var r = new RECT
+                {
+                    L = from.L + (int)Math.Round((to.L - from.L) * k),
+                    T = from.T + (int)Math.Round((to.T - from.T) * k),
+                    R = from.R + (int)Math.Round((to.R - from.R) * k),
+                    B = from.B + (int)Math.Round((to.B - from.B) * k)
+                };
+                MovePx(h, r);
+                if (frame >= total)
+                {
+                    _animTimer.Stop();
+                    _animTimer = null;
+                    _animWin = false;
+                    if (done != null) done();
+                }
+            };
+            _animTimer.Start();
+        }
+
+        static void MovePx(IntPtr h, RECT r)
+        {
+            const uint SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010;
+            SetWindowPos(h, IntPtr.Zero, r.L, r.T, Math.Max(100, r.R - r.L), Math.Max(100, r.B - r.T), SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+
+        RECT WorkAreaPx(IntPtr h)
+        {
+            var mi = new MONITORINFO();
+            mi.cbSize = System.Runtime.InteropServices.Marshal.SizeOf(mi);
+            var mon = MonitorFromWindow(h, 2);   // MONITOR_DEFAULTTONEAREST
+            if (mon != IntPtr.Zero && GetMonitorInfo(mon, ref mi)) return mi.Work;
+            var wa = System.Windows.SystemParameters.WorkArea;
+            return new RECT { L = (int)wa.Left, T = (int)wa.Top, R = (int)wa.Right, B = (int)wa.Bottom };
+        }
+
+        const int WM_NCLBUTTONDBLCLK = 0x00A3;
+        const int HTCAPTION = 2;
+
+        /// <summary>双击标题栏也走同一条动画，不再闪一下。</summary>
+        void HookCaptionDoubleClick()
+        {
+            try
+            {
+                var h = new System.Windows.Interop.WindowInteropHelper(_win).Handle;
+                if (h == IntPtr.Zero) return;
+                var src = System.Windows.Interop.HwndSource.FromHwnd(h);
+                if (src != null) src.AddHook(CaptionProc);
+            }
+            catch (Exception ex) { AppPaths.Log(ex, "挂钩双击标题栏"); }
+        }
+
+        IntPtr CaptionProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (msg == WM_NCLBUTTONDBLCLK && wParam.ToInt32() == HTCAPTION)
+            {
+                handled = true;                 // 自己接手，系统那条瞬间最大化的默认处理就不再走
+                if (!_animWin) ToggleMaximize();
+            }
+            return IntPtr.Zero;
+        }
+
+        /// <summary>默认自己想办法提权：登记过登录任务就让计划任务把代理静默拉起来，不打扰用户。</summary>
+        void TryRunBrokerTask()
+        {
+            try
+            {
+                string output;
+                int code = SelfStart.Run("schtasks.exe", "/run /tn \"" + SelfStart.TaskName + "\"", out output);
+                if (code != 0)
+                {
+                    AppPaths.Log("自动拉起提权代理失败: " + output);
+                    return;
+                }
+                var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(800) };
+                t.Tick += delegate { t.Stop(); RefreshAdminCard(); };
+                t.Start();
+            }
+            catch (Exception ex) { AppPaths.Log(ex, "自动拉起提权代理"); }
         }
 
         /// <summary>启动遮罩：logo 进度条来回滑动，扫描结束或超时后淡出。</summary>
@@ -417,7 +599,7 @@ namespace QiDian
             foreach (var e in _all) e.RefreshBrushes();
             if (_empty != null) _empty.Foreground = Theme.TextMuted;
             var dot = Find<Ellipse>("AdminDot");
-            if (dot != null) dot.Fill = OsInfo.IsAdmin ? Theme.Success : Theme.Warning;
+            if (dot != null) dot.Fill = (Priv.CanLocal || Priv.BrokerUp()) ? Theme.Success : Theme.Warning;
             var bar = Find<Border>("WarningBar");
             if (bar != null) bar.BorderBrush = Theme.Warning;
             Retint(_win, map);
@@ -426,11 +608,27 @@ namespace QiDian
             if (_page == 3) BuildLogPage();
         }
 
-        void RelaunchAsAdmin()
+        /// <summary>
+        /// 启用提权代理：只弹一次 UAC 拉起常驻的 --broker 实例，之后特权写操作走命名管道交给它，
+        /// 主窗口保持原样——不再像旧版那样整窗重启、丢界面状态。
+        /// </summary>
+        void EnableBroker()
         {
+            if (Priv.CanLocal) { RefreshAdminCard(); SyncSettingsPage(); return; }
+            if (Priv.BrokerUp())
+            {
+                SetStatus(I18n.T("提权代理已在运行"));
+                RefreshAdminCard(); SyncSettingsPage();
+                return;
+            }
             SetStatus(I18n.T("正在请求管理员权限…"));
-            if (App.RelaunchElevated(null)) App.Quit();
-            else SetStatus(I18n.T("已取消提权（仍以普通权限运行）"));
+            bool ok = Broker.StartElevated();
+            RefreshAdminCard();
+            SyncSettingsPage();
+            SetStatus(ok ? I18n.T("提权代理已就绪，特权操作会自动交给它")
+                         : I18n.T("提权没有完成：请在 UAC 提示里点「是」，或以管理员身份运行启点。"));
+            // 代理刚起来就能把指向旧路径的登录任务改回来
+            try { if (Settings.Current.AdminAutostart && SelfStart.EnsureTaskTarget()) RefreshAdminCard(); } catch { }
         }
 
         void SaveWindowState()
@@ -454,17 +652,118 @@ namespace QiDian
             SetStatus(I18n.T("正在扫描启动项…"));
             Task.Run(() =>
             {
-                ScanResult r = null; string err = null;
-                try { r = Scanner.Scan(s => Ui(() => SetStatus(s))); }
+                // 第一阶段：注册表 + 文件夹 + 托管（不校验签名），先让界面亮出来
+                ScanResult fast = null; string err = null;
+                try { fast = Scanner.ScanFast(s => Ui(() => SetStatus(s))); }
                 catch (Exception ex) { err = ex.Message; AppPaths.Log(ex, "扫描"); }
+
+                if (fast == null)
+                {
+                    Ui(() =>
+                    {
+                        _scanning = false;
+                        SetStatus(I18n.T("扫描失败") + "：" + err);
+                        ShowMessage(I18n.T("扫描失败"), err, true);
+                    });
+                    return;
+                }
+
+                var all = new List<StartupEntry>(fast.Items);
+                Ui(() => Apply(fast));
+
+                // 第二阶段：任务计划（每个任务一个 schtasks.exe，最慢），扫完并进现有列表
+                ScanResult tasks = null;
+                try { tasks = Scanner.ScanTasks(s => Ui(() => SetStatus(s))); }
+                catch (Exception ex) { AppPaths.Log(ex, "扫描任务计划"); }
+                if (tasks != null)
+                {
+                    all.AddRange(tasks.Items);
+                    var done = tasks;
+                    Ui(() => Merge(done));
+                }
+
+                // 第三阶段：只补签名（有磁盘缓存），属性通知让行自己刷新，不重建列表
+                try { Scanner.EnrichSignatures(all); }
+                catch (Exception ex) { AppPaths.Log(ex, "补签名"); }
+
                 Ui(() =>
                 {
                     _scanning = false;
-                    if (r == null) { SetStatus(I18n.T("扫描失败") + "：" + err); ShowMessage(I18n.T("扫描失败"), err, true); return; }
-                    Apply(r);
+                    RefreshStatusLine();
+                    ApplyFilter();
                     var h = ScanCompleted; if (h != null) h();
                 });
             });
+        }
+
+        /// <summary>第二阶段的数据并进现有列表：不重建 ItemsSource，滚动位置不动。</summary>
+        void Merge(ScanResult r)
+        {
+            if (r == null) return;
+            if (r.Items.Count == 0)
+            {
+                if (r.Warnings != null && r.Warnings.Count > 0) ShowWarnings(r.Warnings);
+                return;
+            }
+            if (_last != null)
+            {
+                _last.Items.AddRange(r.Items);
+                _last.ElapsedMs += r.ElapsedMs;
+                if (r.Warnings != null) _last.Warnings.AddRange(r.Warnings);
+            }
+            foreach (var e in r.Items) { _all.Add(e); WireCommands(e); }
+            _all.Sort(delegate (StartupEntry a, StartupEntry b) { return string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase); });
+            AnimateNumber("StatTaskN", Count(2));
+            if (r.Warnings != null && r.Warnings.Count > 0) ShowWarnings(r.Warnings);
+            ApplyFilter();
+            EnsureHostedAutostart();
+            RefreshStatusLine();
+        }
+
+        void ShowWarnings(List<string> warnings)
+        {
+            var bar = Find<Border>("WarningBar");
+            var wt = Find<TextBlock>("WarningText");
+            if (bar != null && wt != null && warnings != null && warnings.Count > 0)
+            {
+                wt.Text = string.Join("  ", warnings.ToArray());
+                bar.Visibility = Visibility.Visible;
+            }
+        }
+
+        /// <summary>状态行按当前列表实时算，三个阶段的数据合并进来都能对上。</summary>
+        void RefreshStatusLine()
+        {
+            int total = _all.Count;
+            int enabled = _all.Count(x => !x.Disabled);
+            int disabled = total - enabled;
+            int missing = _all.Count(x => x.Missing || !x.FileExists);
+            int risk = _all.Count(x => x.RiskVisible);
+            long ms = _last != null ? _last.ElapsedMs : 0;
+            SetStatus(string.Format("{0} · {1} {2} {3} · {4} {5} · {6} {7} · {8} {9} · {10} {11} · {12} {13} ms",
+                I18n.T("扫描完成"), I18n.T("共"), total, I18n.T("项"),
+                I18n.T("启用"), enabled, I18n.T("禁用"), disabled,
+                I18n.T("缺失"), missing, I18n.T("风险"), risk,
+                I18n.T("耗时"), ms));
+        }
+
+        /// <summary>刷新第五张卡：优先显示上次开机耗时，系统没记录就改显示本次已运行时长。</summary>
+        void UpdateBootCard()
+        {
+            var tb = Find<TextBlock>("StatBootN");
+            if (tb == null) return;
+            bool hasBoot = BootStats.HasBootTime;
+            var label = Find<TextBlock>("StatBootLabel");
+            if (label != null) label.Text = I18n.T(hasBoot ? "上次开机" : "已运行");
+            tb.Text = hasBoot ? BootStats.Text : BootStats.UptimeText;
+            var card = Find<Border>("StatBoot");
+            if (card == null) return;
+            string tip = hasBoot
+                ? I18n.T("上次开机耗时，来自系统「诊断-性能」日志；点一下重新读取")
+                : I18n.T("系统没有记录开机耗时（诊断-性能日志未启用），这里显示本次已运行时长；点一下重新读取");
+            var at = BootStats.LastBootAt;
+            if (at.HasValue) tip = tip + "\n" + at.Value.ToString("yyyy-MM-dd HH:mm:ss");
+            card.ToolTip = tip;
         }
 
         void Apply(ScanResult r)
@@ -478,24 +777,13 @@ namespace QiDian
             AnimateNumber("StatFolderN", Count(1));
             AnimateNumber("StatTaskN", Count(2));
             AnimateNumber("StatHostedN", Count(3));
+            UpdateBootCard();
 
-            if (r.Summary != null)
-            {
-                SetStatus(string.Format("{0} · {1} {2} {3} · {4} {5} · {6} {7} · {8} {9} · {10} {11} · {12} {13} ms",
-                    I18n.T("扫描完成"), I18n.T("共"), r.Summary.Total, I18n.T("项"),
-                    I18n.T("启用"), r.Summary.Enabled, I18n.T("禁用"), r.Summary.Disabled,
-                    I18n.T("缺失"), r.Summary.Missing, I18n.T("风险"), r.Summary.Risk,
-                    I18n.T("耗时"), r.ElapsedMs));
-            }
+            RefreshStatusLine();
             var right = Find<TextBlock>("StatusRight");
-            if (right != null) right.Text = I18n.T(OsInfo.IsAdmin ? "管理员" : "普通权限") + " · " + OsInfo.Detailed;
+            if (right != null) right.Text = I18n.T(Priv.CanLocal ? "管理员" : (Priv.BrokerUp() ? "提权代理" : "普通权限")) + " · " + OsInfo.Detailed;
 
-            if (r.Warnings != null && r.Warnings.Count > 0)
-            {
-                var bar = Find<Border>("WarningBar");
-                var wt = Find<TextBlock>("WarningText");
-                if (bar != null && wt != null) { wt.Text = string.Join("  ", r.Warnings.ToArray()); bar.Visibility = Visibility.Visible; }
-            }
+            if (r.Warnings != null && r.Warnings.Count > 0) ShowWarnings(r.Warnings);
             ApplyFilter();
             EnsureHostedAutostart();
             EndSplash();
@@ -671,15 +959,17 @@ namespace QiDian
             });
         }
 
-        /// <summary>系统级启动项需要管理员权限：提前说清楚并给一次性提权入口，而不是让操作莫名失败。</summary>
+        /// <summary>系统级启动项需要管理员权限：直接请求一次 UAC 起代理，用户点的就是这一步操作，不再多弹一个确认框。</summary>
         bool NeedAdmin(StartupEntry e, string action)
         {
-            if (OsInfo.IsAdmin || !e.NeedsAdmin) return true;
-            string msg = string.Format(I18n.T("「{0}」是系统级启动项，{1}它需要管理员权限。"), e.Name, action) + "\n" +
-                         I18n.T("现在以管理员身份重启启点吗？重启后可以继续这个操作。");
-            if (!Confirm(I18n.T("需要管理员权限"), msg)) return false;
-            if (App.RelaunchElevated(null)) App.Quit();
-            else SetStatus(I18n.T("已取消提权（仍以普通权限运行）"));
+            if (Priv.CanLocal || !e.NeedsAdmin) return true;
+            if (Priv.BrokerUp()) return true;
+            SetStatus(I18n.T("正在请求管理员权限…"));
+            bool ok = Broker.StartElevated();
+            RefreshAdminCard();
+            SyncSettingsPage();
+            if (ok) return true;
+            SetStatus(I18n.T("提权没有完成：请在 UAC 提示里点「是」。"));
             return false;
         }
 
@@ -958,11 +1248,8 @@ namespace QiDian
             {
                 SelfStart.SetEnabled(v);
                 if (App.Tray != null) App.Tray.SyncAutoStart();
-                bool both = v && SelfStart.IsTaskInstalled();
-                SetStatus(I18n.T("开机自动启动启点") + " · " + (v ? I18n.T("启用") : I18n.T("已禁用"))
-                          + (both ? "（" + I18n.T("管理员常驻同时生效，登录只保留一个进程") + "）" : ""));
+                SetStatus(I18n.T("开机自动启动启点") + " · " + (v ? I18n.T("启用") : I18n.T("已禁用")));
             });
-            Chk("SetAdminStart", Settings.Current.AdminAutostart && SelfStart.IsTaskInstalled(), v => ToggleAdminStart(v));
             Chk("SetStartHidden", st.AutoStartHidden, v =>
             {
                 st.AutoStartHidden = v; st.Save();
@@ -1011,20 +1298,14 @@ namespace QiDian
             SetChk("SetMinTray", st.MinimizeToTray);
             SetChk("SetFollowSystem", st.FollowSystemTheme);
             SetChk("SetSelfStart", SelfStart.IsEnabled());
-            SetChk("SetAdminStart", SelfStart.IsTaskInstalled());
             SetChk("SetStartHidden", st.AutoStartHidden);
             SetChk("SetAdvMenu", st.AdvancedMenu);
             // 跟随系统时手动主题开关无意义；未开自启时“隐藏到托盘”也没有落点
             DimRow(Find<CheckBox>("SetDark"), !st.FollowSystemTheme);
-            // 管理员常驻是一条独立的登录计划任务，但不再锁死普通自启：两项始终可点。
-            // 同时开着时登录会起两个进程，单实例互斥会把后到的那次并掉，不会出现两套界面。
-            bool takeover = SelfStart.IsTaskInstalled();
+            // 提权统一交给侧栏那张卡片，设置页不再有「管理员常驻」开关；
+            // 普通自启与「隐藏到托盘」始终可点，登录时多起的进程由单实例互斥合并。
             DimRow(Find<CheckBox>("SetSelfStart"), true);
             DimRow(Find<CheckBox>("SetStartHidden"), true);
-            var take = Find<TextBlock>("AdminTakeover");
-            if (take != null) take.Visibility = takeover ? Visibility.Visible : Visibility.Collapsed;
-            var notice = Find<Border>("AdminNotice");
-            if (notice != null) notice.Visibility = OsInfo.IsAdmin ? Visibility.Collapsed : Visibility.Visible;
             var rb = Find<RadioButton>("Lang" + I18n.Index);
             if (rb != null) rb.IsChecked = true;
         }
@@ -1046,49 +1327,30 @@ namespace QiDian
             c.Click += (s, e) => { try { on(c.IsChecked == true); } catch (Exception ex) { AppPaths.Log(ex, "设置"); } };
         }
 
+        /// <summary>登录任务（提权代理常驻）的开关：界面上已不暴露这个开关，保留给内部与自动化调用。</summary>
         public void ToggleAdminStart(bool on)
         {
             bool current = SelfStart.IsTaskInstalled();
-            if (on == current) { SetChk("SetAdminStart", current); return; }
+            if (on == current) { RefreshAdminCard(); return; }
 
-            if (!OsInfo.IsAdmin)
+            // 建/删登录计划任务需要管理员权限：先确保提权代理在线（本会话只问一次 UAC），
+            // 之后 schtasks 由代理执行，开关按真实任务状态回填，主窗口不重启。
+            if (!Priv.CanLocal && !Priv.BrokerUp())
             {
                 SetStatus(I18n.T("正在请求管理员权限…"));
-                if (!App.RelaunchElevated("--admin-task=" + (on ? "on" : "off")))
+                if (!Broker.StartElevated())
                 {
-                    SetChk("SetAdminStart", current);
-                    SetStatus(I18n.T("已取消提权（仍以普通权限运行）"));
+                    RefreshAdminCard();
+                    SetStatus(I18n.T("提权没有完成：请在 UAC 提示里点「是」。"));
                     return;
                 }
-                // 提权实例只负责建任务，建完就退；这边轮询看结果（最多 12 秒），
-                // 不能像旧版那样等固定 2.5 秒就宣布成功——UAC 弹窗慢一点就会读到旧状态。
-                int ticks = 0;
-                var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
-                t.Tick += (s2, e2) =>
-                {
-                    ticks++;
-                    bool now = SelfStart.IsTaskInstalled();
-                    if (now != on && ticks < 20) return;
-                    t.Stop();
-                    Settings.Current.AdminAutostart = now;
-                    Settings.Current.Save();
-                    SetChk("SetAdminStart", now);
-                    RefreshAdminCard();
-                    SyncSettingsPage();
-                    SetStatus(now == on
-                        ? I18n.T(on ? "已启用管理员常驻" : "已关闭管理员常驻")
-                        : I18n.T("提权没有完成，任务计划没有建成；取消 UAC 提示就会出现这种情况。"));
-                };
-                t.Start();
-                return;
             }
 
             bool ok = on ? SelfStart.CreateTask() : SelfStart.DeleteTask();
-            Settings.Current.AdminAutostart = ok && on;
+            bool now = SelfStart.IsTaskInstalled();
+            Settings.Current.AdminAutostart = ok && now;
             Settings.Current.Save();
-            SetChk("SetAdminStart", SelfStart.IsTaskInstalled());
             RefreshAdminCard();
-            SyncSettingsPage();   // 常驻开关会连带压暗/恢复普通自启两项
             SetStatus(ok ? (on ? I18n.T("已启用管理员常驻") : I18n.T("已关闭管理员常驻"))
                          : I18n.T("无法创建管理员启动任务，请确认当前账户属于管理员组。"));
         }
@@ -1103,20 +1365,29 @@ namespace QiDian
             bool task = SelfStart.IsTaskInstalled();
             string taskCmd = task ? SelfStart.TaskCommand() : null;
             bool stale = task && !SelfStart.TaskMatchesExe(taskCmd);
-            if (arrow != null) arrow.Visibility = OsInfo.IsAdmin ? Visibility.Collapsed : Visibility.Visible;
-            if (OsInfo.IsAdmin)
+            bool broker = Priv.BrokerUp();
+            bool ready = Priv.CanLocal || broker;
+            if (arrow != null) arrow.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
+            if (Priv.CanLocal)
             {
                 title.Text = I18n.T("管理员权限");
                 if (hint != null) hint.Text = stale ? I18n.T("管理员常驻指向旧路径，重启后自动修正")
                     : task ? I18n.T("管理员常驻已启用") : I18n.T("全部来源均可读写");
                 if (dot != null) dot.Fill = Theme.Success;
             }
+            else if (broker)
+            {
+                title.Text = I18n.T("提权代理已就绪");
+                if (hint != null) hint.Text = stale ? I18n.T("管理员常驻指向旧路径，启用代理后自动修正")
+                    : task ? I18n.T("管理员常驻已启用") : I18n.T("特权操作自动交给提权代理");
+                if (dot != null) dot.Fill = stale ? Theme.Warning : Theme.Success;
+            }
             else
             {
                 title.Text = I18n.T("普通权限");
-                if (hint != null) hint.Text = stale ? I18n.T("管理员常驻指向旧路径，重启为管理员后自动修正")
-                    : task ? I18n.T("管理员常驻已启用") : I18n.T("点击以管理员身份重启");
-                if (dot != null) dot.Fill = stale ? Theme.Warning : task ? Theme.Success : Theme.Warning;
+                if (hint != null) hint.Text = stale ? I18n.T("管理员常驻指向旧路径，启用代理后自动修正")
+                    : task ? I18n.T("管理员常驻已启用，重启后提权代理才在线") : I18n.T("点击启用提权代理");
+                if (dot != null) dot.Fill = Theme.Warning;
             }
         }
 
@@ -1179,6 +1450,8 @@ namespace QiDian
                 AddInfo(info, I18n.T("运行环境"), OsInfo.FullName + "  ·  CLR " + Environment.Version);
                 AddInfo(info, I18n.T("安装形态"), I18n.T(AppPaths.Portable ? "便携版" : "安装版"));
                 AddInfo(info, I18n.T("数据目录"), AppPaths.DataDir);
+                AddInfo(info, I18n.T("设计与实现"), I18n.T("AI 助手（Little Code Sauce）"));
+                AddInfo(info, I18n.T("测试与验收"), "JujuMLQwQ");
             }
 
             var logoHost = Find<ContentControl>("AboutLogo");
@@ -1201,9 +1474,9 @@ namespace QiDian
                 }
             }
             var aTag = Find<TextBlock>("AboutAuthorTag");
-            if (aTag != null) aTag.Text = I18n.T("独立开发者 · 启点工作室");
+            if (aTag != null) aTag.Text = I18n.T("设计与实现 · AI 助手");
             var aName = Find<TextBlock>("AboutAuthorName");
-            if (aName != null) aName.Text = "JujuMLQwQ";
+            if (aName != null) aName.Text = "Little Code Sauce";
 
             var author = Find<StackPanel>("AboutAuthor");
             if (author != null)
@@ -1211,7 +1484,7 @@ namespace QiDian
                 author.Children.Clear();
                 AddLink(author, "GitHub", RepoUrl, RepoUrl);
                 AddLink(author, I18n.T("邮箱"), MailAddr, "mailto:" + MailAddr);
-                AddLink(author, "B站", BiliUrl, BiliUrl);
+                AddLink(author, I18n.T("B站"), BiliUrl, BiliUrl);
             }
             var sign = Find<TextBlock>("AboutSign");
             if (sign != null) sign.Text = "“" + I18n.T(SignText) + "”";
@@ -1230,11 +1503,15 @@ namespace QiDian
             var g = new Grid();
             g.Margin = new Thickness(0, 0, 0, 7);
             g.ColumnDefinitions.Add(new ColumnDefinition());
-            g.ColumnDefinitions[0].Width = new GridLength(92);
+            // 标签列自适应：英文「Design & implementation」比中文长，写死 92 会被截断
+            g.ColumnDefinitions[0].Width = GridLength.Auto;
+            g.ColumnDefinitions[0].MinWidth = 92;
             g.ColumnDefinitions.Add(new ColumnDefinition());
             g.ColumnDefinitions[1].Width = new GridLength(1, GridUnitType.Star);
             var l = new TextBlock();
             l.Text = label; l.FontSize = 12; l.Foreground = Theme.TextMuted; l.VerticalAlignment = VerticalAlignment.Top;
+            // 自适应列之后必须留出间隙，否则英文长标签会贴住右侧取值
+            l.Margin = new Thickness(0, 0, 14, 0);
             var v = new TextBlock();
             v.Text = value; v.FontSize = 12; v.Foreground = Theme.TextMain; v.TextWrapping = TextWrapping.Wrap;
             Grid.SetColumn(v, 1);
@@ -1298,6 +1575,21 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.4.1", new string[]
+            {
+                I18n.T("首屏不再等全部扫描：注册表、启动文件夹与托管先出结果，计划任务与数字签名随后并入，列表不重建也不跳滚动位置"),
+                I18n.T("提权入口只留侧栏一张卡片：设置页与托盘菜单里的「管理员常驻」开关撤掉，碰到系统级条目直接请求一次 UAC，之后由提权代理代做"),
+                I18n.T("最大化与还原改成逐帧动画，双击标题栏走同一条路径；修掉动画改写普通态尺寸、导致还原回不到原窗口的问题"),
+                I18n.T("安装版在安装时顺手登记登录计划任务，提权代理登录即在线；卸载时一并删除，不再留下指向空路径的任务")
+            });
+            AddLog(host, "v1.4.0", new string[]
+            {
+                I18n.T("提权代理：需要管理员权限时只请求一次 UAC，之后由常驻的提权进程代做，界面不再重启"),
+                I18n.T("管理员常驻改为拉起提权代理，登录后即刻在线，不再靠第二个实例抢窗口"),
+                I18n.T("禁用启动项改用系统软禁用标记：值留在原地，任务管理器看到的开关状态一致，随时能一键开回"),
+                I18n.T("顶部新增第五张卡「上次开机」：读系统诊断日志算出的开机耗时，没有记录就显示本次已运行时长"),
+                I18n.T("关于页与 README 署名改为：设计与实现由 AI 助手完成，JujuMLQwQ 负责测试与验收")
+            });
             AddLog(host, "v1.3.7", new string[]
             {
                 I18n.T("托盘菜单与右键菜单去掉为投影预留的 10px 边距：弹层与卡片同尺寸，右缘和下缘不再多出一条浅色带（深色主题下像白色凸起）"),

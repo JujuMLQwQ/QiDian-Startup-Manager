@@ -24,9 +24,38 @@ namespace QiDian
             public bool Ok { get { return ExitCode == 0; } }
         }
 
+        internal static bool LooksLikeWrite(string args)
+        {
+            if (string.IsNullOrEmpty(args)) return false;
+            string s = args.ToLowerInvariant();
+            return s.IndexOf("/create") >= 0 || s.IndexOf("/delete") >= 0 || s.IndexOf("/change") >= 0 || s.IndexOf("/run") >= 0;
+        }
+
         public static ProcResult Run(string args, int timeoutMs)
         {
             var r = new ProcResult();
+            // 写任务计划（create/delete/change/run）在普通权限下必然被拒，交给提权代理；
+            // 查询仍在本地跑：一次扫描几十条，每条都走管道不划算。
+            if (!Priv.CanLocal && LooksLikeWrite(args) && Broker.Ping(300))
+            {
+                var a = new System.Collections.Generic.Dictionary<string, object>();
+                a["args"] = args;
+                string err;
+                var resp = Broker.Call("task.cmd", a, timeoutMs + 8000, out err);
+                if (resp == null)
+                {
+                    r.ExitCode = -1;
+                    r.Err = err == null ? "提权代理不可用" : err;
+                }
+                else
+                {
+                    r.ExitCode = Priv.Int(resp, "code", -1);
+                    r.Out = Priv.Str(resp, "out", "");
+                    if (err != null) r.Err = err;
+                }
+                AppPaths.LogCmd("schtasks(代理)", args, r.ExitCode, r.ExitCode == 0 ? "" : (r.Err.Trim().Length > 0 ? r.Err : r.Out));
+                return r;
+            }
             try
             {
                 var psi = new ProcessStartInfo();
@@ -207,7 +236,9 @@ namespace QiDian
             var parsed = new List<KeyValuePair<string, TaskInfo>>();
             var locker = new object();
             int done = 0;
-            int threads = Math.Max(2, Math.Min(8, Environment.ProcessorCount));
+            // 以前是 8 个并发，等于同时拉起 8 个 schtasks.exe：杀软要逐个扫进程，首启肉眼可见地卡。
+            // 3 个足够快（每个任务 20~40ms），进程风暴小得多。
+            int threads = Math.Max(2, Math.Min(3, Environment.ProcessorCount));
             int cursor = -1;
 
             var workers = new List<Thread>();
