@@ -377,8 +377,10 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="MenuItem">
-            <Border x:Name="bd" CornerRadius="8" Padding="14,7" Background="Transparent">
-              <ContentPresenter ContentSource="Header" VerticalAlignment="Center"/>
+            <!-- 行高固定 30、上下留白交给内部居中：以前靠 Padding 撑高度，中文字形带的行高不一致，
+                 文字看着比行中心低一点；固定高度 + VerticalAlignment=Center 才是真的居中。 -->
+            <Border x:Name="bd" CornerRadius="8" Height="30" Padding="12,0" Background="Transparent" SnapsToDevicePixels="True">
+              <ContentPresenter ContentSource="Header" VerticalAlignment="Center" SnapsToDevicePixels="True"/>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsHighlighted" Value="True">
@@ -397,7 +399,8 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Separator">
-            <Border Height="1" Background="{DynamicResource LineBrush}" Margin="8,5"/>
+            <!-- 分隔线缩进跟条目内边距一致（6+12=18），不再比文字更靠左 -->
+            <Border Height="1" Background="{DynamicResource LineBrush}" Margin="12,5"/>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
@@ -912,6 +915,14 @@
                       <TextBlock Text="删除启动项之前弹出确认框" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
                     </StackPanel>
                     <CheckBox x:Name="SetConfirmDelete" Grid.Column="1" Style="{StaticResource Switch}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                  </Grid>
+                  <Grid Margin="0,18,0,0">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <StackPanel>
+                      <TextBlock Text="系统通知" FontSize="13" Foreground="{DynamicResource TextBrush}"/>
+                      <TextBlock Text="托盘气泡提示的总开关：最小化到托盘、后台驻留这类提示；关掉后一条都不弹" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <CheckBox x:Name="SetNotify" Grid.Column="1" Style="{StaticResource Switch}" VerticalAlignment="Center" Margin="12,0,0,0"/>
                   </Grid>
                 </StackPanel>
               </Border>

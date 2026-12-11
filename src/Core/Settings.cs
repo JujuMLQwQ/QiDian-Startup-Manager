@@ -13,6 +13,7 @@ namespace QiDian
         public bool MinimizeToTray = true;
         public bool CloseToTray = true;
         public bool Animate = true;
+        public bool Notify = true;           // 托盘气泡通知总开关（后台驻留、最小化到托盘等）
         public bool AutoBroker = true;          // 启动时自己把提权代理拉起来（登录任务优先，不行才 UAC）
         public bool AdminAutostart;          // 以管理员身份常驻（登录计划任务）
         public bool AutoStartHidden = true;  // 开机自启时不弹窗口，直接驻留托盘

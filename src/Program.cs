@@ -16,7 +16,7 @@ namespace QiDian
 {
     public static class App
     {
-        public const string Version = "1.8.1";
+        public const string Version = "1.9.0";
         const string MutexName = "QiDianStartupManager.SingleInstance";
         const string WakeName = "QiDianStartupManager.Wake";
         const string QuitName = "QiDianStartupManager.Quit";
@@ -157,7 +157,9 @@ namespace QiDian
                     settle.Start();
                 };
                 Shell.ApplyCorner(win);   // 先设圆角再显示，首帧就是圆角
+                _shell.InitSplash();      // logo 在显示之前挂上，首帧里图标与文字一起出现
                 win.Show();
+                Shell.PumpFirstFrame(win);
                 _shell.Init();
                 if (st.Maximized) win.WindowState = WindowState.Maximized;
                 var t = new DispatcherTimer();
@@ -172,6 +174,7 @@ namespace QiDian
             win.StateChanged += OnStateChanged;
 
             Shell.ApplyCorner(win);   // 先设圆角再显示，首帧就是圆角
+            _shell.InitSplash();      // logo 在显示之前挂上，首帧里图标与文字一起出现
             if (minimized)
             {
                 // 后台驻留：不显示主窗口，只留托盘图标并完成一次静默扫描
@@ -181,6 +184,9 @@ namespace QiDian
             else
             {
                 win.Show();
+                // 先把首帧提交出去，再跑那一长串初始化：否则窗口要等初始化结束才第一次上屏，
+                // 表现就是「点开没反应 → 加载动画一动不动 → 一下子进主界面」
+                Shell.PumpFirstFrame(win);
             }
             _shell.Init();
             if (st.Maximized && !minimized) win.WindowState = WindowState.Maximized;
@@ -748,6 +754,8 @@ namespace QiDian
 
         public void Toast(string msg)
         {
+            // 设置页的「系统通知」总开关关掉后，托盘气泡一条都不弹（后台逻辑照旧）
+            if (!Settings.Current.Notify) return;
             try { _ni.ShowBalloonTip(2200, "启点", msg, System.Windows.Forms.ToolTipIcon.Info); } catch { }
         }
 

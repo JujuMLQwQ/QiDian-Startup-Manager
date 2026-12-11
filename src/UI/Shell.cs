@@ -96,8 +96,7 @@ namespace QiDian
             _win.Title = I18n.T("启点 · 启动管理器");
             var titleLogo = Find<ContentControl>("TitleLogo");
             if (titleLogo != null) titleLogo.Content = Logo.Icon(22);
-            var splashLogo = Find<ContentControl>("SplashLogo");
-            if (splashLogo != null) splashLogo.Content = Logo.Icon(64);
+            InitSplash();
             ApplyWindowChrome();
             // 构造函数里已经设过圆角，这里只补一次（WindowChrome 重新应用后 DWM 有时要重设才生效）
             _win.Dispatcher.BeginInvoke(new Action(ApplyNativeCorner), DispatcherPriority.Loaded);
@@ -376,9 +375,39 @@ namespace QiDian
             catch (Exception ex) { AppPaths.Log(ex, "自动拉起提权代理"); }
         }
 
-        /// <summary>启动遮罩：logo 进度条来回滑动，扫描结束或超时后淡出。</summary>
+        /// <summary>
+        /// 启动遮罩的 logo：只画矢量图、不碰 IO，所以能在 win.Show() 之前调用，
+        /// 首帧里图标与标题是同一帧出现的（以前在 Init 里挂，晚一帧，看着像「字先出来、图标后到」）。
+        /// </summary>
+        public void InitSplash()
+        {
+            var logo = Find<ContentControl>("SplashLogo");
+            if (logo != null && logo.Content == null) logo.Content = Logo.Icon(64);
+            var hint = Find<TextBlock>("SplashHint");
+            if (hint != null) hint.Text = I18n.T("正在扫描四类启动项…");
+        }
+
+        /// <summary>
+        /// 把首帧真正提交出去再继续初始化：Show() 只是把窗口排进队列，不泵一次消息的话，
+        /// 构造函数里那一长串初始化会全压在首帧之前，用户看到的就是「点了没反应 → 不动 → 直接进主界面」。
+        /// </summary>
+        public static void PumpFirstFrame(Window win)
+        {
+            if (win == null) return;
+            try { win.Dispatcher.Invoke(new Action(delegate { }), DispatcherPriority.Render); }
+            catch (Exception ex) { AppPaths.Log(ex, "首帧"); }
+        }
+
+        readonly System.Diagnostics.Stopwatch _splashClock = new System.Diagnostics.Stopwatch();
+        bool _splashDone, _splashWaiting;
+
+        /// <summary>遮罩至少露这么久：扫描再快也不至于一闪而过，动画要看得见。</summary>
+        int MinSplashMs { get { return Settings.Current.Animate ? 1100 : 280; } }
+
+        /// <summary>启动遮罩：logo 进度条来回滑动，扫描结束（且露够最短时间）后淡出。</summary>
         void StartSplash()
         {
+            if (!_splashClock.IsRunning) _splashClock.Start();
             var bar = Find<Border>("SplashBar");
             if (bar != null && Settings.Current.Animate)
             {
@@ -398,15 +427,23 @@ namespace QiDian
             t.Start();
         }
 
-        bool _splashDone;
-
-        /// <summary>扫描结束后淡出启动遮罩。</summary>
+        /// <summary>扫描结束后淡出启动遮罩；没露够最短时间就先等一会儿再淡。</summary>
         public void EndSplash()
         {
-            if (_splashDone) return;
+            if (_splashDone || _splashWaiting) return;
+            int left = _splashClock.IsRunning ? MinSplashMs - (int)_splashClock.ElapsedMilliseconds : 0;
+            if (left > 0)
+            {
+                _splashWaiting = true;
+                var hold = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(left) };
+                hold.Tick += (s, e) => { hold.Stop(); _splashWaiting = false; EndSplash(); };
+                hold.Start();
+                return;
+            }
             _splashDone = true;
             var splash = Find<Grid>("Splash");
             if (splash == null) return;
+            AppPaths.Log("启动遮罩 " + _splashClock.ElapsedMilliseconds + " ms");
             if (!Settings.Current.Animate) { splash.Visibility = Visibility.Collapsed; return; }
             var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(260))
             { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } };
@@ -647,6 +684,7 @@ namespace QiDian
                     _scanning = false;
                     RefreshStatusLine();
                     ApplyFilter();
+                    EndSplash();
                     var h = ScanCompleted; if (h != null) h();
                 });
             });
@@ -743,7 +781,7 @@ namespace QiDian
             if (r.Warnings != null && r.Warnings.Count > 0) ShowWarnings(r.Warnings);
             ApplyFilter();
             EnsureHostedAutostart();
-            EndSplash();
+            // 这里不收遮罩：任务计划与签名还有两段，等整轮扫描结束再淡出，动画才连贯
         }
 
         /// <summary>有启用的托管项时自动把启点注册为登录启动项，没有就撤掉——不需要用户手动开。</summary>
@@ -1194,6 +1232,11 @@ namespace QiDian
             var st = Settings.Current;
             Chk("SetDark", st.Dark, v => { st.Dark = v; st.Save(); ApplyTheme(); });
             Chk("SetConfirmDelete", st.ConfirmDelete, v => { st.ConfirmDelete = v; st.Save(); });
+            Chk("SetNotify", st.Notify, v =>
+            {
+                st.Notify = v; st.Save();
+                SetStatus(I18n.T(v ? "已开启系统通知" : "已关闭系统通知"));
+            });
             Chk("SetTray", st.CloseToTray, v => { st.CloseToTray = v; st.Save(); });
             Chk("SetMinTray", st.MinimizeToTray, v => { st.MinimizeToTray = v; st.Save(); });
             Chk("SetFollowSystem", st.FollowSystemTheme, v =>
@@ -1263,6 +1306,7 @@ namespace QiDian
             var st = Settings.Current;
             SetChk("SetDark", st.Dark);
             SetChk("SetConfirmDelete", st.ConfirmDelete);
+            SetChk("SetNotify", st.Notify);
             SetChk("SetTray", st.CloseToTray);
             SetChk("SetMinTray", st.MinimizeToTray);
             SetChk("SetFollowSystem", st.FollowSystemTheme);
@@ -1546,6 +1590,13 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.9.0", new string[]
+            {
+                I18n.T("托盘菜单改为固定行高并真正垂直居中，分隔线跟着条目内边距对齐，文字不再看着偏"),
+                I18n.T("设置新增「系统通知」总开关，关掉后托盘气泡一条都不弹"),
+                I18n.T("启动遮罩至少停留 1.1 秒，扫描再快也看得见动画，不再一闪而过"),
+                I18n.T("首帧先提交再跑初始化，logo 与标题同一帧出现，不再「字先出来、图标后到」")
+            });
             AddLog(host, "v1.8.1", new string[]
             {
                 I18n.T("启动首帧就是圆角：圆角偏好改在窗口显示之前交给 DWM，不再先方后圆那一下跳变"),

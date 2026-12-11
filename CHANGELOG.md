@@ -4,6 +4,14 @@
 
 ---
 
+## v1.9.0 托盘菜单、通知开关与启动遮罩
+
+- **托盘菜单文字偏下**：`MenuItemStyle` 原来靠 `Padding="14,7"` 把行撑高，中文行盒与西文不同，视觉上落到行中心之下。现在固定 `Height="30"`、`Padding="12,0"`，`ContentPresenter` 用整行高度垂直居中，与字体度量无关；分隔线外边距由 `8,5` 改为 `12,5`，与条目左侧内容对齐。
+- **系统通知总开关**：`Settings.Notify` 默认开启，`TrayHost.Toast` 第一行就判它——关掉后最小化到托盘、后台驻留这类气泡一条都不弹。设置页「交互」卡里即时保存，状态行给出「已开启 / 已关闭系统通知」。
+- **首帧先提交再初始化**：`win.Show()` 只是把窗口排进队列，不泵消息的话构造函数里那一长串初始化会全压在首帧之前，表现就是「双击没反应 → 卡住 → 一瞬间进主界面」。新增 `Shell.PumpFirstFrame`，用 `Dispatcher.Invoke(…, DispatcherPriority.Render)` 先把首帧画出去再继续。
+- **logo 与标题同帧**：`SplashLogo` 以前在 `Init` 里挂，比首帧晚一拍，看着像「文字先出来、图标后到」。抽成 `InitSplash()` 并在 `win.Show()` 之前调用——它只画矢量图、不碰 IO。
+- **保底停留 1.1 秒**：`EndSplash` 若未到 `MinSplashMs`（动画开启 1100 ms、关闭 280 ms）就排一个 `DispatcherTimer` 等待，到点才淡出，日志写「启动遮罩 N ms」。收遮罩的位置也从 `Apply()` 挪到整轮扫描的最后一段，动画不会半途被切走。
+
 ## v1.8.1 启动首帧圆角
 
 - **先方后圆的跳变没了**：`DWMWA_WINDOW_CORNER_PREFERENCE` 以前挂在 `DispatcherPriority.Loaded` 上，第一帧已经按直角画出去，随后才被 DWM 切成圆角。现在在 `Shell` 构造函数里就把 HWND 建出来、把圆角偏好交给 DWM，`Program.Main` 在 `win.Show()` 之前再设一次，首帧即圆角。
