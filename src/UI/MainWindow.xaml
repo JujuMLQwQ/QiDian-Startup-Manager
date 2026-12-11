@@ -541,14 +541,13 @@
     <!-- 控制台风格的过滤胶囊 -->
     <Style x:Key="ChipMono" TargetType="RadioButton">
       <Setter Property="Foreground" Value="{DynamicResource SubBrush}"/>
-      <Setter Property="FontFamily" Value="{StaticResource FontMono}"/>
-      <Setter Property="FontSize" Value="11.5"/>
-      <Setter Property="Margin" Value="0,0,6,0"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Margin" Value="0,0,8,0"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="RadioButton">
-            <Border x:Name="bd" CornerRadius="8" Padding="11,4" Background="Transparent"
+            <Border x:Name="bd" CornerRadius="13" Padding="12,5" Background="Transparent"
                     BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
               <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
             </Border>
@@ -766,14 +765,27 @@
             <Border x:Name="StatHosted" Background="{DynamicResource CardBrush}" CornerRadius="10" Padding="14,10" Margin="0,0,10,0" Cursor="Hand">
               <StackPanel>
                 <TextBlock Text="软件托管" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
-                <TextBlock x:Name="StatHostedN" Text="0" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource WarnBrush}" Margin="0,2,0,0"/>
+                <TextBlock x:Name="StatHostedN" Text="0" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource Accent3Brush}" Margin="0,2,0,0"/>
               </StackPanel>
             </Border>
             <Border x:Name="StatBoot" Background="{DynamicResource CardBrush}" CornerRadius="10" Padding="14,10" Cursor="Hand">
-              <StackPanel>
-                <TextBlock x:Name="StatBootLabel" Text="上次开机" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
-                <TextBlock x:Name="StatBootN" Text="—" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" Margin="0,2,0,0"/>
-              </StackPanel>
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto"/>
+                  <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <TextBlock Grid.Row="0" Grid.Column="0" x:Name="StatBootLabel" Text="上次开机" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
+                <TextBlock Grid.Row="0" Grid.Column="1" Text="启动耗时趋势" FontSize="10" Foreground="{DynamicResource MutedBrush}"
+                           HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,2,0"/>
+                <TextBlock Grid.Row="1" Grid.Column="0" x:Name="StatBootN" Text="—" FontSize="22" FontWeight="Bold"
+                           Foreground="{DynamicResource TextBrush}" Margin="0,2,0,0"/>
+                <Canvas x:Name="BootSpark" Grid.Row="1" Grid.Column="1" Height="30" MinWidth="56" Margin="10,2,0,0"
+                        VerticalAlignment="Center" Background="Transparent" ClipToBounds="True"/>
+              </Grid>
             </Border>
           </UniformGrid>
 

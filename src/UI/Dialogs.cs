@@ -103,7 +103,6 @@ namespace QiDian
             public StackPanel Bar;
             public bool Result;
             Border _root;
-            public bool Hosted;
 
             public Dlg(Window owner, string title, double w, double h, bool footer)
             {

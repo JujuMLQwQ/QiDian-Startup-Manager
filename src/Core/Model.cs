@@ -235,6 +235,7 @@ namespace QiDian
                     case SourceKind.Registry: return Theme.Accent;
                     case SourceKind.Folder: return Theme.Accent2;
                     case SourceKind.Task: return Theme.Success;
+                    case SourceKind.Hosted: return Theme.Accent3;
                     default: return Theme.Warning;
                 }
             }
