@@ -99,6 +99,30 @@ namespace QiDian
             return v.Length == 0 ? null : v;
         }
 
+        /// <summary>读计划任务里的启动参数；读不到返回空串。</summary>
+        public static string TaskArgsValue()
+        {
+            string xml;
+            if (Run("schtasks.exe", "/query /tn \"" + TaskName + "\" /xml", out xml) != 0) return "";
+            int a = xml.IndexOf("<Arguments>", StringComparison.OrdinalIgnoreCase);
+            if (a < 0) return "";
+            int b = xml.IndexOf("</Arguments>", a, StringComparison.OrdinalIgnoreCase);
+            if (b < a) return "";
+            string v = xml.Substring(a + 12, b - a - 12).Trim();
+            return v.Replace("&amp;", "&").Replace("&lt;", "<").Replace("&gt;", ">")
+                    .Replace("&quot;", "\"").Replace("&apos;", "'");
+        }
+
+        /// <summary>
+        /// 登录任务拉的到底是不是提权代理。1.4.1 及以前建的任务是 --minimized，
+        /// 直接跑起来会变成一个静默的管理员窗口，而不是命名管道代理。
+        /// </summary>
+        public static bool TaskMatchesArgs()
+        {
+            if (!IsTaskInstalled()) return false;
+            return string.Equals(TaskArgsValue().Trim(), TaskArgs, StringComparison.OrdinalIgnoreCase);
+        }
+
         /// <summary>任务里的启动命令是否就是当前这份 exe。</summary>
         public static bool TaskMatchesExe(string command)
         {
@@ -114,10 +138,14 @@ namespace QiDian
         {
             if (!IsTaskInstalled()) return false;
             string cmd = TaskCommand();
-            if (TaskMatchesExe(cmd)) return false;
+            string args = TaskArgsValue();
+            bool pathOk = TaskMatchesExe(cmd);
+            bool argsOk = string.Equals(args.Trim(), TaskArgs, StringComparison.OrdinalIgnoreCase);
+            if (pathOk && argsOk) return false;
             if (!Priv.CanLocal && !Priv.Ensure(false)) return false;
             bool ok = CreateTask();
-            AppPaths.Log((ok ? "管理员自启任务已改指向 " : "管理员自启任务改指向失败 ") + AppPaths.ExePath + "（原为 " + cmd + "）");
+            AppPaths.Log((ok ? "管理员自启任务已重写为 " : "管理员自启任务重写失败 ") + AppPaths.ExePath + " " + TaskArgs +
+                         "（原为 " + cmd + " " + args + "）");
             return ok;
         }
 

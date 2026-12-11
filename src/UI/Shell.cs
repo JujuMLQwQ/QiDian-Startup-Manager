@@ -435,6 +435,12 @@ namespace QiDian
         {
             try
             {
+                if (!SelfStart.TaskMatchesArgs())
+                {
+                    // 旧版任务跑的是 --minimized，拉起来是个静默的管理员窗口，不是代理；宁可不动
+                    AppPaths.Log("登录任务参数不是 " + SelfStart.TaskArgs + "，跳过自动拉起（启用提权代理时会重建）");
+                    return;
+                }
                 string output;
                 int code = SelfStart.Run("schtasks.exe", "/run /tn \"" + SelfStart.TaskName + "\"", out output);
                 if (code != 0)
@@ -627,8 +633,25 @@ namespace QiDian
             SyncSettingsPage();
             SetStatus(ok ? I18n.T("提权代理已就绪，特权操作会自动交给它")
                          : I18n.T("提权没有完成：请在 UAC 提示里点「是」，或以管理员身份运行启点。"));
-            // 代理刚起来就能把指向旧路径的登录任务改回来
-            try { if (Settings.Current.AdminAutostart && SelfStart.EnsureTaskTarget()) RefreshAdminCard(); } catch { }
+            // 代理在线后顺手登记登录任务：下次开机直接就是就绪状态，用户不用再点一次
+            if (ok)
+            {
+                try
+                {
+                    if (!SelfStart.TaskMatchesArgs())
+                    {
+                        bool made = SelfStart.CreateTask();
+                        if (!made) AppPaths.Log("提权代理登录任务创建失败");
+                    }
+                    else if (!Settings.Current.AdminAutostart)
+                    {
+                        Settings.Current.AdminAutostart = true;
+                        Settings.Current.Save();
+                    }
+                    RefreshAdminCard();
+                }
+                catch (Exception ex) { AppPaths.Log(ex, "登记提权代理登录任务"); }
+            }
         }
 
         void SaveWindowState()
@@ -1364,28 +1387,29 @@ namespace QiDian
             var arrow = Find<TextBlock>("AdminArrow");
             bool task = SelfStart.IsTaskInstalled();
             string taskCmd = task ? SelfStart.TaskCommand() : null;
-            bool stale = task && !SelfStart.TaskMatchesExe(taskCmd);
+            bool staleArgs = task && !SelfStart.TaskMatchesArgs();
+            bool stale = task && (!SelfStart.TaskMatchesExe(taskCmd) || staleArgs);
             bool broker = Priv.BrokerUp();
             bool ready = Priv.CanLocal || broker;
             if (arrow != null) arrow.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
             if (Priv.CanLocal)
             {
                 title.Text = I18n.T("管理员权限");
-                if (hint != null) hint.Text = stale ? I18n.T("管理员常驻指向旧路径，重启后自动修正")
+                if (hint != null) hint.Text = stale ? I18n.T("登录任务还是旧参数或旧路径，启用代理时自动重建")
                     : task ? I18n.T("管理员常驻已启用") : I18n.T("全部来源均可读写");
                 if (dot != null) dot.Fill = Theme.Success;
             }
             else if (broker)
             {
                 title.Text = I18n.T("提权代理已就绪");
-                if (hint != null) hint.Text = stale ? I18n.T("管理员常驻指向旧路径，启用代理后自动修正")
+                if (hint != null) hint.Text = stale ? I18n.T("登录任务还是旧参数或旧路径，启用代理时自动重建")
                     : task ? I18n.T("管理员常驻已启用") : I18n.T("特权操作自动交给提权代理");
                 if (dot != null) dot.Fill = stale ? Theme.Warning : Theme.Success;
             }
             else
             {
                 title.Text = I18n.T("普通权限");
-                if (hint != null) hint.Text = stale ? I18n.T("管理员常驻指向旧路径，启用代理后自动修正")
+                if (hint != null) hint.Text = stale ? I18n.T("登录任务还是旧参数或旧路径，启用代理时自动重建")
                     : task ? I18n.T("管理员常驻已启用，重启后提权代理才在线") : I18n.T("点击启用提权代理");
                 if (dot != null) dot.Fill = Theme.Warning;
             }
@@ -1575,6 +1599,13 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.4.2", new string[]
+            {
+                I18n.T("登录任务改为拉起提权代理（常驻 --broker），旧版遗留的 --minimized 任务不再把界面拉成管理员窗口"),
+                I18n.T("第一次点「启用提权代理」成功后自动登记登录任务，下次开机就是就绪状态；参数过旧的任务会被重写"),
+                I18n.T("启动时先核对登录任务的参数，不是代理就只写日志不执行，避免后台再冒出一个提权窗口"),
+                I18n.T("计划任务的重建条件放宽到「路径或参数不一致」，不再只看路径")
+            });
             AddLog(host, "v1.4.1", new string[]
             {
                 I18n.T("首屏不再等全部扫描：注册表、启动文件夹与托管先出结果，计划任务与数字签名随后并入，列表不重建也不跳滚动位置"),

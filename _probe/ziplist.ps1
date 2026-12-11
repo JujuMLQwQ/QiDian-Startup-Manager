@@ -1,8 +1,7 @@
+$zips = Get-ChildItem 'H:\Core' -Directory | ForEach-Object { Get-ChildItem (Join-Path $_.FullName 'dist') -Filter '*.zip' -ErrorAction SilentlyContinue }
+$zip = ($zips | Sort-Object LastWriteTime | Select-Object -Last 1)
+Write-Output ('ZIPFILE ' + $zip.Name + ' ' + $zip.Length)
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$dir = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\dist'))
-$p = Get-ChildItem (Join-Path $dir '*.zip') | Sort-Object LastWriteTime | Select-Object -Last 1
-'PATH=' + $p.FullName
-'BYTES=' + $p.Length
-$zip = [IO.Compression.ZipFile]::OpenRead($p.FullName)
-$zip.Entries | ForEach-Object { '  ' + $_.FullName + '  ' + $_.Length }
-$zip.Dispose()
+$z = [IO.Compression.ZipFile]::OpenRead($zip.FullName)
+foreach ($e in $z.Entries) { Write-Output ($e.FullName + ' ' + $e.Length) }
+$z.Dispose()
