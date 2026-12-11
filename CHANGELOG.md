@@ -7,12 +7,12 @@
 ## v1.10.0 提权静默、属性补齐与检查更新
 
 - **提权不再弹 UAC**：`SelfStart.TriggerTask()` 用 `schtasks /run` 唤醒登录任务（任务本身是 HighestAvailable），由任务计划拉起的 `--broker` 进程天生具备管理员权限。`Broker.StartElevated()` 与 `Shell.AutoBroker()` 都先走这条路，失败才退回 UAC。实测日志依次是 `触发登录任务 → 退出码 0` → `提权代理启动 pid=…` → `提权代理：由登录任务静默拉起（全程没有 UAC）`。
-- **启动遮罩 601 ms → 360 ms**：状态行右下角那串权限文案原本在 UI 线程上调 `Priv.BrokerUp()`（命名管道 Ping，最坏 400 ms），正是遮罩里最后一次 473 ms 停顿的来源。改成读后台缓存的 `_brokerUp`（新增 `bool Privileged`），实测该段 401 ms → 2 ms，`Apply` 全段 414 ms → 9 ms，遮罩 360 ms，看门狗不再报停顿。
+- **启动遮罩 601 ms → 360 ms**：状态行右下角那串权限文案原本在 UI 线程上调 `Priv.BrokerUp()`（命名管道 Ping，最坏 400 ms），正是遮罩里最后一次 473 ms 停顿的来源。改成读后台缓存的 `_brokerUp`（新增 `bool Privileged`），实测该段 401 ms → 2 ms，`Apply` 全段 414 ms → 9 ms；最新一次干净启动（1.10.0）首次填充列表 7 ms、三阶段扫描 116/116/4 ms、遮罩 261 ms，看门狗不再报停顿。
 - **任务计划三个缺口补齐**：`TaskOptions` 新增 `Idle` / `StartWhenAvailable` / `Instances`，分别写进 `<RunOnlyIfIdle>`、`<StartWhenAvailable>`、`<MultipleInstancesPolicy>`；编辑器加了「仅在空闲时启动」「错过计划后补跑」两个开关和四选一的多实例下拉（已在运行时不再启动 / 并行运行新实例 / 排队等前一个结束 / 结束旧实例再启动）。
 - **托管项可以只在联网时启动**：`HostedItem.Network` + `HostedSource.NetworkUp()`，开机还没连上网就跳过，避免占位失败。
 - **注册表 / 启动文件夹的能力边界写在界面上**：这两类只能存一条命令行，做不到延迟、管理员、重试、联网。编辑器里说明这一点，并给一个「转成任务计划（保留名称与命令）」按钮，一键换成任务计划，已填的内容不丢。
 - **日志页超长命令行双击展开**：超过 160 字符的行先折成两行高、尾部省略号，双击在原高与全文之间切换，tooltip 始终给完整内容。
-- **关于页新增检查更新**：`src/Core/UpdateChecker.cs` 走 `releases/latest`（TLS 1.2、8 秒超时），启动时静默检查、一天最多一次（`Settings.CheckUpdate` / `LastUpdateCheck`），发现新版按钮变「去下载」，状态行给提示。
+- **关于页新增检查更新**：`src/Core/UpdateChecker.cs` 走 `releases/latest`（TLS 1.2、8 秒超时），启动时静默检查、一天最多一次（`Settings.CheckUpdate` / `LastUpdateCheck`），发现新版按钮变「去下载」，状态行给提示；「设置 → 交互 → 启动时检查更新」可整项关闭。
 - **顺带**：`AppPaths.ExePath` 改用 `Path.GetFullPath`，从 `./build` 启动时写进任务命令的 `\.\` 段不再出现；新增 `--broker-quit` 开关，普通权限也能请提权代理退出（升级前必用）；提权代理的管道断连不再刷「管道已中断」异常日志。
 
 ## v1.9.2 多语言排版收口

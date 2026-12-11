@@ -1317,6 +1317,7 @@ namespace QiDian
                 st.Notify = v; st.Save();
                 SetStatus(I18n.T(v ? "已开启系统通知" : "已关闭系统通知"));
             });
+            Chk("SetCheckUpdate", st.CheckUpdate, v => { st.CheckUpdate = v; st.Save(); });
             Chk("SetTray", st.CloseToTray, v => { st.CloseToTray = v; st.Save(); });
             Chk("SetMinTray", st.MinimizeToTray, v => { st.MinimizeToTray = v; st.Save(); });
             Chk("SetFollowSystem", st.FollowSystemTheme, v =>
@@ -1387,6 +1388,7 @@ namespace QiDian
             SetChk("SetDark", st.Dark);
             SetChk("SetConfirmDelete", st.ConfirmDelete);
             SetChk("SetNotify", st.Notify);
+            SetChk("SetCheckUpdate", st.CheckUpdate);
             SetChk("SetTray", st.CloseToTray);
             SetChk("SetMinTray", st.MinimizeToTray);
             SetChk("SetFollowSystem", st.FollowSystemTheme);

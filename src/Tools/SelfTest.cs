@@ -30,6 +30,7 @@ namespace QiDian
             try { TaskCase(); } catch (Exception ex) { Bad("任务计划用例异常", ex.Message); }
             try { EnricherCase(); } catch (Exception ex) { Bad("文件解析用例异常", ex.Message); }
             try { ScriptCase(); } catch (Exception ex) { Bad("脚本用例异常", ex.Message); }
+            try { PureCase(); } catch (Exception ex) { Bad("纯函数用例异常", ex.Message); }
 
             Line("");
             Line("结果: 通过 " + _pass + " / 失败 " + _fail + " / 跳过 " + _skip);
@@ -41,6 +42,19 @@ namespace QiDian
                 try { File.WriteAllText(p, body, System.Text.Encoding.UTF8); } catch { }
             }
             return _fail == 0 ? 0 : 1;
+        }
+
+        // ---------- 0. 纯函数 ----------
+        static void PureCase()
+        {
+            Line("[0] 纯函数（版本比较 / 多实例枚举 / 每日一次）");
+            Check(UpdateChecker.Compare("1.10.0", "1.9.2") > 0, "版本比较 1.10.0 > 1.9.2", "点分数字比较把 1.10 当成小于 1.9");
+            Check(UpdateChecker.Compare("1.10", "1.10.0") == 0, "缺省的补零相等 1.10 == 1.10.0", "补零逻辑不一致");
+            Check(UpdateChecker.Compare("1.10.1", "1.10.0") > 0, "补丁号更大的判为新版", "补丁号没比较");
+            Check(TaskSource.TaskOptions.InstanceValues.Length == 4, "多实例策略四个取值", "取值数量变了，界面下拉会错位");
+            Check(I18n.T(TaskSource.TaskOptions.InstanceLabel("Queue")).Length > 0, "多实例策略有可读标签", "InstanceLabel 返回空");
+            Check(UpdateChecker.DueToday(DateTime.Now.ToString("yyyy-MM-dd")) == false, "今天已经查过就不再查", "DueToday 对今天返回 true");
+            Check(UpdateChecker.DueToday("") == true, "从未查过时会查一次", "DueToday 对空值返回 false");
         }
 
         // ---------- 1. 注册表 ----------
