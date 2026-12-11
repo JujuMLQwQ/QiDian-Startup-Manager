@@ -23,7 +23,9 @@ namespace QiDian
         {
             // 探针（PageProbe.exe）靠这个变量冒充真实 exe：计划任务指向检查读到的才是产品路径
             string envExe = Environment.GetEnvironmentVariable("QIDIAN_EXE_OVERRIDE");
-            ExePath = string.IsNullOrEmpty(envExe) ? Assembly.GetExecutingAssembly().Location : envExe;
+            // GetFullPath：从相对路径（如 .\build\xx.exe）启动时，Location 会带 ".\" 段，
+            // 直接写进计划任务会让命令变得不干净，也可能在某些 shell 里解析失败
+            ExePath = Path.GetFullPath(string.IsNullOrEmpty(envExe) ? Assembly.GetExecutingAssembly().Location : envExe);
             ExeDir = Path.GetDirectoryName(ExePath);
             Portable = File.Exists(Path.Combine(ExeDir, "QiDian.portable"));
             if (Portable)

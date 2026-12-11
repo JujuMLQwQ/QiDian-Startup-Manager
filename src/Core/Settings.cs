@@ -20,6 +20,8 @@ namespace QiDian
         public bool AdvancedMenu = true;     // 右键菜单里的高级功能
         public bool FollowSystemTheme;       // 深浅色跟随系统
         public bool LogAutoScroll = true;    // 日志页自动滚到最新
+        public bool CheckUpdate = true;      // 启动时静默检查一次新版本（一天最多一次）
+        public string LastUpdateCheck = "";  // 上次检查的日期 yyyy-MM-dd
         public string Language = "zh-CN";
         public double WindowW = 1300;
         public double WindowH = 860;

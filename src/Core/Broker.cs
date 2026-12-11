@@ -139,6 +139,9 @@ namespace QiDian
                     }
                 }
             }
+            // 客户端把请求发完就退出时，管道会以 「管道已中断」 收尾——这是正常断连，不写日志
+            catch (IOException) { }
+            catch (ObjectDisposedException) { }
             catch (Exception ex) { AppPaths.Log(ex, "提权代理 会话"); }
         }
 
@@ -425,9 +428,21 @@ namespace QiDian
             }
         }
 
-        /// <summary>用一次 UAC 把代理拉起来；用户点「否」返回 false。</summary>
+        /// <summary>
+        /// 把代理拉起来：先看能不能借登录任务（它是 HighestAvailable，普通权限也能触发，
+        /// 全程不弹 UAC）；实在没有任务才退回一次 UAC。
+        /// </summary>
         public static bool StartElevated()
         {
+            if (!CanLocalNow() && SelfStart.IsTaskInstalled() && SelfStart.TriggerTask())
+            {
+                for (int i = 0; i < 10; i++)
+                {
+                    Thread.Sleep(250);
+                    if (Ping(400)) { AppPaths.Log("提权代理：由登录任务静默拉起"); return true; }
+                }
+                AppPaths.Log("提权代理：登录任务触发后没等到管道，改用 UAC");
+            }
             try
             {
                 var psi = new ProcessStartInfo();
@@ -456,6 +471,11 @@ namespace QiDian
             }
             AppPaths.Log("提权代理启动超时");
             return false;
+        }
+
+        static bool CanLocalNow()
+        {
+            try { return Priv.CanLocal; } catch { return false; }
         }
 
         /// <summary>

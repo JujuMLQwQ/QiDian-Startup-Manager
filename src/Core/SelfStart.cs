@@ -61,6 +61,18 @@ namespace QiDian
         /// <summary>计划任务现在拉起的是提权代理：登录后静默常驻，主窗口仍然以普通权限运行。</summary>
         public const string TaskArgs = Broker.Switch;
 
+        /// <summary>
+        /// 直接触发登录任务。任务本身是 HighestAvailable，普通权限也能 /run ——
+        /// 进程由任务计划拉起，所以是管理员身份且不弹 UAC。这是「第二次以后不再问」的关键。
+        /// </summary>
+        public static bool TriggerTask()
+        {
+            string output;
+            int code = Run("schtasks.exe", "/run /tn \"" + TaskName + "\"", out output);
+            AppPaths.Log("触发登录任务 → 退出码 " + code);
+            return code == 0;
+        }
+
         public static bool CreateTask()
         {
             string tr = "\"" + AppPaths.ExePath + "\" " + TaskArgs;

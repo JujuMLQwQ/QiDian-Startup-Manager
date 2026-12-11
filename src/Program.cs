@@ -17,7 +17,7 @@ namespace QiDian
 {
     public static class App
     {
-        public const string Version = "1.9.2";
+        public const string Version = "1.10.0";
         const string MutexName = "QiDianStartupManager.SingleInstance";
         const string WakeName = "QiDianStartupManager.Wake";
         const string QuitName = "QiDianStartupManager.Quit";
@@ -58,6 +58,19 @@ namespace QiDian
             {
                 try { RunById(Value(args, "--run")); }
                 catch (Exception ex) { AppPaths.Log(ex, "手动运行"); }
+                return;
+            }
+            if (Has(args, "--broker-quit"))
+            {
+                // 维护开关：让一个在跑的管理员代理自己退出。
+                // 代理是最高权限进程，普通权限的 Stop-Process 结束不了它，升级/重装前只能靠这条。
+                try
+                {
+                    string qerr;
+                    Broker.Call("quit", null, 3000, out qerr);
+                    AppPaths.Log("已请求提权代理退出：" + (qerr == null ? "ok" : qerr));
+                }
+                catch (Exception ex) { AppPaths.Log(ex, "退出提权代理"); }
                 return;
             }
             if (Has(args, "--admin-task"))

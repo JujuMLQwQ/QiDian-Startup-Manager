@@ -211,6 +211,11 @@ namespace QiDian
             SyncTitleIcons();
             Task.Run(delegate () { InitPrivilegeAsync(); });
 
+            // 检查更新：按钮常驻在关于页，启动时只静默查一次（一天最多一次）
+            InitUpdateCard();
+            if (Settings.Current.CheckUpdate && UpdateChecker.DueToday(Settings.Current.LastUpdateCheck))
+                CheckUpdateAsync(true);
+
             var tabInfo = Find<RadioButton>("TabInfo");
             if (tabInfo != null) tabInfo.Checked += (s, e) => ShowAboutTab(0);
             var tabFaq = Find<RadioButton>("TabFaq");
@@ -370,20 +375,24 @@ namespace QiDian
                         Ui(delegate { RefreshAdminCard(); });
                         return;
                     }
-                    if (SelfStart.TaskMatchesArgs() && SelfStart.TaskMatchesExe(SelfStart.TaskCommand()))
+                    // 只要登录任务在，它就是 HighestAvailable：触发它，进程由任务计划拉起，全程不弹 UAC。
+                    // 任务还指向旧路径/旧参数也先试——拉起来的照样是提权代理，它进场后会自己把任务改对。
+                    bool started = false;
+                    if (SelfStart.IsTaskInstalled())
                     {
-                        string output;
-                        int code = SelfStart.Run("schtasks.exe", "/run /tn \"" + SelfStart.TaskName + "\"", out output);
-                        AppPaths.Log(code == 0 ? "已用登录任务静默拉起提权代理" : "静默拉起提权代理失败: " + output);
+                        started = SelfStart.TriggerTask();
+                        for (int i = 0; started && i < 12 && !Priv.BrokerUp(); i++) System.Threading.Thread.Sleep(250);
+                        started = Priv.BrokerUp();
+                        if (started) AppPaths.Log("提权代理：由登录任务静默拉起（全程没有 UAC）");
+                        else AppPaths.Log("登录任务没能拉起代理，改用 UAC");
                     }
-                    else
+                    if (!started)
                     {
                         Ui(delegate { SetStatus(I18n.T("正在启用提权代理…")); });
                         bool ok = Broker.StartElevated();
                         AppPaths.Log(ok ? "首次启用提权代理：UAC 已确认" : "首次启用提权代理：UAC 未确认");
                         if (!ok) { Ui(delegate { RefreshAdminCard(); }); return; }
                     }
-                    for (int i = 0; i < 30 && !Priv.BrokerUp(); i++) System.Threading.Thread.Sleep(300);
                     Ui(delegate { RefreshAdminCard(); });
                 }
                 catch (Exception ex) { AppPaths.Log(ex, "自动启用提权代理"); }
@@ -440,6 +449,9 @@ namespace QiDian
         readonly System.Diagnostics.Stopwatch _splashClock = new System.Diagnostics.Stopwatch();
         bool _splashDone, _splashWaiting;
         bool _brokerUp;   // 后台探测到的提权代理状态：UI 线程上不再 Ping 那 400 ms
+
+        /// <summary>是否具备特权：只读缓存，绝不在 UI 线程上等命名管道（Priv.BrokerUp() 最坏 400 ms，启动时那一下正好卡在遮罩里）。</summary>
+        bool Privileged { get { return Priv.CanLocal || _brokerUp; } }
 
         /// <summary>遮罩至少露这么久：扫描再快也不至于一闪而过，动画要看得见。</summary>
         int MinSplashMs { get { return Settings.Current.Animate ? 620 : 220; } }
@@ -614,9 +626,9 @@ namespace QiDian
             foreach (var e in _all) e.RefreshBrushes();
             if (_empty != null) _empty.Foreground = Theme.TextMuted;
             var dot = Find<Ellipse>("AdminDot");
-            if (dot != null) dot.Fill = (Priv.CanLocal || Priv.BrokerUp()) ? Theme.Success : Theme.Warning;
+            if (dot != null) dot.Fill = Privileged ? Theme.Success : Theme.Warning;
             var dot2 = Find<Ellipse>("AdminDot2");
-            if (dot2 != null) dot2.Fill = (Priv.CanLocal || Priv.BrokerUp()) ? Theme.Success : Theme.Warning;
+            if (dot2 != null) dot2.Fill = Privileged ? Theme.Success : Theme.Warning;
             var bar = Find<Border>("WarningBar");
             if (bar != null) bar.BorderBrush = Theme.Warning;
             Retint(_win, map);
@@ -714,7 +726,7 @@ namespace QiDian
 
                 tScan = Prof.Span("扫描·第一阶段(注册表+文件夹+托管)", tScan);
                 var all = new List<StartupEntry>(fast.Items);
-                Ui(() => Apply(fast));
+                Ui(() => { long tA = Prof.Now; Apply(fast); Prof.Span("UI·首次填充列表", tA); });
 
                 // 第二阶段：等任务计划那一路回来，并进现有列表
                 try { taskJob.Wait(); } catch { }
@@ -723,22 +735,29 @@ namespace QiDian
                 {
                     all.AddRange(tasks.Items);
                     var done = tasks;
-                    Ui(() => Merge(done));
+                    Ui(() => { long tM = Prof.Now; Merge(done); Prof.Span("UI·并入任务计划", tM); });
                 }
 
                 tScan = Prof.Span("扫描·第二阶段(任务计划)", tScan);
                 // 第三阶段：只补签名（有磁盘缓存），属性通知让行自己刷新，不重建列表
+                long tSig = Prof.Now;
                 try { Scanner.EnrichSignatures(all); }
                 catch (Exception ex) { AppPaths.Log(ex, "补签名"); }
                 Prof.Span("扫描·第三阶段(签名)", tScan);
+                Prof.Span("扫描·补签名全程", tSig);
 
                 Ui(() =>
                 {
+                    long tUi = Prof.Now;
                     _scanning = false;
                     RefreshStatusLine();
+                    tUi = Prof.Span("收尾·状态行", tUi);
                     ApplyFilter();
+                    tUi = Prof.Span("收尾·列表", tUi);
                     EndSplash();
+                    tUi = Prof.Span("收尾·遮罩", tUi);
                     var h = ScanCompleted; if (h != null) h();
+                    Prof.Span("收尾·完成回调", tUi);
                 });
             });
         }
@@ -821,19 +840,27 @@ namespace QiDian
             _all.AddRange(r.Items);
             foreach (var e in _all) WireCommands(e);
 
+            long tAp = Prof.Now;
             AnimateNumber("StatRegN", Count(0));
             AnimateNumber("StatFolderN", Count(1));
             AnimateNumber("StatTaskN", Count(2));
             AnimateNumber("StatHostedN", Count(3));
+            tAp = Prof.Span("Apply·统计卡数字", tAp);
             UpdateBootCard();
+            tAp = Prof.Span("Apply·开机耗时卡", tAp);
 
             RefreshStatusLine();
+            tAp = Prof.Span("Apply·状态行", tAp);
             var right = Find<TextBlock>("StatusRight");
-            if (right != null) right.Text = I18n.T(Priv.CanLocal ? "管理员" : (Priv.BrokerUp() ? "提权代理" : "普通权限")) + " · " + OsInfo.Detailed;
+            if (right != null) right.Text = I18n.T(Priv.CanLocal ? "管理员" : (_brokerUp ? "提权代理" : "普通权限")) + " · " + OsInfo.Detailed;
+            tAp = Prof.Span("Apply·右下状态", tAp);
 
             if (r.Warnings != null && r.Warnings.Count > 0) ShowWarnings(r.Warnings);
+            tAp = Prof.Span("Apply·警告", tAp);
             ApplyFilter();
+            tAp = Prof.Span("Apply·过滤与列表", tAp);
             EnsureHostedAutostart();
+            Prof.Span("Apply·托管自启同步", tAp);
             // 这里不收遮罩：任务计划与签名还有两段，等整轮扫描结束再淡出，动画才连贯
         }
 
@@ -1424,16 +1451,38 @@ namespace QiDian
 
         void RefreshAdminCard()
         {
-            RefreshAdminCard(Priv.BrokerUp());
+            // 调用点常常就在 UI 线程（按钮、托盘菜单）：Ping 管道要 400 ms，读任务要起 schtasks，
+            // 全部挪到后台，UI 只负责最后把文案贴上去。
+            Task.Run(delegate ()
+            {
+                bool broker = false;
+                try { broker = Priv.BrokerUp(); } catch { }
+                RefreshAdminCard(broker);
+            });
         }
 
         void RefreshAdminCard(bool broker)
         {
+            // schtasks /query 是外部进程，冷启动能到 200-400 ms：
+            // 之前整段跑在 UI 线程上，正是启动遮罩末尾那次 473 ms 停顿的来源。
+            bool task = false, stale = false;
+            try
+            {
+                task = SelfStart.IsTaskInstalled();
+                if (task)
+                {
+                    string taskCmd = SelfStart.TaskCommand();
+                    stale = !SelfStart.TaskMatchesExe(taskCmd) || !SelfStart.TaskMatchesArgs();
+                }
+            }
+            catch (Exception ex) { AppPaths.Log(ex, "读登录任务状态"); }
+            Ui(delegate { ApplyAdminCard(broker, task, stale); });
+        }
+
+        /// <summary>权限卡片只在 UI 线程上贴文案：数据已经在后台算好，这里不能再碰磁盘与管道。</summary>
+        void ApplyAdminCard(bool broker, bool task, bool stale)
+        {
             _brokerUp = broker;
-            bool task = SelfStart.IsTaskInstalled();
-            string taskCmd = task ? SelfStart.TaskCommand() : null;
-            bool staleArgs = task && !SelfStart.TaskMatchesArgs();
-            bool stale = task && (!SelfStart.TaskMatchesExe(taskCmd) || staleArgs);
             bool ready = Priv.CanLocal || broker;
             string title, hint;
             bool warn = false;
@@ -1670,6 +1719,14 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.10.0", new string[]
+            {
+                I18n.T("启动项属性补齐：任务计划新增「仅在空闲时启动」「错过计划后补跑」与多实例策略，托管项新增「仅在联网时启动」"),
+                I18n.T("提权改成真的不再打扰：登录任务本身就是最高权限，普通权限也能触发它拉起代理，第二次以后不弹 UAC"),
+                I18n.T("关于页新增「检查更新」：一天最多静默查一次 GitHub 最新版本，也可以随时手动查"),
+                I18n.T("日志页的超长命令行默认只占两行，双击就地展开，单击仍然复制整条"),
+                I18n.T("注册表与启动文件夹条目会说明它们做不到的四件事，并给出一键转成任务计划的入口")
+            });
             AddLog(host, "v1.9.2", new string[]
             {
                 I18n.T("侧栏权限卡改成两行：标题可换行、启用按钮独占一行，俄语长标题不再被省略号吃掉"),
@@ -1891,6 +1948,62 @@ namespace QiDian
             g.Children.Add(l);
             g.Children.Add(v);
             host.Children.Add(g);
+        }
+
+        UpdateChecker.Result _upd;
+
+        void InitUpdateCard()
+        {
+            var btn = Find<Button>("BtnCheckUpdate");
+            if (btn != null) btn.Click += (s, e) =>
+            {
+                if (_upd != null && _upd.Ok && _upd.Newer) OpenUrl(_upd.Page);
+                else CheckUpdateAsync(false);
+            };
+            var hint = Find<TextBlock>("UpdateState");
+            if (hint != null && _upd == null) hint.Text = I18n.T("按需检查 GitHub 上的最新版本");
+        }
+
+        void SyncUpdateCard()
+        {
+            var btn = Find<Button>("BtnCheckUpdate");
+            var hint = Find<TextBlock>("UpdateState");
+            if (_upd == null) return;
+            if (btn != null)
+            {
+                btn.IsEnabled = true;
+                btn.Content = _upd.Ok && _upd.Newer ? I18n.T("去下载") : I18n.T("检查更新");
+            }
+            if (hint != null)
+            {
+                if (!_upd.Ok) hint.Text = I18n.T(_upd.Error);
+                else if (_upd.Newer) hint.Text = I18n.T("发现新版本") + " v" + _upd.Latest;
+                else hint.Text = I18n.T("已是最新版本") + " v" + App.Version;
+            }
+        }
+
+        void CheckUpdateAsync(bool silent)
+        {
+            var btn = Find<Button>("BtnCheckUpdate");
+            var hint = Find<TextBlock>("UpdateState");
+            if (btn != null) btn.IsEnabled = false;
+            if (hint != null) hint.Text = I18n.T("正在检查…");
+            Task.Run(delegate () { return UpdateChecker.Check(8000); }).ContinueWith(delegate (Task<UpdateChecker.Result> t)
+            {
+                UpdateChecker.Result res;
+                try { res = t.Result; }
+                catch (Exception ex) { AppPaths.Log(ex, "检查更新"); res = new UpdateChecker.Result { Error = "检查更新失败" }; }
+                Ui(delegate ()
+                {
+                    _upd = res;
+                    Settings.Current.LastUpdateCheck = DateTime.Now.ToString("yyyy-MM-dd");
+                    Settings.Current.Save();
+                    SyncUpdateCard();
+                    if (res.Ok && res.Newer)
+                        SetStatus(I18n.T("发现新版本") + " v" + res.Latest + " · " + I18n.T("去「关于」里点下载"));
+                    else if (!silent) SetStatus(res.Ok ? I18n.T("已是最新版本") : I18n.T(res.Error));
+                });
+            });
         }
 
         void OpenUrl(string url)

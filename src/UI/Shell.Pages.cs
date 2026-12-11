@@ -319,9 +319,9 @@ namespace QiDian
 
         // 扩展属性：任务计划的触发与条件、快捷方式图标与窗口状态、托管隐藏与失败重试
         TaskSource.TaskOptions _opt = new TaskSource.TaskOptions();
-        ComboBox _edTrig, _edWinStyle;
+        ComboBox _edTrig, _edWinStyle, _edInst;
         TextBox _edTime, _edDays, _edLimit, _edIcon, _edRestartMin, _edRestartCnt, _edRetryCnt, _edRetrySec;
-        CheckBox _edNet, _edBatt, _edWake, _edHidden, _edRestartOn, _edRetryOn;
+        CheckBox _edNet, _edBatt, _edWake, _edHidden, _edRestartOn, _edRetryOn, _edIdle, _edSwa;
         string _iconVal = "";
         int _winStyleVal = 1;
         int _retrySeconds = 30;
@@ -385,6 +385,7 @@ namespace QiDian
                 if (hi != null)
                 {
                     _opt.Hidden = hi.Hidden;
+                    _opt.Network = hi.Network;
                     if (hi.RetryCount > 0)
                     {
                         _opt.RestartMinutes = 1;
@@ -664,6 +665,14 @@ namespace QiDian
                     _edBatt = batt; batt.IsChecked = _opt.Batteries;
                     more.Children.Add(ToggleRow("允许电池供电时启动", "关闭后笔记本没插电就不会启动这一项", batt, false));
 
+                    var idleRow = Switch(); idleRow.HorizontalAlignment = HorizontalAlignment.Right;
+                    _edIdle = idleRow; idleRow.IsChecked = _opt.Idle;
+                    more.Children.Add(ToggleRow("仅在空闲时启动", "系统连续空闲一段时间后才拉起，忙的时候跳过这一次", idleRow, false));
+
+                    var swa = Switch(); swa.HorizontalAlignment = HorizontalAlignment.Right;
+                    _edSwa = swa; swa.IsChecked = _opt.StartWhenAvailable;
+                    more.Children.Add(ToggleRow("错过计划后补跑", "到点时机器关机或休眠，开机联网后尽快补上这一次", swa, false));
+
                     var wake = Switch(); wake.HorizontalAlignment = HorizontalAlignment.Right;
                     _edWake = wake; wake.IsChecked = _opt.Wake;
                     more.Children.Add(ToggleRow("唤醒计算机执行", "到点把电脑从睡眠里叫醒——定时任务才有意义，谨慎打开", wake, false));
@@ -690,6 +699,18 @@ namespace QiDian
                     _edLimit.Width = 90;
                     _edLimit.HorizontalAlignment = HorizontalAlignment.Left;
                     more.Children.Add(FieldBlock("运行时限（分钟）", _edLimit, "超时后任务会被结束；0 表示不限制"));
+
+                    more.Children.Add(FieldLabel("已经在运行时"));
+                    _edInst = new ComboBox();
+                    for (int i = 0; i < TaskSource.TaskOptions.InstanceValues.Length; i++)
+                        _edInst.Items.Add(I18n.T(TaskSource.TaskOptions.InstanceLabel(TaskSource.TaskOptions.InstanceValues[i])));
+                    int ii = Array.IndexOf(TaskSource.TaskOptions.InstanceValues, _opt.Instances);
+                    _edInst.SelectedIndex = ii < 0 ? 0 : ii;
+                    _edInst.MinWidth = 220;
+                    _edInst.HorizontalAlignment = HorizontalAlignment.Left;
+                    _edInst.Margin = new Thickness(0, 0, 0, 12);
+                    more.Children.Add(_edInst);
+                    more.Children.Add(Hint("只影响「重复触发时怎么办」：多数人用默认的「已在运行时不再启动」就够了。"));
                 }
 
                 if (_editKind == 5)
@@ -700,6 +721,10 @@ namespace QiDian
                     var hidH = Switch(); hidH.HorizontalAlignment = HorizontalAlignment.Right;
                     _edHidden = hidH; hidH.IsChecked = _opt.Hidden;
                     more.Children.Add(ToggleRow("完全隐藏窗口", "拉起时连任务栏按钮都不出现，适合后台工具", hidH, false));
+
+                    var netH = Switch(); netH.HorizontalAlignment = HorizontalAlignment.Right;
+                    _edNet = netH; netH.IsChecked = _opt.Network;
+                    more.Children.Add(ToggleRow("仅在联网时启动", "开机时还没连上网就跳过，等下一轮再拉", netH, false));
 
                     var retry = Switch(); retry.HorizontalAlignment = HorizontalAlignment.Right;
                     _edRetryOn = retry; retry.IsChecked = _opt.RestartMinutes > 0;
@@ -732,6 +757,29 @@ namespace QiDian
                     more.Children.Add(ToggleRow("启动时最小化", "程序以最小化窗口方式拉起", minBox, true));
                 }
                 body.Children.Add(Card(more));
+
+                // 注册表与启动文件夹只存一条命令行：额外条件系统根本不读，这里说清楚并给一条升级路
+                if (_editKind <= 3)
+                {
+                    var gaps = new StackPanel();
+                    gaps.Children.Add(CardTitle("这种方式做不到的事"));
+                    gaps.Children.Add(new TextBlock
+                    {
+                        Text = I18n.T("延迟启动、以管理员身份运行、失败重试、仅在联网——这四样都要任务计划支持，注册表项和启动文件夹只存一条命令行。"),
+                        TextWrapping = TextWrapping.Wrap, Foreground = Theme.TextSub, FontSize = 12
+                    });
+                    var toTask = SmallButton("转成任务计划（保留名称与命令）", delegate
+                    {
+                        _editKind = 4;
+                        _editStep = 1;
+                        if (_opt.Trigger != "boot" && _opt.Trigger != "logon") _opt.Trigger = "logon";
+                        SwapEditorBody();
+                    }, false);
+                    toTask.HorizontalAlignment = HorizontalAlignment.Left;
+                    toTask.Margin = new Thickness(0, 10, 0, 0);
+                    gaps.Children.Add(toTask);
+                    body.Children.Add(Card(gaps));
+                }
             }
             else
             {
@@ -768,6 +816,10 @@ namespace QiDian
             if (_edBatt != null) _opt.Batteries = _edBatt.IsChecked == true;
             if (_edWake != null) _opt.Wake = _edWake.IsChecked == true;
             if (_edHidden != null) _opt.Hidden = _edHidden.IsChecked == true;
+            if (_edIdle != null) _opt.Idle = _edIdle.IsChecked == true;
+            if (_edSwa != null) _opt.StartWhenAvailable = _edSwa.IsChecked == true;
+            if (_edInst != null && _edInst.SelectedIndex >= 0 && _edInst.SelectedIndex < TaskSource.TaskOptions.InstanceValues.Length)
+                _opt.Instances = TaskSource.TaskOptions.InstanceValues[_edInst.SelectedIndex];
             if (_edRestartOn != null)
             {
                 if (_edRestartOn.IsChecked == true)
@@ -839,6 +891,7 @@ namespace QiDian
             if (_editKind == 5)
             {
                 spec.Hidden = _opt.Hidden;
+                spec.Network = _opt.Network;
                 spec.RetryCount = _opt.RestartMinutes > 0 ? _opt.RestartCount : 0;
                 spec.RetrySeconds = _retrySeconds;
             }
@@ -1295,12 +1348,30 @@ namespace QiDian
                 {
                     Foreground = e.Kind == 3 ? Theme.RiskHigh : e.Kind == 1 ? Theme.TextMain : Theme.TextSub
                 });
-                if (e.Kind == 1)
+                // 超长命令行默认只占两行，双击就地展开/收起；单击照旧复制整条
+                bool longLine = e.Text != null && e.Text.Length > 160;
+                if (longLine)
+                {
+                    line.MaxHeight = 34;
+                    line.TextTrimming = TextTrimming.CharacterEllipsis;
+                    line.ToolTip = I18n.T("双击展开或收起这一行") + "\n" + e.Raw;
+                }
+                if (e.Kind == 1 || longLine)
                 {
                     string raw = e.Raw;
                     line.Cursor = Cursors.Hand;
                     line.MouseLeftButtonUp += (s, ev) =>
                     {
+                        var mb = ev as MouseButtonEventArgs;
+                        if (longLine && mb != null && mb.ClickCount >= 2)
+                        {
+                            bool open = line.MaxHeight > 0;
+                            line.MaxHeight = open ? double.PositiveInfinity : 34;
+                            line.TextTrimming = open ? TextTrimming.None : TextTrimming.CharacterEllipsis;
+                            ev.Handled = true;
+                            return;
+                        }
+                        if (e.Kind != 1) return;
                         try { Clipboard.SetText(raw); SetStatus(I18n.T("已复制到剪贴板")); }
                         catch { }
                     };

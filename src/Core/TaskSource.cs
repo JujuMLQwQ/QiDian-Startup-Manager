@@ -206,6 +206,23 @@ namespace QiDian
             public int RestartCount = 3;
             public int TimeLimitMinutes;       // 运行时限（0 = 不限）
             public bool Highest;               // 以最高权限运行
+            public bool Idle;                  // 仅在空闲时启动（触发器不是空闲时也能叠加）
+            public bool StartWhenAvailable;    // 错过计划后尽快补跑
+            public string Instances = "IgnoreNew"; // 多实例策略：IgnoreNew / Parallel / Queue / StopExisting
+
+            /// <summary>多实例策略的取值，顺序与界面下拉一致。</summary>
+            public static readonly string[] InstanceValues = { "IgnoreNew", "Parallel", "Queue", "StopExisting" };
+
+            public static string InstanceLabel(string v)
+            {
+                switch (v)
+                {
+                    case "Parallel": return "并行运行新实例";
+                    case "Queue": return "排队等前一个结束";
+                    case "StopExisting": return "结束旧实例再启动";
+                    default: return "已在运行时不再启动";
+                }
+            }
 
             public static string Label(string trigger)
             {
@@ -488,6 +505,10 @@ namespace QiDian
             o.Wake = BoolNode(doc, ns, st + "WakeToRun", false);
             o.Batteries = !BoolNode(doc, ns, st + "DisallowStartIfOnBatteries", false);
             o.TimeLimitMinutes = ParseIso(TextNode(doc, ns, st + "ExecutionTimeLimit"), true);
+            o.Idle = BoolNode(doc, ns, st + "RunOnlyIfIdle", false);
+            o.StartWhenAvailable = BoolNode(doc, ns, st + "StartWhenAvailable", false);
+            o.Instances = TextNode(doc, ns, st + "MultipleInstancesPolicy");
+            if (Array.IndexOf(TaskOptions.InstanceValues, o.Instances) < 0) o.Instances = "IgnoreNew";
             o.RestartMinutes = ParseIso(TextNode(doc, ns, st + "RestartOnFailure/t:Interval"), true);
             int cnt = 0;
             if (int.TryParse(TextNode(doc, ns, st + "RestartOnFailure/t:Count"), out cnt) && cnt > 0) o.RestartCount = cnt;
@@ -582,17 +603,19 @@ namespace QiDian
             sb.Append(o.Highest ? "    <RunLevel>HighestAvailable</RunLevel>\r\n" : "    <RunLevel>LeastPrivilege</RunLevel>\r\n");
             sb.Append("  </Principal></Principals>\r\n");
             sb.Append("  <Settings>\r\n");
-            sb.Append("    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\r\n");
+            string inst = o.Instances;
+            if (Array.IndexOf(TaskOptions.InstanceValues, inst) < 0) inst = "IgnoreNew";
+            sb.Append("    <MultipleInstancesPolicy>").Append(inst).Append("</MultipleInstancesPolicy>\r\n");
             sb.Append(o.Batteries ? "    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\r\n" : "    <DisallowStartIfOnBatteries>true</DisallowStartIfOnBatteries>\r\n");
             sb.Append(o.Batteries ? "    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\r\n" : "    <StopIfGoingOnBatteries>true</StopIfGoingOnBatteries>\r\n");
             sb.Append("    <AllowHardTerminate>true</AllowHardTerminate>\r\n");
-            sb.Append("    <StartWhenAvailable>false</StartWhenAvailable>\r\n");
+            sb.Append(o.StartWhenAvailable ? "    <StartWhenAvailable>true</StartWhenAvailable>\r\n" : "    <StartWhenAvailable>false</StartWhenAvailable>\r\n");
             sb.Append(o.Network ? "    <RunOnlyIfNetworkAvailable>true</RunOnlyIfNetworkAvailable>\r\n" : "    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>\r\n");
             sb.Append("    <IdleSettings><StopOnIdleEnd>false</StopOnIdleEnd><RestartOnIdle>false</RestartOnIdle></IdleSettings>\r\n");
             sb.Append("    <AllowStartOnDemand>true</AllowStartOnDemand>\r\n");
             sb.Append("    <Enabled>true</Enabled>\r\n");
             sb.Append(o.Hidden ? "    <Hidden>true</Hidden>\r\n" : "    <Hidden>false</Hidden>\r\n");
-            sb.Append(o.Trigger == "idle" ? "    <RunOnlyIfIdle>true</RunOnlyIfIdle>\r\n" : "    <RunOnlyIfIdle>false</RunOnlyIfIdle>\r\n");
+            sb.Append(o.Trigger == "idle" || o.Idle ? "    <RunOnlyIfIdle>true</RunOnlyIfIdle>\r\n" : "    <RunOnlyIfIdle>false</RunOnlyIfIdle>\r\n");
             sb.Append(o.Wake ? "    <WakeToRun>true</WakeToRun>\r\n" : "    <WakeToRun>false</WakeToRun>\r\n");
             sb.Append("    <ExecutionTimeLimit>").Append(IsoMinutes(o.TimeLimitMinutes)).Append("</ExecutionTimeLimit>\r\n");
             if (o.RestartMinutes > 0)

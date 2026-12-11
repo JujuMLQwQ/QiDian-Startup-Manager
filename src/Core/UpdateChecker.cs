@@ -1,0 +1,129 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net;
+using System.Text;
+using System.Web.Script.Serialization;
+
+namespace QiDian
+{
+    /// <summary>
+    /// 从 GitHub Releases 读最新版本号：只做「检查」和「打开下载页」，不自动下载、不静默安装。
+    /// 网络访问全程带 8 秒超时，失败只记日志，不打扰用户。
+    /// </summary>
+    public static class UpdateChecker
+    {
+        public const string Repo = "JujuMLQwQ/QiDian-Startup-Manager";
+        public const string ApiLatest = "https://api.github.com/repos/" + Repo + "/releases/latest";
+        public const string ReleasesPage = "https://github.com/" + Repo + "/releases";
+
+        public class Result
+        {
+            public bool Ok;
+            public string Latest = "";
+            public bool Newer;
+            public string Page = ReleasesPage;
+            public string Title = "";
+            public string Notes = "";
+            public string Error = "";
+            public DateTime At = DateTime.Now;
+
+            public string StateText()
+            {
+                if (!Ok) return Error.Length > 0 ? Error : "检查失败，稍后再试";
+                if (!Newer) return "已是最新版本 v" + App.Version;
+                return "发现新版本 v" + Latest + "，点按钮去下载";
+            }
+        }
+
+        /// <summary>同步检查。调用方负责放到后台线程，别在 UI 线程上直连。</summary>
+        public static Result Check(int timeoutMs)
+        {
+            var r = new Result();
+            try
+            {
+                // GitHub 只认 TLS 1.2 以上；.NET Framework 默认可能还是 1.0
+                try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; } catch { }
+                var req = (HttpWebRequest)WebRequest.Create(ApiLatest);
+                req.UserAgent = "QiDian-Startup-Manager/" + App.Version;
+                req.Accept = "application/vnd.github+json";
+                req.Timeout = timeoutMs;
+                req.ReadWriteTimeout = timeoutMs;
+                req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+                using (var resp = (HttpWebResponse)req.GetResponse())
+                using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                {
+                    var json = sr.ReadToEnd();
+                    var d = new JavaScriptSerializer().DeserializeObject(json) as Dictionary<string, object>;
+                    if (d == null) { r.Error = "返回内容无法解析"; return r; }
+                    r.Latest = Str(d, "tag_name").TrimStart('v', 'V').Trim();
+                    r.Page = Str(d, "html_url");
+                    r.Title = Str(d, "name");
+                    r.Notes = Str(d, "body");
+                    if (r.Page.Length == 0) r.Page = ReleasesPage;
+                    if (r.Latest.Length == 0) { r.Error = "返回内容里没有版本号"; return r; }
+                    r.Ok = true;
+                    r.Newer = Compare(r.Latest, App.Version) > 0;
+                }
+            }
+            catch (WebException ex)
+            {
+                if (ex.Status == WebExceptionStatus.Timeout) r.Error = "网络超时，稍后再试";
+                else
+                {
+                    var hr = ex.Response as HttpWebResponse;
+                    r.Error = hr != null ? "服务器返回 " + (int)hr.StatusCode : "连不上 GitHub";
+                }
+                AppPaths.Log("检查更新失败：" + ex.Message);
+            }
+            catch (Exception ex)
+            {
+                r.Error = "检查更新失败";
+                AppPaths.Log(ex, "检查更新");
+            }
+            return r;
+        }
+
+        static string Str(Dictionary<string, object> d, string key)
+        {
+            object v;
+            return d.TryGetValue(key, out v) && v != null ? Convert.ToString(v) : "";
+        }
+
+        /// <summary>按点分数字比较，1.10.0 &gt; 1.9.9；预发布后缀（-beta）只看主版本。</summary>
+        public static int Compare(string a, string b)
+        {
+            int[] x = Parts(a), y = Parts(b);
+            int n = Math.Max(x.Length, y.Length);
+            for (int i = 0; i < n; i++)
+            {
+                int l = i < x.Length ? x[i] : 0;
+                int rr = i < y.Length ? y[i] : 0;
+                if (l != rr) return l < rr ? -1 : 1;
+            }
+            return 0;
+        }
+
+        static int[] Parts(string v)
+        {
+            if (v == null) return new int[0];
+            int cut = v.IndexOfAny(new[] { '-', '+', ' ' });
+            if (cut > 0) v = v.Substring(0, cut);
+            var bits = v.Split('.');
+            var list = new List<int>();
+            foreach (var s in bits)
+            {
+                int n;
+                list.Add(int.TryParse(s.Trim(), out n) ? n : 0);
+            }
+            return list.ToArray();
+        }
+
+        /// <summary>最近一次检查是否早于今天：启动时的静默检查一天最多一次。</summary>
+        public static bool DueToday(string stamp)
+        {
+            if (string.IsNullOrEmpty(stamp)) return true;
+            return stamp != DateTime.Now.ToString("yyyy-MM-dd");
+        }
+    }
+}

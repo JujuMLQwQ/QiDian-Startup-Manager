@@ -26,6 +26,8 @@ namespace QiDian
         public int RetryCount { get; set; }
         /// <summary>每次重试前等几秒（默认 30）。</summary>
         public int RetrySeconds { get; set; }
+        /// <summary>仅在联网时启动：离线就跳过这一轮，等下次联网再试。</summary>
+        public bool Network { get; set; }
         public string Created { get; set; }
         public string LastRun { get; set; }
         public string Note { get; set; }
@@ -105,7 +107,14 @@ namespace QiDian
             return (it.Path ?? "") + " " + it.Args;
         }
 
-        public static HostedItem Add(string name, string path, string args, string workDir, int delay, bool admin, bool minimized, bool enabled, bool shell = false, bool hidden = false, int retryCount = 0, int retrySeconds = 30)
+        /// <summary>当前是否有可用的网络连接（系统认定「已连接」就算）。</summary>
+        public static bool NetworkUp()
+        {
+            try { return System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable(); }
+            catch { return true; }
+        }
+
+        public static HostedItem Add(string name, string path, string args, string workDir, int delay, bool admin, bool minimized, bool enabled, bool shell = false, bool hidden = false, int retryCount = 0, int retrySeconds = 30, bool network = false)
         {
             var list = Load();
             var it = new HostedItem
@@ -122,6 +131,7 @@ namespace QiDian
                 Hidden = hidden,
                 RetryCount = retryCount,
                 RetrySeconds = retrySeconds > 0 ? retrySeconds : 30,
+                Network = network,
                 Enabled = enabled,
                 Created = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")
             };
@@ -159,6 +169,12 @@ namespace QiDian
                 if (string.IsNullOrEmpty(it.Path))
                 {
                     AppPaths.Log("托管项目标为空: " + it.Name);
+                    return false;
+                }
+                // 离线就跳过（手动点「立即运行」不受这个限制）
+                if (it.Network && !manual && !NetworkUp())
+                {
+                    AppPaths.Log("托管项跳过（当前没有网络）: " + it.Name);
                     return false;
                 }
                 // 命令行模式（cmd / powershell / 批处理）不校验文件是否存在，交给命令行自己解析

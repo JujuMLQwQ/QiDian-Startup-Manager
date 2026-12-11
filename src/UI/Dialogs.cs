@@ -483,6 +483,7 @@ namespace QiDian
             public bool Hidden;                 // 托管：完全隐藏窗口
             public int RetryCount;              // 托管：失败重试次数
             public int RetrySeconds = 30;       // 托管：重试间隔
+            public bool Network;                // 托管：仅在联网时启动
             public string Icon = "";            // 启动文件夹：图标位置
             public int WindowStyle = 1;         // 启动文件夹：1 正常 / 3 最大化 / 7 最小化
             public TaskSource.TaskOptions Task = new TaskSource.TaskOptions();
@@ -533,7 +534,7 @@ namespace QiDian
                     if (r == null || r.ExitCode != 0) throw new Exception("创建任务计划失败：" + (r == null ? "无返回" : r.Err));
                     break;
                 default:
-                    HostedSource.Add(name, target, args, workdir, sp.Delay, sp.Admin, sp.Minimized, sp.Enabled, sp.Shell, sp.Hidden, sp.RetryCount, sp.RetrySeconds);
+                    HostedSource.Add(name, target, args, workdir, sp.Delay, sp.Admin, sp.Minimized, sp.Enabled, sp.Shell, sp.Hidden, sp.RetryCount, sp.RetrySeconds, sp.Network);
                     break;
             }
         }
@@ -608,6 +609,7 @@ namespace QiDian
                     it.Name = name; it.Path = target; it.Args = args; it.WorkDir = workdir;
                     it.Delay = sp.Delay; it.RunAsAdmin = sp.Admin; it.Minimized = sp.Minimized; it.Shell = sp.Shell;
                     it.Hidden = sp.Hidden; it.RetryCount = sp.RetryCount; it.RetrySeconds = sp.RetrySeconds > 0 ? sp.RetrySeconds : 30;
+                    it.Network = sp.Network;
                     HostedSource.Update(e.ItemPath, it);
                     break;
             }

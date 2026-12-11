@@ -1006,13 +1006,23 @@
             <ScrollViewer x:Name="AboutInfoPane" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
               <StackPanel Margin="0,0,0,8">
                 <Border Background="{DynamicResource CardBrush}" CornerRadius="10" Padding="18,16" Margin="0,0,0,12">
-                  <StackPanel Orientation="Horizontal">
-                    <ContentControl x:Name="AboutLogo" Width="52" Height="52"/>
-                    <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
-                      <TextBlock x:Name="AboutTitle" Text="启点 · 启动管理器" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
-                      <TextBlock x:Name="AboutSub" Text="" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" Grid.Column="0">
+                      <ContentControl x:Name="AboutLogo" Width="52" Height="52"/>
+                      <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
+                        <TextBlock x:Name="AboutTitle" Text="启点 · 启动管理器" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
+                        <TextBlock x:Name="AboutSub" Text="" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                      </StackPanel>
                     </StackPanel>
-                  </StackPanel>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="16,0,0,0">
+                      <Button x:Name="BtnCheckUpdate" Style="{StaticResource GhostBtn}" Content="检查更新" Padding="12,5" HorizontalAlignment="Right"/>
+                      <TextBlock x:Name="UpdateState" Text="" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,6,0,0" HorizontalAlignment="Right" TextAlignment="Right" MaxWidth="240" TextWrapping="Wrap"/>
+                    </StackPanel>
+                  </Grid>
                 </Border>
 
                 <Border Background="{DynamicResource CardBrush}" CornerRadius="10" Padding="16,14" Margin="0,0,0,12">
