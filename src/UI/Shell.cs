@@ -201,14 +201,13 @@ namespace QiDian
             // 真的需要动手时右下角露出一个货真价实的「启用」小按钮。
             var adminAction = Find<Button>("AdminAction");
             if (adminAction != null) adminAction.Click += (s, e) => EnableBroker();
+            var adminAction2 = Find<Button>("AdminAction2");
+            if (adminAction2 != null) adminAction2.Click += (s, e) => EnableBroker();
             // 这里不能直接 RefreshAdminCard：它要问 SelfStart（schtasks /query）才知道登录任务状态，
             // 又是 100 ms 起步。先摆一句不看磁盘的文案，后台探完再补细节。
-            var titleQ = Find<TextBlock>("AdminTitle");
-            if (titleQ != null) titleQ.Text = I18n.T(Priv.CanLocal ? "管理员权限" : "普通权限");
-            var hintQ = Find<TextBlock>("AdminHint");
-            if (hintQ != null) hintQ.Text = I18n.T(Priv.CanLocal ? "全部来源均可读写" : "特权操作需要提权代理");
-            var dotQ = Find<Ellipse>("AdminDot");
-            if (dotQ != null) dotQ.Fill = Priv.CanLocal ? Theme.Success : Theme.Warning;
+            ApplyAdminView(I18n.T(Priv.CanLocal ? "管理员权限" : "普通权限"),
+                           I18n.T(Priv.CanLocal ? "全部来源均可读写" : "特权操作需要提权代理"),
+                           Priv.CanLocal, !Priv.CanLocal);
             SyncTitleIcons();
             Task.Run(delegate () { InitPrivilegeAsync(); });
 
@@ -616,6 +615,8 @@ namespace QiDian
             if (_empty != null) _empty.Foreground = Theme.TextMuted;
             var dot = Find<Ellipse>("AdminDot");
             if (dot != null) dot.Fill = (Priv.CanLocal || Priv.BrokerUp()) ? Theme.Success : Theme.Warning;
+            var dot2 = Find<Ellipse>("AdminDot2");
+            if (dot2 != null) dot2.Fill = (Priv.CanLocal || Priv.BrokerUp()) ? Theme.Success : Theme.Warning;
             var bar = Find<Border>("WarningBar");
             if (bar != null) bar.BorderBrush = Theme.Warning;
             Retint(_win, map);
@@ -1429,38 +1430,60 @@ namespace QiDian
         void RefreshAdminCard(bool broker)
         {
             _brokerUp = broker;
-            var title = Find<TextBlock>("AdminTitle");
-            var hint = Find<TextBlock>("AdminHint");
-            var dot = Find<Ellipse>("AdminDot");
-            if (title == null) return;
-            var action = Find<Button>("AdminAction");
             bool task = SelfStart.IsTaskInstalled();
             string taskCmd = task ? SelfStart.TaskCommand() : null;
             bool staleArgs = task && !SelfStart.TaskMatchesArgs();
             bool stale = task && (!SelfStart.TaskMatchesExe(taskCmd) || staleArgs);
             bool ready = Priv.CanLocal || broker;
-            if (action != null) action.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
+            string title, hint;
+            bool warn = false;
             if (Priv.CanLocal)
             {
-                title.Text = I18n.T("管理员权限");
-                if (hint != null) hint.Text = stale ? I18n.T("登录任务还是旧参数或旧路径，启用代理时自动重建")
+                title = I18n.T("管理员权限");
+                hint = stale ? I18n.T("登录任务还是旧参数或旧路径，启用代理时自动重建")
                     : task ? I18n.T("管理员常驻已启用") : I18n.T("全部来源均可读写");
-                if (dot != null) dot.Fill = Theme.Success;
             }
             else if (broker)
             {
-                title.Text = I18n.T("提权代理已就绪");
-                if (hint != null) hint.Text = stale ? I18n.T("登录任务还是旧参数或旧路径，启用代理时自动重建")
+                title = I18n.T("提权代理已就绪");
+                hint = stale ? I18n.T("登录任务还是旧参数或旧路径，启用代理时自动重建")
                     : task ? I18n.T("管理员常驻已启用") : I18n.T("特权操作自动交给提权代理");
-                if (dot != null) dot.Fill = stale ? Theme.Warning : Theme.Success;
+                warn = stale;
             }
             else
             {
-                title.Text = I18n.T("普通权限");
-                if (hint != null) hint.Text = stale ? I18n.T("登录任务还是旧参数或旧路径，启用代理时自动重建")
+                title = I18n.T("普通权限");
+                hint = stale ? I18n.T("登录任务还是旧参数或旧路径，启用代理时自动重建")
                     : task ? I18n.T("管理员常驻已启用，重启后提权代理才在线") : I18n.T("提权代理未启用，点右侧启用");
-                if (dot != null) dot.Fill = Theme.Warning;
+                warn = true;
             }
+            ApplyAdminView(title, hint, ready, warn);
+        }
+
+        /// <summary>
+        /// 权限状态有两处显示：侧栏只放得下一行短标题，设置页「启动与提权」里那张宽卡片才放得下整句话。
+        /// 两处必须同时更新，否则窄栏那行在俄语/日语下会被省略号吃掉一半。
+        /// </summary>
+        void ApplyAdminView(string title, string hint, bool ready, bool warn)
+        {
+            var t1 = Find<TextBlock>("AdminTitle");
+            if (t1 == null) return;
+            t1.Text = title;
+            var t2 = Find<TextBlock>("AdminTitle2");
+            if (t2 != null) t2.Text = title;
+            var h = Find<TextBlock>("AdminHint");
+            if (h != null) h.Text = hint;
+            var card = Find<Border>("AdminCard");
+            if (card != null) card.ToolTip = title + " · " + hint;
+            var dotBrush = warn ? Theme.Warning : Theme.Success;
+            var d1 = Find<Ellipse>("AdminDot");
+            if (d1 != null) d1.Fill = dotBrush;
+            var d2 = Find<Ellipse>("AdminDot2");
+            if (d2 != null) d2.Fill = dotBrush;
+            var a1 = Find<Button>("AdminAction");
+            if (a1 != null) a1.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
+            var a2 = Find<Button>("AdminAction2");
+            if (a2 != null) a2.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
         }
 
         void SwitchLanguage(int idx)
@@ -1647,6 +1670,12 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.9.2", new string[]
+            {
+                I18n.T("侧栏权限卡改成两行：标题可换行、启用按钮独占一行，俄语长标题不再被省略号吃掉"),
+                I18n.T("设置页「启动与提权」里也放了同一张权限卡，卡片够宽，整句提示一行就放得下"),
+                I18n.T("列表行的风险提示从名称后的小徽章改成名称下方的整行彩色文字，长句换行显示而不是被截断")
+            });
             AddLog(host, "v1.9.1", new string[]
             {
                 I18n.T("启动遮罩从 1.6 秒压到 0.4 秒：任务计划改成一次导出后统一解析，权限探测挪到后台线程，UI 线程不再被 schtasks 卡住"),

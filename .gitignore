@@ -21,3 +21,6 @@ _probe/**/*.png
 Thumbs.db
 desktop.ini
 .DS_Store
+
+_probe/audit*/
+_probe/*.log

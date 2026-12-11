@@ -540,16 +540,18 @@
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
                   </Grid.ColumnDefinitions>
-                  <Ellipse x:Name="AdminDot" Width="7" Height="7" Fill="{DynamicResource WarnBrush}" VerticalAlignment="Center"/>
-                  <StackPanel Grid.Column="1" Margin="9,0,6,0" VerticalAlignment="Center">
-                    <TextBlock x:Name="AdminTitle" Text="普通权限" FontSize="11.5" Foreground="{DynamicResource TextBrush}"
-                               TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock x:Name="AdminHint" Text="特权操作需要提权代理" FontSize="10" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
-                  </StackPanel>
-                  <Button x:Name="AdminAction" Grid.Column="2" Style="{StaticResource RowBtn}" Content="启用"
-                          Padding="8,4" Margin="6,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"/>
+                  <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                  </Grid.RowDefinitions>
+                  <Ellipse x:Name="AdminDot" Width="7" Height="7" Fill="{DynamicResource WarnBrush}" VerticalAlignment="Top" Margin="0,7,0,0"/>
+                  <!-- 侧栏只放状态本身，长句子挪到设置页的宽卡片里；标题允许折行，
+                       否则俄语「Обычные права」在 74 px 里只剩「Обычные пра…」 -->
+                  <TextBlock x:Name="AdminTitle" Grid.Column="1" Text="普通权限" FontSize="11.5" Foreground="{DynamicResource TextBrush}"
+                             Margin="9,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                  <Button x:Name="AdminAction" Grid.Row="1" Grid.Column="1" Style="{StaticResource RowBtn}" Content="启用"
+                          HorizontalAlignment="Right" Padding="10,4" Margin="9,7,0,0" Visibility="Collapsed"/>
                 </Grid>
               </Border>
               <!-- 三个按钮各占一整行：「Настройки / О программе / Журнал действий」这类长词
@@ -764,12 +766,10 @@
                               <Border Background="{DynamicResource HoverBrush}" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
                                 <TextBlock Text="{Binding DetailLine}" FontSize="10" Foreground="{Binding KindBrush}"/>
                               </Border>
-                              <Border Background="{DynamicResource HoverBrush}" CornerRadius="4" Padding="5,1" Margin="6,0,0,0"
-                                      VerticalAlignment="Center" Visibility="{Binding RiskVisibility}">
-                                <TextBlock Text="{Binding RiskNote}" FontSize="10" Foreground="{Binding RiskBrush}" TextTrimming="CharacterEllipsis" MaxWidth="240"/>
-                              </Border>
                             </StackPanel>
                           </Grid>
+                          <TextBlock Text="{Binding RiskNote}" ToolTip="{Binding RiskNote}" FontSize="10" Foreground="{Binding RiskBrush}"
+                                     Margin="0,3,0,0" TextWrapping="Wrap" Visibility="{Binding RiskVisibility}"/>
                           <TextBlock Text="{Binding Command}" ToolTip="{Binding Command}" Foreground="{DynamicResource MutedBrush}" FontSize="11"
                                      Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
                           <TextBlock Text="{Binding MetaLine}" ToolTip="{Binding MetaLine}" Foreground="{DynamicResource MutedBrush}" FontSize="10.5"
@@ -927,6 +927,18 @@
               <Border Background="{DynamicResource CardBrush}" CornerRadius="10" Padding="16,14" Margin="0,0,0,12">
                 <StackPanel>
                   <TextBlock Text="启动与提权" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,14"/>
+                  <Border Background="{DynamicResource PanelBrush}" CornerRadius="8" Padding="12,10" Margin="0,0,0,16"
+                          BorderThickness="1" BorderBrush="{DynamicResource LineBrush}">
+                    <Grid>
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                      <Ellipse x:Name="AdminDot2" Width="8" Height="8" Fill="{DynamicResource WarnBrush}" VerticalAlignment="Center"/>
+                      <StackPanel Grid.Column="1" Margin="10,0,12,0">
+                        <TextBlock x:Name="AdminTitle2" Text="普通权限" FontSize="13" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="AdminHint" Text="特权操作需要提权代理" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                      </StackPanel>
+                      <Button x:Name="AdminAction2" Grid.Column="2" Style="{StaticResource RowBtn}" Content="启用" Padding="10,5" VerticalAlignment="Center" Visibility="Collapsed"/>
+                    </Grid>
+                  </Border>
                   <Grid Margin="0,0,0,18">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <StackPanel>

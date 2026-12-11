@@ -863,9 +863,19 @@ namespace QiDian
         }
 
         /// <summary>
-        /// 文字溢出体检：把界面里每个可见文本按它的字号量一遍自然宽度，
-        /// 和实际占位比，超出来的就是「穿模」的那一处（换了语言最容易出现）。
+        /// 文字体检：Display 排版模式下量自然宽高（模拟器默认的 Ideal 模式会比 WPF 窄 2%，
+        /// 那 2% 曾经让每国语言都误报一条状态栏）。三种问题分开报：
+        ///   TRUNC=被省略号吃掉 / CLIP=没开省略但装不下 / CLIPH=换行后被高度切掉。
         /// </summary>
+        static FormattedText MakeFt(TextBlock tb, double maxW)
+        {
+            var tf = new Typeface(tb.FontFamily, tb.FontStyle, tb.FontWeight, tb.FontStretch);
+            var ft = new FormattedText(tb.Text ?? "", CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, tf,
+                tb.FontSize, System.Windows.Media.Brushes.Black, VisualTreeHelper.GetDpi(tb).PixelsPerDip);
+            if (!double.IsInfinity(maxW)) ft.MaxTextWidth = Math.Max(1, maxW);
+            return ft;
+        }
+
         static void ScanClipped(string tag)
         {
             try
@@ -879,22 +889,26 @@ namespace QiDian
                 {
                     var d = stack.Pop();
                     var tb = d as TextBlock;
-                    if (tb != null && tb.Visibility == Visibility.Visible && !string.IsNullOrEmpty(tb.Text) && tb.ActualWidth > 1)
+                    if (tb != null && tb.Visibility == Visibility.Visible && !string.IsNullOrEmpty(tb.Text) && tb.ActualWidth > 24)
                     {
                         seen++;
-                        var tf = new Typeface(tb.FontFamily, tb.FontStyle, tb.FontWeight, tb.FontStretch);
-                        var ft = new FormattedText(tb.Text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, tf,
-                            tb.FontSize, System.Windows.Media.Brushes.Black, VisualTreeHelper.GetDpi(tb).PixelsPerDip);
                         double have = tb.ActualWidth - tb.Padding.Left - tb.Padding.Right;
-                        bool clipW = tb.TextTrimming == TextTrimming.None && tb.TextWrapping == TextWrapping.NoWrap && ft.Width > have + 2.5;
-                        bool clipH = tb.TextWrapping == TextWrapping.NoWrap && ft.Height > tb.ActualHeight + 2.5;
-                        if (clipW || clipH)
+                        var natural = MakeFt(tb, double.PositiveInfinity);
+                        // Ideal 排版量出来的宽度比 WPF 实际 Display 排版宽约 2%，容差按比例给，别把正常排版当穿模
+                        double tol = Math.Max(3.0, have * 0.03);
+                        bool noWrap = tb.TextWrapping == TextWrapping.NoWrap;
+                        bool truncW = noWrap && tb.TextTrimming != TextTrimming.None && natural.Width > have + tol;
+                        bool clipW = noWrap && tb.TextTrimming == TextTrimming.None && natural.Width > have + tol;
+                        double needH = noWrap ? natural.Height : MakeFt(tb, have).Height;
+                        bool clipH = needH > tb.ActualHeight + 3;
+                        if (truncW || clipW || clipH)
                         {
                             bad++;
-                            if (bad <= 12)
-                                Console.WriteLine("  CLIP " + tag + " need=" + (int)ft.Width + "/" + (int)ft.Height +
+                            string kind = truncW ? "TRUNC" : (clipW ? "CLIP" : "CLIPH");
+                            if (bad <= 14)
+                                Console.WriteLine("  " + kind + " " + tag + " name=" + tb.Name + " need=" + (int)natural.Width + "/" + (int)needH +
                                     " have=" + (int)have + "/" + (int)tb.ActualHeight +
-                                    " des=" + (int)tb.DesiredSize.Width + " rs=" + (int)tb.RenderSize.Width +
+                                    " wrap=" + tb.TextWrapping + " trim=" + tb.TextTrimming +
                                     " par=" + (tb.Parent == null ? "null" : tb.Parent.GetType().Name) +
                                     " text=" + tb.Text.Replace("\n", " "));
                         }
@@ -907,9 +921,128 @@ namespace QiDian
             catch (Exception ex) { Console.WriteLine("  CLIPFAIL " + tag + " :: " + ex.Message); }
         }
 
+        /// 兄弟控件的垂直中线是否对得上：换语言后按钮/文字高度一变，居中对齐最先散
+        static void ScanAlign(string tag)
+        {
+            try
+            {
+                var root = _win.Content as DependencyObject;
+                if (root == null) return;
+                int bad = 0, groups = 0;
+                var stack = new Stack<DependencyObject>();
+                stack.Push(root);
+                while (stack.Count > 0)
+                {
+                    var d = stack.Pop();
+                    var panel = d as Panel;
+                    // 只查横向排列的容器：竖向 StackPanel 的子项本来就是从上到下排，中线天然不同
+                    var sp = panel as StackPanel;
+                    var wp = panel as WrapPanel;
+                    bool horiz = (sp != null && sp.Orientation == Orientation.Horizontal) ||
+                                 (wp != null && wp.Orientation == Orientation.Horizontal);
+                    if (panel != null && horiz && panel.Visibility == Visibility.Visible)
+                    {
+                        var kids = new List<FrameworkElement>();
+                        foreach (var c in panel.Children)
+                        {
+                            var fe = c as FrameworkElement;
+                            if (fe != null && fe.Visibility == Visibility.Visible && fe.ActualHeight > 0.5) kids.Add(fe);
+                        }
+                        if (kids.Count >= 2)
+                        {
+                            groups++;
+                            // WrapPanel 换行后第二排自然比第一排低，必须先在行内比较，否则全是误报
+                            var rows = new List<List<int>>();
+                            var tops = new List<double>();
+                            foreach (var k in kids)
+                            {
+                                double top;
+                                try { top = k.TransformToAncestor(panel).Transform(new Point(0, 0)).Y; }
+                                catch { top = double.NaN; }
+                                tops.Add(top);
+                            }
+                            for (int i = 0; i < kids.Count; i++)
+                            {
+                                if (double.IsNaN(tops[i])) continue;
+                                List<int> hit = null;
+                                foreach (var row in rows)
+                                {
+                                    if (Math.Abs(tops[row[0]] - tops[i]) <= 3) { hit = row; break; }
+                                }
+                                if (hit == null) { hit = new List<int>(); rows.Add(hit); }
+                                hit.Add(i);
+                            }
+                            foreach (var row in rows)
+                            {
+                                if (row.Count < 2 || bad >= 12) continue;
+                                var centers = new List<double>();
+                                foreach (int i in row) centers.Add(tops[i] + kids[i].ActualHeight / 2);
+                                var valid = new List<double>(centers);
+                                valid.Sort();
+                                double median = valid[valid.Count / 2];
+                                for (int j = 0; j < row.Count; j++)
+                                {
+                                    double dev = Math.Abs(centers[j] - median);
+                                    if (dev > 2.5 && kids[row[j]].ActualHeight < 240)
+                                    {
+                                        bad++;
+                                        Console.WriteLine("  ALIGN " + tag + " par=" + panel.GetType().Name + " dev=" + (int)Math.Round(dev) +
+                                            " kid=" + kids[row[j]].GetType().Name + (string.IsNullOrEmpty(kids[row[j]].Name) ? "" : "(" + kids[row[j]].Name + ")") +
+                                            " h=" + (int)kids[row[j]].ActualHeight + " mid=" + (int)centers[j] + " median=" + (int)median);
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    int n = VisualTreeHelper.GetChildrenCount(d);
+                    for (int i = 0; i < n; i++) stack.Push(VisualTreeHelper.GetChild(d, i));
+                }
+                Console.WriteLine("  ALIGNSUM " + tag + " groups=" + groups + " off=" + bad);
+            }
+            catch (Exception ex) { Console.WriteLine("  ALIGNFAIL " + tag + " :: " + ex.Message); }
+        }
+
+        /// 具名控件的位置与尺寸落盘，供跨语言逐项对比：谁被挤窄了、谁挪位了、谁高度变了
+        static void ScanMetrics(string tag)
+        {
+            try
+            {
+                var root = _win.Content as FrameworkElement;
+                if (root == null) return;
+                var sb = new StringBuilder();
+                var stack = new Stack<DependencyObject>();
+                stack.Push(root);
+                while (stack.Count > 0)
+                {
+                    var d = stack.Pop();
+                    var fe = d as FrameworkElement;
+                    if (fe != null && fe.Visibility == Visibility.Visible && !string.IsNullOrEmpty(fe.Name) && fe.ActualWidth > 0.5)
+                    {
+                        Point p;
+                        try { p = fe.TransformToAncestor(root).Transform(new Point(0, 0)); }
+                        catch { p = new Point(-1, -1); }
+                        string txt = "";
+                        var tb0 = fe as TextBlock; if (tb0 != null) txt = tb0.Text;
+                        var cc = fe as ContentControl; if (cc != null && cc.Content is string) txt = (string)cc.Content;
+                        sb.AppendLine("M\t" + tag + "\t" + fe.Name + "\t" + fe.GetType().Name + "\t" +
+                            (int)Math.Round(p.X) + "\t" + (int)Math.Round(p.Y) + "\t" +
+                            (int)Math.Round(fe.ActualWidth) + "\t" + (int)Math.Round(fe.ActualHeight) + "\t" +
+                            (txt ?? "").Replace("\t", " ").Replace("\n", " "));
+                    }
+                    int n = VisualTreeHelper.GetChildrenCount(d);
+                    for (int i = 0; i < n; i++) stack.Push(VisualTreeHelper.GetChild(d, i));
+                }
+                File.AppendAllText(Path.Combine(_out, "metrics.txt"), sb.ToString(), Encoding.UTF8);
+            }
+            catch (Exception ex) { Console.WriteLine("  METRICSFAIL " + tag + " :: " + ex.Message); }
+        }
+
         static void Grab(string name)
         {
             ScanClipped(name);
+            ScanAlign(name);
+            ScanMetrics(name);
             try
             {
                 if (name == "trayreal") { GrabScreen(name); return; }
