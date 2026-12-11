@@ -76,6 +76,17 @@ namespace QiDian
             Check(UpdateChecker.DueToday(DateTime.Now.ToString("yyyy-MM-dd")) == false, "今天已经查过就不再查", "DueToday 对今天返回 true");
             Check(UpdateChecker.DueToday("") == true, "从未查过时会查一次", "DueToday 对空值返回 false");
             Check(UpdateChecker.Due("", 6) == true, "按间隔判断时没查过也该查", "Due 对空值返回 false");
+
+            // P0-1：启动影响估算（体积 + 签名 + 慢启动目录），纯内存计算，不碰系统
+            var impact = new StartupEntry { FileExists = true, FileSize = 2L * 1024 * 1024 };
+            int plain = impact.ImpactScore;
+            impact.SignedKnown = true; impact.Signed = false;
+            Check(impact.ImpactScore > plain, "未签名抬高启动影响估算", "签名加权没生效");
+            impact.Signed = true;
+            Check(impact.ImpactScore < plain, "已签名略降启动影响估算", "签名加权没生效");
+            var slow = new StartupEntry { FileExists = true, FileSize = 2L * 1024 * 1024,
+                                         FilePath = @"C:\Users\x\Downloads\a.exe" };
+            Check(slow.ImpactScore > plain, "下载目录抬高启动影响估算", "慢启动目录判定没生效");
         }
 
         // ---------- 0.5 分组 ----------

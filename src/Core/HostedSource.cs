@@ -28,7 +28,7 @@ namespace QiDian
         public int RetrySeconds { get; set; }
         /// <summary>仅在联网时启动：离线就跳过这一轮，等下次联网再试。</summary>
         public bool Network { get; set; }
-        public int LaunchMs { get; set; }   // 上次拉起到窗口可交互的实测毫秒数，用来给列表按启动影响排序
+        public int LaunchMs { get; set; }   // 最近几次拉起耗时的平均值（毫秒），用来给列表按启动影响排序
         public string Created { get; set; }
         public string LastRun { get; set; }
         public string Note { get; set; }
@@ -38,6 +38,59 @@ namespace QiDian
     {
         public static readonly string RunValueName = "QiDian";
         private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+        // 实测耗时单独存一个 append-only 文件，不并进 hosted.json：
+        // 主窗口、守护进程、提权代理各有各的列表快照，写回 json 会互相覆盖（v1.12.0 踩过这个坑）。
+        static readonly object _histLock = new object();
+        static string HistoryFile { get { return Path.Combine(AppPaths.DataDir, "launchms.txt"); } }
+
+        /// <summary>追加一条实测耗时；文件最多保留 400 行，避免无限增长。</summary>
+        static void RecordLaunch(string id, int ms)
+        {
+            if (string.IsNullOrEmpty(id) || ms <= 0) return;
+            try
+            {
+                lock (_histLock)
+                {
+                    string f = HistoryFile;
+                    var lines = File.Exists(f)
+                        ? new List<string>(File.ReadAllLines(f))
+                        : new List<string>();
+                    lines.Add(id + "," + ms);
+                    if (lines.Count > 400) lines.RemoveRange(0, lines.Count - 400);
+                    File.WriteAllLines(f, lines.ToArray());
+                }
+            }
+            catch (Exception ex) { AppPaths.Log(ex, "记录托管启动耗时"); }
+        }
+
+        /// <summary>取某个托管项最近 take 次实测的平均值；没有记录返回 0。</summary>
+        public static int AverageLaunchMs(string id, int take)
+        {
+            if (string.IsNullOrEmpty(id) || take <= 0) return 0;
+            try
+            {
+                lock (_histLock)
+                {
+                    string f = HistoryFile;
+                    if (!File.Exists(f)) return 0;
+                    string[] lines = File.ReadAllLines(f);
+                    var vals = new List<int>();
+                    for (int i = lines.Length - 1; i >= 0 && vals.Count < take; i--)
+                    {
+                        string[] p = lines[i].Split(',');
+                        if (p.Length != 2 || p[0] != id) continue;
+                        int v;
+                        if (int.TryParse(p[1], out v) && v > 0) vals.Add(v);
+                    }
+                    if (vals.Count == 0) return 0;
+                    long sum = 0;
+                    foreach (int v in vals) sum += v;
+                    return (int)(sum / vals.Count);
+                }
+            }
+            catch { return 0; }
+        }
 
         public static List<HostedItem> Load()
         {
@@ -224,7 +277,12 @@ namespace QiDian
                 {
                     try { proc.WaitForInputIdle(1200); } catch { }
                     int spent = (int)watch.ElapsedMilliseconds;
-                    if (spent > 0 && spent < 120000) it.LaunchMs = spent;
+                    if (spent > 0 && spent < 120000)
+                    {
+                        RecordLaunch(it.Id, spent);
+                        // 排序用最近几次的平均，避免某一次卡顿把条目长期顶到最前面
+                        it.LaunchMs = AverageLaunchMs(it.Id, 5);
+                    }
                 }
 
                 it.LastRun = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");

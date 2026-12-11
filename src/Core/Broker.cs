@@ -280,6 +280,18 @@ namespace QiDian
                     output = "pong " + AppPaths.ExePath;
                     return;
 
+                // 只读：提权读「诊断-性能」日志的开机耗时，把毫秒数与事件时间回给主程序落盘。
+                // 不写任何文件、不改设置，主程序自己写 AppPaths.DataDir，便携版也能用。
+                case "boot.time":
+                    {
+                        DateTime when;
+                        double ms = BootStats.ReadEventLogMs(out when);
+                        output = ((long)ms).ToString() + "|"
+                               + (when == DateTime.MinValue ? 0L : when.Ticks).ToString();
+                        code = ms > 0 ? 0 : 1;
+                        return;
+                    }
+
                 case "reg.set":
                 case "reg.write":
                     if (!RegAllowed(hive, key)) { err = "注册表键不在白名单：" + hive + "\\" + key; return; }

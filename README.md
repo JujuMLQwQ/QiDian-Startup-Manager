@@ -109,7 +109,9 @@ _probe/       开发期探针与渲染截图
 
 MIT License，全文见 [LICENSE](LICENSE)。可以自由使用、修改、分发，也可以用于商业项目，只需保留版权声明与许可证原文。
 
-**设计与实现**：DeepSeek（Little Code Sauce） · **测试与验收**：JujuMLQwQ
+**设计与实现**：DeepSeek（Little Code Sauce） · WorkBuddy · **测试与验收**：JujuMLQwQ
+
+> v1.13.1 及之前由 DeepSeek 独立完成；后续版本由 DeepSeek 与 WorkBuddy 共同推进，JujuMLQwQ 负责测试与验收。
 
 项目主页：[GitHub](https://github.com/JujuMLQwQ) · jujuawa@qq.com · [B 站](https://space.bilibili.com/1756877573)
 

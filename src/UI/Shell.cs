@@ -231,9 +231,13 @@ namespace QiDian
 
             BindStat("StatReg", 0); BindStat("StatFolder", 1); BindStat("StatTask", 2); BindStat("StatHosted", 3);
 
-            // 第五张卡：上次开机耗时（只读系统日志，点一下重新读）
+            // 第五张卡：上次开机耗时。启动时后台向提权代理要一次，点一下可以重新要。
             var bootCard = Find<Border>("StatBoot");
-            if (bootCard != null) bootCard.MouseLeftButtonUp += (s, e) => { BootStats.Refresh(); UpdateBootCard(); };
+            if (bootCard != null) bootCard.MouseLeftButtonUp += (s, e) =>
+            {
+                UpdateBootCard();
+                BootStats.RefreshAsync(delegate () { Ui(delegate { UpdateBootCard(); }); });
+            };
             UpdateBootCard();
             t0 = Prof.Span("Init 统计卡与导航", t0);
 
@@ -473,6 +477,8 @@ namespace QiDian
             });
             // 提权入口全局只留侧栏这一张卡片，设置页不再放第二个「管理员开关」。
             if (!broker) AutoBroker();
+            // 代理就绪后向它要一次开机耗时（复用现有管道，不新开 UAC；代理没起来就静默跳过）
+            BootStats.RefreshAsync(delegate () { Ui(delegate { UpdateBootCard(); }); });
         }
 
         /// <summary>
@@ -1878,7 +1884,7 @@ namespace QiDian
                 AddInfo(info, I18n.T("运行环境"), OsInfo.FullName + "  ·  CLR " + Environment.Version);
                 AddInfo(info, I18n.T("安装形态"), I18n.T(AppPaths.Portable ? "便携版" : "安装版"));
                 AddInfo(info, I18n.T("数据目录"), AppPaths.DataDir);
-                AddInfo(info, I18n.T("设计与实现"), I18n.T("DeepSeek（Little Code Sauce）"));
+                AddInfo(info, I18n.T("设计与实现"), I18n.T("DeepSeek（Little Code Sauce） · WorkBuddy"));
                 AddInfo(info, I18n.T("测试与验收"), "JujuMLQwQ");
             }
 
@@ -1902,9 +1908,9 @@ namespace QiDian
                 }
             }
             var aTag = Find<TextBlock>("AboutAuthorTag");
-            if (aTag != null) aTag.Text = I18n.T("设计与实现 · DeepSeek");
+            if (aTag != null) aTag.Text = I18n.T("设计与实现 · DeepSeek & WorkBuddy");
             var aName = Find<TextBlock>("AboutAuthorName");
-            if (aName != null) aName.Text = "Little Code Sauce";
+            if (aName != null) aName.Text = "DeepSeek · WorkBuddy";
 
             var author = Find<StackPanel>("AboutAuthor");
             if (author != null)

@@ -1,13 +1,16 @@
 using System;
 using System.Diagnostics.Eventing.Reader;
 using System.Globalization;
+using System.IO;
+using System.Threading;
 using System.Xml;
 
 namespace QiDian
 {
     /// <summary>
     /// 上次开机花了多久。数据来自系统自带的「诊断-性能」日志事件 100（Windows 自己算好的 BootTime，
-    /// 单位毫秒），读不到就返回 -1，界面显示「—」。纯读，不改任何设置。
+    /// 单位毫秒）。普通权限读不到这条日志，所以由提权代理读出来后落到数据目录的 boottime.txt，
+    /// 主程序下次启动直接读缓存；缓存没有时再尝试直读日志（管理员权限下有效），都没有就显示「—」。
     /// </summary>
     public static class BootStats
     {
@@ -16,6 +19,8 @@ namespace QiDian
         static bool _loaded;
         static double _seconds = -1;
         static DateTime? _when;
+
+        static string CacheFile { get { return Path.Combine(AppPaths.DataDir, "boottime.txt"); } }
 
         public static double LastBootSeconds
         {
@@ -70,6 +75,29 @@ namespace QiDian
             _loaded = true;
             _seconds = -1;
             _when = null;
+            double ms;
+            DateTime when;
+            if (TryReadCache(out ms, out when))
+            {
+                _seconds = ms / 1000.0;
+                _when = when == DateTime.MinValue ? (DateTime?)null : when;
+                return;
+            }
+            ms = ReadEventLogMs(out when);
+            if (ms > 0)
+            {
+                _seconds = ms / 1000.0;
+                _when = when == DateTime.MinValue ? (DateTime?)null : when;
+            }
+        }
+
+        /// <summary>
+        /// 直读「诊断-性能」日志最新一条 EventID=100 的 BootTime（毫秒）。
+        /// 需要管理员权限；普通权限会抛未授权异常，返回 -1。broker 的 boot.time 命令复用这个方法。
+        /// </summary>
+        public static double ReadEventLogMs(out DateTime when)
+        {
+            when = DateTime.MinValue;
             try
             {
                 var q = new EventLogQuery(Channel, PathType.LogName, "*[System[(EventID=100)]]");
@@ -77,21 +105,108 @@ namespace QiDian
                 using (var reader = new EventLogReader(q))
                 {
                     var rec = reader.ReadEvent();
-                    if (rec == null) return;
+                    if (rec == null) return -1;
                     try
                     {
-                        _when = rec.TimeCreated;
+                        if (rec.TimeCreated.HasValue) when = rec.TimeCreated.Value;
                         string xml = rec.ToXml();
                         var doc = new XmlDocument();
                         doc.LoadXml(xml);
                         double ms = Pick(doc, "BootTime");
                         if (ms <= 0) ms = Pick(doc, "MainPathBootTime");
-                        if (ms > 0) _seconds = ms / 1000.0;
+                        return ms;
                     }
                     finally { rec.Dispose(); }
                 }
             }
-            catch (Exception ex) { AppPaths.Log("读开机耗时失败：" + ex.Message); }
+            catch (Exception ex) { AppPaths.Log("读开机耗时失败：" + ex.Message); return -1; }
+        }
+
+        /// <summary>把提权读到的结果写进数据目录（便携版随 exe 走），供普通权限的下一次启动显示。</summary>
+        public static void WriteCache(double milliseconds, DateTime when)
+        {
+            if (milliseconds <= 0) return;
+            try
+            {
+                DateTime at = when == DateTime.MinValue ? DateTime.Now : when;
+                string line = ((long)milliseconds).ToString(CultureInfo.InvariantCulture) + "|"
+                            + at.Ticks.ToString(CultureInfo.InvariantCulture);
+                File.WriteAllText(CacheFile, line, System.Text.Encoding.UTF8);
+            }
+            catch (Exception ex) { AppPaths.Log("写开机耗时缓存失败：" + ex.Message); }
+        }
+
+        static bool TryReadCache(out double ms, out DateTime when)
+        {
+            ms = -1;
+            when = DateTime.MinValue;
+            try
+            {
+                string f = CacheFile;
+                if (!File.Exists(f)) return false;
+                string[] p = File.ReadAllText(f).Trim().Split('|');
+                if (p.Length == 0) return false;
+                if (!double.TryParse(p[0], NumberStyles.Any, CultureInfo.InvariantCulture, out ms) || ms <= 0) return false;
+                if (p.Length > 1)
+                {
+                    long ticks;
+                    if (long.TryParse(p[1], NumberStyles.Any, CultureInfo.InvariantCulture, out ticks) && ticks > 0)
+                        when = new DateTime(ticks, DateTimeKind.Local);
+                }
+                return true;
+            }
+            catch { ms = -1; return false; }
+        }
+
+        /// <summary>
+        /// 后台刷新一次开机耗时：本进程是管理员就直读日志，否则问已经在线的提权代理要。
+        /// 只复用现有 Broker 管道，不新开 UAC；代理不在线时静默放弃，界面继续显示兜底值。
+        /// onUpdated 在拿到新数据后回调（调用方负责切回 UI 线程）。
+        /// </summary>
+        public static void RefreshAsync(Action onUpdated)
+        {
+            var t = new Thread(delegate ()
+            {
+                try
+                {
+                    double ms = -1;
+                    DateTime when = DateTime.MinValue;
+                    if (Priv.CanLocal)
+                    {
+                        ms = ReadEventLogMs(out when);
+                    }
+                    else
+                    {
+                        // 自动提权是异步的，最多等 5 秒让代理上线
+                        for (int i = 0; i < 10 && !Priv.BrokerUp(); i++) Thread.Sleep(500);
+                        if (Priv.BrokerUp())
+                        {
+                            string err;
+                            var r = Broker.Call("boot.time", null, 8000, out err);
+                            if (r != null && err == null)
+                            {
+                                object o;
+                                string s = (r.TryGetValue("out", out o) && o != null) ? o.ToString() : "";
+                                string[] p = s.Split('|');
+                                if (p.Length == 2)
+                                {
+                                    double.TryParse(p[0], NumberStyles.Any, CultureInfo.InvariantCulture, out ms);
+                                    long ticks;
+                                    if (long.TryParse(p[1], NumberStyles.Any, CultureInfo.InvariantCulture, out ticks) && ticks > 0)
+                                        when = new DateTime(ticks, DateTimeKind.Local);
+                                }
+                            }
+                        }
+                    }
+                    if (ms <= 0) return;
+                    WriteCache(ms, when);
+                    Refresh();
+                    if (onUpdated != null) onUpdated();
+                }
+                catch (Exception ex) { AppPaths.Log(ex, "刷新开机耗时"); }
+            });
+            t.IsBackground = true;
+            t.Start();
         }
 
         static double Pick(XmlDocument doc, string name)

@@ -77,12 +77,26 @@ namespace QiDian
             {
                 if (ImpactMs > 0) return ImpactMs;
                 double mb = FileSize <= 0 ? 0 : FileSize / 1024.0 / 1024.0;
-                if (mb < 1) return 150;
-                if (mb < 5) return 400;
-                if (mb < 20) return 900;
-                if (mb < 80) return 1600;
-                return 2600;
+                double score;
+                if (mb < 1) score = 150;
+                else if (mb < 5) score = 400;
+                else if (mb < 20) score = 900;
+                else if (mb < 80) score = 1600;
+                else score = 2600;
+                // 估算增强：体积之外，再看签名与所在目录。签名是后台补的，
+                // 没校验出来时不加权，免得首屏把一堆「未知」算成慢启动。
+                if (SignedKnown) score *= Signed ? 0.9 : 1.15;
+                if (IsSlowStartPath(FilePath)) score *= 1.2;
+                return (int)Math.Round(score);
             }
+        }
+
+        /// <summary>临时目录 / 下载目录里的程序，冷启动通常更慢（也更容易是释放后残留的副本）。</summary>
+        static bool IsSlowStartPath(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return false;
+            string s = path.ToLowerInvariant();
+            return s.Contains(@"\temp\") || s.Contains(@"\tmp\") || s.Contains(@"\downloads\");
         }
         public string TagText { get { return string.IsNullOrEmpty(_tag) ? "" : "#" + _tag; } }
         public System.Windows.Visibility TagVisibility { get { return string.IsNullOrEmpty(_tag) ? System.Windows.Visibility.Collapsed : System.Windows.Visibility.Visible; } }
