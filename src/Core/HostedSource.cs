@@ -1,0 +1,269 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Threading;
+
+namespace QiDian
+{
+    /// <summary>托管项：由启点代管的启动目标，系统里只留一条启点守护。</summary>
+    public class HostedItem
+    {
+        public string Id { get; set; }
+        public string Name { get; set; }
+        public string Path { get; set; }
+        public string Args { get; set; }
+        public string WorkDir { get; set; }
+        public int Delay { get; set; }
+        public bool Enabled { get; set; }
+        public bool RunAsAdmin { get; set; }
+        public bool Minimized { get; set; }
+        /// <summary>目标是一整条命令行（cmd / powershell / 批处理），用 cmd /c 执行。</summary>
+        public bool Shell { get; set; }
+        public string Created { get; set; }
+        public string LastRun { get; set; }
+        public string Note { get; set; }
+    }
+
+    public static class HostedSource
+    {
+        public static readonly string RunValueName = "QiDian";
+        private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+        public static List<HostedItem> Load()
+        {
+            var list = Json.Load<List<HostedItem>>(AppPaths.HostedFile);
+            if (list == null) list = new List<HostedItem>();
+            foreach (var it in list)
+            {
+                if (string.IsNullOrEmpty(it.Id)) it.Id = Guid.NewGuid().ToString("N");
+            }
+            return list;
+        }
+
+        public static void Save(List<HostedItem> list)
+        {
+            Json.Save(AppPaths.HostedFile, list);
+        }
+
+        public static List<StartupEntry> Scan()
+        {
+            var res = new List<StartupEntry>();
+            foreach (var it in Load())
+            {
+                res.Add(new StartupEntry
+                {
+                    Id = "hosted|" + it.Id,
+                    Name = it.Name,
+                    Command = it.Shell ? "cmd /c " + CommandLine(it) : Cmd.Build(it.Path, it.Args),
+                    Location = it.Delay > 0 ? "启点托管 · 延迟 " + it.Delay + " 秒" : "启点托管 · 立即",
+                    Kind = SourceKind.Hosted,
+                    Scope = "用户",
+                    NeedsAdmin = false,
+                    ItemPath = it.Id,
+                    WorkDir = it.WorkDir,
+                    Args = it.Args,
+                    Delay = it.Delay,
+                    RunAsAdmin = it.RunAsAdmin,
+                    Disabled = !it.Enabled,
+                    TaskTrigger = it.RunAsAdmin ? "管理员" : null
+                });
+            }
+            return res;
+        }
+
+        public static bool SetEnabled(StartupEntry e, bool enable)
+        {
+            var list = Load();
+            string id = e.ItemPath;
+            foreach (var it in list)
+            {
+                if (it.Id == id) { it.Enabled = enable; Save(list); return true; }
+            }
+            return false;
+        }
+
+        public static bool Delete(StartupEntry e)
+        {
+            var list = Load();
+            int n = list.RemoveAll(x => x.Id == e.ItemPath);
+            if (n > 0) { Save(list); return true; }
+            return false;
+        }
+
+        /// <summary>托管项的命令行：Path 是程序或整条命令，Args 追加在后。</summary>
+        public static string CommandLine(HostedItem it)
+        {
+            if (it == null) return "";
+            if (string.IsNullOrEmpty(it.Args)) return it.Path ?? "";
+            return (it.Path ?? "") + " " + it.Args;
+        }
+
+        public static HostedItem Add(string name, string path, string args, string workDir, int delay, bool admin, bool minimized, bool enabled, bool shell = false)
+        {
+            var list = Load();
+            var it = new HostedItem
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                Name = string.IsNullOrEmpty(name) ? Path.GetFileNameWithoutExtension(path) : name,
+                Path = path,
+                Args = args,
+                WorkDir = workDir,
+                Delay = delay,
+                RunAsAdmin = admin,
+                Minimized = minimized,
+                Shell = shell,
+                Enabled = enabled,
+                Created = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")
+            };
+            list.Add(it);
+            Save(list);
+            return it;
+        }
+
+        public static bool Update(string id, HostedItem newItem)
+        {
+            var list = Load();
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (list[i].Id == id)
+                {
+                    newItem.Id = id;
+                    list[i] = newItem;
+                    Save(list);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public static HostedItem Get(string id)
+        {
+            foreach (var it in Load()) if (it.Id == id) return it;
+            return null;
+        }
+
+        public static bool Launch(HostedItem it, bool manual)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(it.Path))
+                {
+                    AppPaths.Log("托管项目标为空: " + it.Name);
+                    return false;
+                }
+                // 命令行模式（cmd / powershell / 批处理）不校验文件是否存在，交给命令行自己解析
+                if (!it.Shell && !File.Exists(it.Path))
+                {
+                    AppPaths.Log("托管项目标不存在: " + it.Path);
+                    return false;
+                }
+
+                ProcessStartInfo psi;
+                string wd = it.WorkDir;
+                if (it.Shell)
+                {
+                    psi = new ProcessStartInfo("cmd.exe");
+                    // /c 后面整条命令原样交给 cmd；引号由命令自己负责，这里不再加壳
+                    psi.Arguments = "/c " + CommandLine(it);
+                    if (string.IsNullOrEmpty(wd)) wd = null;
+                }
+                else
+                {
+                    psi = new ProcessStartInfo(it.Path);
+                    psi.Arguments = it.Args ?? "";
+                    if (string.IsNullOrEmpty(wd)) wd = Path.GetDirectoryName(it.Path);
+                }
+                if (!string.IsNullOrEmpty(wd) && Directory.Exists(wd)) psi.WorkingDirectory = wd;
+                // 提权只能走 shell 执行；普通命令行模式用隐藏窗口，避免每次弹黑框
+                psi.UseShellExecute = it.RunAsAdmin || !it.Shell;
+                if (it.RunAsAdmin) psi.Verb = "runas";
+                else if (it.Shell) psi.CreateNoWindow = true;
+                if (it.Minimized) psi.WindowStyle = it.Shell && !it.RunAsAdmin ? ProcessWindowStyle.Hidden : ProcessWindowStyle.Minimized;
+                Process.Start(psi);
+
+                it.LastRun = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+                var list = Load();
+                for (int i = 0; i < list.Count; i++) if (list[i].Id == it.Id) list[i].LastRun = it.LastRun;
+                Save(list);
+                AppPaths.Log("托管启动 " + it.Name + " => " + (it.Shell ? "cmd /c " + CommandLine(it) : it.Path));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                AppPaths.Log(ex, "HostedSource.Launch " + it.Name);
+                return false;
+            }
+        }
+
+        // ---------------- 自身注册 ----------------
+
+        public static bool IsSelfRegistered()
+        {
+            try
+            {
+                using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey, false))
+                {
+                    if (k == null) return false;
+                    string v = k.GetValue(RunValueName) as string;
+                    return !string.IsNullOrEmpty(v);
+                }
+            }
+            catch { return false; }
+        }
+
+        public static bool RegisterSelf()
+        {
+            try
+            {
+                using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunKey))
+                {
+                    k.SetValue(RunValueName, "\"" + AppPaths.ExePath + "\" --daemon", Microsoft.Win32.RegistryValueKind.String);
+                }
+                AppPaths.Log("已注册启点守护到开机启动");
+                return true;
+            }
+            catch (Exception ex) { AppPaths.Log(ex, "RegisterSelf"); return false; }
+        }
+
+        public static bool UnregisterSelf()
+        {
+            try
+            {
+                using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey, true))
+                {
+                    if (k != null) k.DeleteValue(RunValueName, false);
+                }
+                return true;
+            }
+            catch (Exception ex) { AppPaths.Log(ex, "UnregisterSelf"); return false; }
+        }
+
+        // ---------------- 守护 ----------------
+
+        /// <summary>按延迟顺序拉起所有启用项，全部拉起后返回。</summary>
+        public static void RunDaemon()
+        {
+            AppPaths.Log("守护进程启动 pid=" + Process.GetCurrentProcess().Id);
+            var list = Load();
+            var todo = new List<HostedItem>();
+            foreach (var it in list)
+            {
+                if (!it.Enabled) continue;
+                if (string.IsNullOrEmpty(it.Path) || !File.Exists(it.Path)) { AppPaths.Log("跳过缺失项 " + it.Name); continue; }
+                todo.Add(it);
+            }
+            todo.Sort((a, b) => a.Delay.CompareTo(b.Delay));
+
+            var sw = Stopwatch.StartNew();
+            foreach (var it in todo)
+            {
+                long target = (long)it.Delay * 1000L;
+                long wait = target - sw.ElapsedMilliseconds;
+                if (wait > 0) Thread.Sleep((int)wait);
+                Launch(it, false);
+            }
+            AppPaths.Log("守护进程完成，共拉起 " + todo.Count + " 项，耗时 " + sw.ElapsedMilliseconds + "ms");
+        }
+    }
+}

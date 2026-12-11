@@ -1,0 +1,62 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+
+namespace QiDian
+{
+    /// <summary>用户偏好，存 %AppData%\QiDian\settings.json。</summary>
+    public class Settings
+    {
+        public bool Dark = true;
+        public bool AutoScanOnStart = true;
+        public bool ConfirmDelete = true;
+        public bool MinimizeToTray = true;
+        public bool CloseToTray = true;
+        public bool Animate = true;
+        public bool AdminAutostart;          // 以管理员身份常驻（登录计划任务）
+        public bool AutoStartHidden = true;  // 开机自启时不弹窗口，直接驻留托盘
+        public bool AdvancedMenu = true;     // 右键菜单里的高级功能
+        public bool FollowSystemTheme;       // 深浅色跟随系统
+        public bool LogAutoScroll = true;    // 日志页自动滚到最新
+        public string Language = "zh-CN";
+        public double WindowW = 1300;
+        public double WindowH = 860;
+        public bool Maximized;
+
+        private static Settings _cur;
+
+        public static Settings Current
+        {
+            get { if (_cur == null) _cur = Load(); return _cur; }
+        }
+
+        public static Settings Load()
+        {
+            try
+            {
+                var s = Json.Load<Settings>(AppPaths.SettingsFile);
+                if (s != null) return s;
+            }
+            catch { }
+            return new Settings();
+        }
+
+        /// <summary>恢复出厂偏好并落盘。</summary>
+        public static void Reset()
+        {
+            _cur = new Settings();
+            _cur.Save();
+        }
+
+        public void Save()
+        {
+            try
+            {
+                string dir = Path.GetDirectoryName(AppPaths.SettingsFile);
+                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                Json.Save(AppPaths.SettingsFile, this);
+            }
+            catch (Exception ex) { AppPaths.Log(ex, "保存设置"); }
+        }
+    }
+}

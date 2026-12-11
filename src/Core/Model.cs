@@ -1,0 +1,222 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Windows.Input;
+using System.Windows.Media;
+
+namespace QiDian
+{
+    public enum SourceKind { Registry = 0, Folder = 1, Task = 2, Hosted = 3 }
+
+    public class RelayCommand : ICommand
+    {
+        private readonly Action<object> _exec;
+        private readonly Func<object, bool> _can;
+        public RelayCommand(Action<object> exec, Func<object, bool> can) { _exec = exec; _can = can; }
+        public bool CanExecute(object parameter) { return _can == null || _can(parameter); }
+        public void Execute(object parameter) { _exec(parameter); }
+        public event EventHandler CanExecuteChanged { add { } remove { } }
+    }
+
+    /// <summary>一条启动项。四类来源共用同一模型，UI 只认这个。</summary>
+    public class StartupEntry : INotifyPropertyChanged
+    {
+        public event PropertyChangedEventHandler PropertyChanged;
+        private void Notify(string n)
+        {
+            var h = PropertyChanged;
+            if (h != null) h(this, new PropertyChangedEventArgs(n));
+        }
+
+        // ---- 身份 ----
+        public string Id { get; set; }
+        public string Name { get; set; }
+        public string Command { get; set; }
+        public string Location { get; set; }
+        public SourceKind Kind { get; set; }
+        public string Scope { get; set; }          // 用户 / 系统
+        public bool NeedsAdmin { get; set; }
+
+        // ---- 来源句柄（用于回写） ----
+        public string Hive { get; set; }           // HKCU / HKLM / HKLM32
+        public string RegKey { get; set; }
+        public string RegValue { get; set; }
+        public string ItemPath { get; set; }       // 启动文件夹文件路径 / 任务名 / 托管 id
+        public string WorkDir { get; set; }
+        public int Delay { get; set; }
+        public bool RunAsAdmin { get; set; }
+        public string Args { get; set; }
+        public string TaskTrigger { get; set; }
+
+        // ---- 状态 ----
+        private bool _disabled;
+        public bool Disabled
+        {
+            get { return _disabled; }
+            set { if (_disabled == value) return; _disabled = value; Notify("Disabled"); Notify("Enabled"); Notify("StateText"); Notify("StateBrush"); Notify("RowOpacity"); Notify("ToggleText"); Notify("DetailLine"); }
+        }
+        public bool Enabled { get { return !_disabled; } }
+
+        private bool _missing;
+        public bool Missing
+        {
+            get { return _missing; }
+            set { if (_missing == value) return; _missing = value; Notify("Missing"); Notify("StateText"); Notify("StateBrush"); Notify("MissingText"); Notify("MissingVisibility"); }
+        }
+
+        private bool _busy;
+        public bool Busy { get { return _busy; } set { if (_busy == value) return; _busy = value; Notify("Busy"); } }
+
+        // ---- 文件元信息 ----
+        public string Publisher { get; set; }
+        public bool Signed { get; set; }
+        public bool FileExists { get; set; }
+        public string FilePath { get; set; }
+        public long FileSize { get; set; }
+        public DateTime FileTime { get; set; }
+        public string RiskLevel { get; set; }
+        public string RiskNote { get; set; }
+        public ImageSource Icon { get; set; }
+        public string IconKey { get; set; }
+
+        // ---- UI 派生 ----
+        public string KindText
+        {
+            get
+            {
+                switch (Kind)
+                {
+                    case SourceKind.Registry: return I18n.T("注册表");
+                    case SourceKind.Folder: return I18n.T("启动文件夹");
+                    case SourceKind.Task: return I18n.T("任务计划");
+                    default: return I18n.T("软件托管");
+                }
+            }
+        }
+
+        public string StateText
+        {
+            get
+            {
+                if (_missing) return I18n.T("文件缺失");
+                return _disabled ? I18n.T("已禁用") : I18n.T("已启用");
+            }
+        }
+
+        public System.Windows.Media.Brush StateBrush
+        {
+            get
+            {
+                if (_missing) return Theme.RiskHigh;
+                return _disabled ? Theme.TextMuted : Theme.Success;
+            }
+        }
+
+        public void RefreshBrushes() { Notify("StateBrush"); Notify("RiskBrush"); Notify("RowOpacity"); Notify("MetaLine"); }
+        public string ToggleText { get { return I18n.T(_disabled ? "启用此项" : "禁用此项"); } }
+        public string DetailLine
+        {
+            get
+            {
+                string s = KindText + " · " + I18n.T(Scope);
+                if (!string.IsNullOrEmpty(TaskTrigger)) s += " · " + I18n.T(TaskTrigger);
+                else if (Delay > 0) s += " · " + I18n.T("延迟") + " " + Delay + " " + I18n.T("秒");
+                return s;
+            }
+        }
+        public string MetaLine
+        {
+            get
+            {
+                string s = PublisherText;
+                if (!string.IsNullOrEmpty(FileSize > 0 ? SizeText : "") && FileSize > 0) s += " · " + SizeText;
+                return s;
+            }
+        }
+        public string Initial
+        {
+            get
+            {
+                var n = Name ?? "?";
+                return n.Length == 0 ? "?" : n.Substring(0, 1).ToUpperInvariant();
+            }
+        }
+        public System.Windows.Media.Brush KindBrush
+        {
+            get
+            {
+                switch (Kind)
+                {
+                    case SourceKind.Registry: return Theme.Accent;
+                    case SourceKind.Folder: return Theme.Accent2;
+                    case SourceKind.Task: return Theme.Success;
+                    default: return Theme.Warning;
+                }
+            }
+        }
+        public string MissingText { get { return _missing ? "目标文件不存在" : ""; } }
+        public System.Windows.Visibility MissingVisibility
+        {
+            get { return _missing ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed; }
+        }
+
+        public string SizeText
+        {
+            get
+            {
+                if (!FileExists) return "—";
+                double v = FileSize;
+                if (v < 1024) return ((int)v) + " B";
+                if (v < 1024 * 1024) return (v / 1024).ToString("0.0") + " KB";
+                if (v < 1024L * 1024 * 1024) return (v / 1024 / 1024).ToString("0.0") + " MB";
+                return (v / 1024 / 1024 / 1024).ToString("0.00") + " GB";
+            }
+        }
+
+        public string TimeText
+        {
+            get { return FileExists ? FileTime.ToString("yyyy-MM-dd HH:mm") : "—"; }
+        }
+
+        public string PublisherText
+        {
+            get
+            {
+                if (!FileExists) return "—";
+                if (Signed) return string.IsNullOrEmpty(Publisher) ? "已签名" : Publisher;
+                return string.IsNullOrEmpty(Publisher) ? "未知发布者" : Publisher + "（未签名）";
+            }
+        }
+
+        public bool RiskVisible { get { return !string.IsNullOrEmpty(RiskLevel) && RiskLevel != "none"; } }
+        public System.Windows.Visibility RiskVisibility
+        {
+            get { return RiskVisible ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed; }
+        }
+
+        public System.Windows.Media.Brush RiskBrush
+        {
+            get
+            {
+                if (RiskLevel == "high") return Theme.RiskHigh;
+                if (RiskLevel == "medium") return Theme.RiskMed;
+                return Theme.RiskLow;
+            }
+        }
+
+        public double RowOpacity { get { return _disabled ? 0.55 : 1.0; } }
+
+        public ICommand CmdToggle { get; set; }
+        public ICommand CmdRun { get; set; }
+        public ICommand CmdDelete { get; set; }
+        public ICommand CmdLocate { get; set; }
+        public ICommand CmdEdit { get; set; }
+    }
+
+    /// <summary>一次扫描的汇总。</summary>
+    public class ScanSummary
+    {
+        public int Total, Enabled, Disabled, Missing, Risk;
+        public int Registry, Folder, Task, Hosted;
+    }
+}

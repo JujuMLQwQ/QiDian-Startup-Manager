@@ -1,0 +1,884 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Input;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using System.Reflection;
+using Microsoft.Win32;
+
+namespace QiDian
+{
+    public static class PageProbe
+    {
+        static Window _win;
+        static Shell _shell;
+        static ScanResult _scan;
+        static string _out;
+        static readonly List<string> _names = new List<string>();
+        static readonly List<Action> _acts = new List<Action>();
+        static string _stPath, _stBak;
+
+        [STAThread]
+        public static void Main(string[] args)
+        {
+            _out = args.Length > 0 ? args[0] : ".";
+            try { Directory.CreateDirectory(_out); } catch { }
+            AppPaths.Init();
+            try
+            {
+                _stPath = AppPaths.SettingsFile;
+                if (File.Exists(_stPath))
+                {
+                    _stBak = _stPath + ".probe.bak";
+                    File.Copy(_stPath, _stBak, true);
+                    AppDomain.CurrentDomain.ProcessExit += (sx, ex) => { try { File.Copy(_stBak, _stPath, true); } catch { } };
+                }
+            }
+            catch { }
+            I18n.Load(args.Length > 1 ? args[1] : Settings.Current.Language);
+            var app = new Application();
+            app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            app.DispatcherUnhandledException += (s, e) =>
+            {
+                Console.WriteLine("UNHANDLED " + e.Exception.GetType().Name + " :: " + e.Exception.Message);
+                e.Handled = true;
+            };
+
+            string xaml;
+            using (var st = typeof(PageProbe).Assembly.GetManifestResourceStream("MainWindow.xaml"))
+            using (var r = new StreamReader(st, Encoding.UTF8))
+                xaml = r.ReadToEnd();
+            try { _win = (Window)XamlReader.Parse(I18n.TranslateXaml(xaml)); }
+            catch (Exception ex) { Console.WriteLine("XAMLFAIL " + ex.Message); return; }
+
+            Settings.Current.FollowSystemTheme = false;   // 探针要的是确定的深/浅，别被系统主题盖掉
+            if (args.Length > 2 && args[2] == "light") Settings.Current.Dark = false;
+            if (args.Length > 2 && args[2] == "dark") Settings.Current.Dark = true;
+            if (args.Length > 3 && args[3] == "anim") { Settings.Current.Animate = true; Console.WriteLine("FORCE-ANIM"); }
+            _shell = new Shell(_win);
+            _win.Width = 1300; _win.Height = 860;
+            _win.Show();
+            _shell.Init();
+            Grab("splash");
+            var s2 = new DispatcherTimer();
+            s2.Interval = TimeSpan.FromMilliseconds(90);
+            s2.Tick += (s, e) => { s2.Stop(); Grab("splash2"); };
+            s2.Start();
+            Console.WriteLine("  TASKEXE match=" + SelfStart.TaskMatchesExe(SelfStart.TaskCommand())
+                + " cmd=" + SelfStart.TaskCommand() + " exe=" + AppPaths.ExePath);
+            try { _scan = Scanner.Scan(null); Console.WriteLine("SCAN items=" + _scan.Items.Count); }
+            catch (Exception ex) { Console.WriteLine("SCANFAIL " + ex.Message); }
+
+            if (args.Length > 3 && args[3] == "func2")
+            {
+                Func2Start(app);
+                app.Run();
+                Console.WriteLine("EXIT");
+                return;
+            }
+
+            if (args.Length > 3 && args[3] == "func")
+            {
+                FuncStart(app);
+                app.Run();
+                Console.WriteLine("EXIT");
+                return;
+            }
+
+            _names.Add("list"); _acts.Add(() => { });
+            _names.Add("list_end"); _acts.Add(ScrollEnd);
+            _names.Add("about"); _acts.Add(() => { _shell.ShowPage(2); Tab(0); });
+            _names.Add("about_faq"); _acts.Add(() => { _shell.ShowPage(2); Tab(1); });
+            _names.Add("about_log"); _acts.Add(() => { _shell.ShowPage(2); Tab(2); });
+            _names.Add("settings"); _acts.Add(() => _shell.ShowPage(1));
+            _names.Add("settings_end"); _acts.Add(SettingsEnd);
+            _names.Add("setchk"); _acts.Add(SettingsSwitchState);
+            _names.Add("anim"); _acts.Add(AnimStep);
+            // 托盘菜单与行内菜单要先抓：它们跟随当前主题，放在 theme 步骤后面就只剩反转后的配色了
+            if (!(args.Length > 4 && args[4] == "notheme"))
+            {
+                // 先抓真实屏幕：弹层是独立窗口，渲染可视化看不到窗口背景；这一步必须排在 tray 之前，
+                // 否则会是「关一个菜单再立刻开一个」，新菜单在竞态里开不出来。
+                _names.Add("trayreal"); _acts.Add(OpenTrayMenu);
+                _names.Add("tray"); _acts.Add(OpenTrayMenu);
+                _names.Add("trayout"); _acts.Add(TrayOutsideClick);
+                _names.Add("trayesc"); _acts.Add(TrayEsc);
+                _names.Add("menu"); _acts.Add(OpenMenu);
+            }
+            if (!(args.Length > 4 && args[4] == "notheme"))
+            {
+                _names.Add("theme"); _acts.Add(ThemeStep);
+            }
+            _names.Add("editor"); _acts.Add(() => { _shell.ShowEditorPage(null); });
+            _names.Add("editor_task"); _acts.Add(() => { _shell.ShowEditorPage(null); ClickKind("任务计划"); });
+            _names.Add("editor_hosted"); _acts.Add(() => { _shell.ShowEditorPage(null); ClickKind("软件托管"); });
+            _names.Add("editor_cmd"); _acts.Add(() => { _shell.ShowEditorPage(null); ClickKind("软件托管"); ToggleRowSwitch("按命令行启动（cmd /c）"); });
+            // 两步回退：字段页点返回应该只退到「选择启动方式」，再点一次才回列表
+            _names.Add("back2"); _acts.Add(BackTwoStep);
+            _names.Add("detail"); _acts.Add(ShowDetail);
+            _names.Add("log"); _acts.Add(() => { SeedLog(); _shell.ShowPage(3); });
+            _names.Add("log_cmd"); _acts.Add(() => { var rb = _win.FindName("LogChipCmd") as RadioButton; if (rb != null) rb.IsChecked = true; });
+            _names.Add("log_err"); _acts.Add(() => { var rb = _win.FindName("LogChipErr") as RadioButton; if (rb != null) rb.IsChecked = true; });
+            if (!(args.Length > 4 && args[4] == "notheme")) _names.Add("theme_log");
+            if (!(args.Length > 4 && args[4] == "notheme")) _acts.Add(() => { _shell.ShowPage(3); });
+            if (!(args.Length > 4 && args[4] == "notheme")) _names.Add("theme_editor");
+            if (!(args.Length > 4 && args[4] == "notheme")) _acts.Add(() => { _shell.ShowEditorPage(null); });
+            _names.Add("max"); _acts.Add(() =>
+            {
+                _shell.ShowPage(0);
+                _win.WindowState = WindowState.Maximized;
+                Console.WriteLine("  state=" + _win.WindowState);
+                var t = new DispatcherTimer();
+                t.Interval = TimeSpan.FromMilliseconds(60);
+                t.Tick += (st2, e2) =>
+                {
+                    t.Stop();
+                    var c = _win.Content as FrameworkElement;
+                    Console.WriteLine("  max70 opacity=" + (c == null ? "-" : c.Opacity.ToString("0.00")) + " size=" + (int)_win.ActualWidth + "x" + (int)_win.ActualHeight);
+                };
+                t.Start();
+            });
+            _names.Add("restore"); _acts.Add(() => { _win.WindowState = WindowState.Normal; });
+
+            var start = new DispatcherTimer();
+            start.Interval = TimeSpan.FromMilliseconds(900);
+            start.Tick += (s, e) => { start.Stop(); Step(0, app); };
+            start.Start();
+            app.Run();
+            Console.WriteLine("EXIT");
+            Environment.Exit(0);
+        }
+
+        /// <summary>写一份带命令行、退出码和错误的样例日志，用来验收日志页的命令分类。</summary>
+        static void SeedLog()
+        {
+            try
+            {
+                string p = Path.Combine(Path.GetTempPath(), "qdprobe-log.txt");
+                AppPaths.LogFile = p;
+                string nl = Environment.NewLine;
+                var sb = new StringBuilder();
+                sb.Append("2026-12-11 09:12:31.204  [INFO] 启动 1.3.0 argc=1").Append(nl);
+                sb.Append("2026-12-11 09:12:33.881  [OP  ] 启用启动项 HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\Docker Desktop").Append(nl);
+                sb.Append("2026-12-11 09:12:36.020  [CMD ] schtasks /create /tn \"QiDian Hosted Test\" /tr \"\\\"C:\\Program Files\\QiDian\\QiDian.exe\\\" --minimized\" /sc onlogon /rl HIGHEST /f  → 退出码 0").Append(nl);
+                sb.Append("2026-12-11 09:12:36.115  [CMD ] schtasks /change /tn \"QiDian Hosted Test\" /enable  → 退出码 0").Append(nl);
+                sb.Append("2026-12-11 09:12:40.402  [CMDX] schtasks /change /tn \"Steam\" /disable  → 退出码 1  |  ERROR: Access is denied.").Append(nl);
+                sb.Append("2026-12-11 09:12:41.010  [OP  ] 删除启动文件夹快捷方式 Spotify.lnk").Append(nl);
+                sb.Append("2026-12-11 09:12:44.775  [INFO] 扫描完成 26 项，耗时 1332 ms").Append(nl);
+                File.WriteAllText(p, sb.ToString(), Encoding.UTF8);
+            }
+            catch (Exception ex) { Console.WriteLine("  SEEDLOGFAIL " + ex.Message); }
+        }
+
+        static void ThemeStep()
+        {
+            _shell.ShowPage(0);
+            Settings.Current.Dark = !Settings.Current.Dark;
+            Settings.Current.Save();
+            Console.WriteLine("  theme to dark=" + Settings.Current.Dark);
+            foreach (int ms in new int[] { 70, 200, 330 })
+            {
+                var t = new DispatcherTimer();
+                t.Interval = TimeSpan.FromMilliseconds(ms);
+                t.Tick += (s, e) => { t.Stop(); Grab("theme_" + ms); };
+                t.Start();
+            }
+            _shell.ApplyTheme();
+        }
+
+        static void SettingsEnd()
+        {
+            _shell.ShowPage(1);
+            var page = _win.FindName("PageSettings") as FrameworkElement;
+            if (page == null) { Console.WriteLine("  NO-PAGESETTINGS"); return; }
+            var sv = Find<ScrollViewer>(page);
+            if (sv == null) { Console.WriteLine("  NO-SV"); return; }
+            sv.ScrollToVerticalOffset(sv.ScrollableHeight);
+            Console.WriteLine("  settings scroll max=" + sv.ScrollableHeight + " offset=" + sv.VerticalOffset);
+        }
+
+        static void AnimStep()
+        {
+            _shell.ShowPage(0);
+            var el = _win.FindName("PageList") as FrameworkElement;
+            if (el == null) { Console.WriteLine("  NO-PAGELIST"); return; }
+            Console.WriteLine("  anim t=0 opacity=" + el.Opacity.ToString("0.00") + " offY=" + OffsetY(el));
+            var t = new DispatcherTimer();
+            t.Interval = TimeSpan.FromMilliseconds(60);
+            int n = 0;
+            t.Tick += (s, e) =>
+            {
+                n++;
+                Console.WriteLine("  anim t=" + (n * 60) + "ms opacity=" + el.Opacity.ToString("0.00") + " offY=" + OffsetY(el));
+                if (n >= 5) t.Stop();
+            };
+            t.Start();
+        }
+
+        static string OffsetY(FrameworkElement el)
+        {
+            var tt = el.RenderTransform as TranslateTransform;
+            return tt == null ? "-" : tt.Y.ToString("0.0");
+        }
+
+        static void Tab(int i)
+        {
+            string[] names = new string[] { "TabInfo", "TabFaq", "TabLog" };
+            var rb = _win.FindName(names[i]) as System.Windows.Controls.RadioButton;
+            if (rb == null) { Console.WriteLine("  NO-TAB " + names[i]); return; }
+            rb.IsChecked = true;
+        }
+
+        static void ScrollEnd()
+        {
+            _shell.ShowPage(0);
+            var list = _win.FindName("EntryList") as ListBox;
+            if (list == null) { Console.WriteLine("  NO-LIST"); return; }
+            var sv = Find<ScrollViewer>(list);
+            if (sv == null) { Console.WriteLine("  NO-SCROLLVIEWER"); return; }
+            sv.ScrollToEnd();
+            Console.WriteLine("  scrolled extent=" + sv.ExtentHeight + " viewport=" + sv.ViewportHeight + " offset=" + sv.VerticalOffset + " canScroll=" + sv.CanContentScroll);
+        }
+
+        static void ShowDetail()
+        {
+            StartupEntry pick = null;
+            if (_scan != null) foreach (var it in _scan.Items) { if (it.Kind == SourceKind.Registry) { pick = it; break; } }
+            if (pick == null) { Console.WriteLine("  NO-ENTRY"); return; }
+            Console.WriteLine("  detail " + pick.Name);
+            _shell.ShowDetailsPage(pick);
+        }
+
+        /// <summary>读 Shell 的私有字段：当前页索引 / 编辑页步数。</summary>
+        static int ShellInt(string name)
+        {
+            var f = typeof(Shell).GetField(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            if (f == null) return -1;
+            var v = f.GetValue(_shell);
+            return v is int ? (int)v : -1;
+        }
+
+        static string BackLabel()
+        {
+            var tb = _win.FindName("BtnEditorBackLabel") as TextBlock;
+            return tb == null ? "-" : tb.Text;
+        }
+
+        static bool ClickBack()
+        {
+            var b = _win.FindName("BtnEditorBack") as Button;
+            if (b == null) { Console.WriteLine("  NO-BACKBTN"); return false; }
+            b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            return true;
+        }
+
+        /// <summary>两步回退验证：新建 → 选「任务计划」→ 返回（应仍在编辑页 step=0）→ 返回（应回列表）。</summary>
+        static void BackTwoStep()
+        {
+            _shell.ShowEditorPage(null);
+            ClickKind("任务计划");
+            Console.WriteLine("  BACK before page=" + ShellInt("_page") + " step=" + ShellInt("_editStep") + " label=" + BackLabel());
+            ClickBack();
+            Console.WriteLine("  BACK after1 page=" + ShellInt("_page") + " step=" + ShellInt("_editStep") + " label=" + BackLabel());
+            ClickBack();
+            Console.WriteLine("  BACK after2 page=" + ShellInt("_page") + " step=" + ShellInt("_editStep"));
+            _shell.ShowPage(0);
+        }
+
+        /// <summary>设置页「开机与托管」三只开关的可点状态，管理员常驻生效时也不该被压暗。</summary>
+        static void SettingsSwitchState()
+        {
+            _shell.ShowPage(1);
+            foreach (var n in new string[] { "SetSelfStart", "SetStartHidden", "SetAdminStart" })
+            {
+                var cb = _win.FindName(n) as CheckBox;
+                Console.WriteLine("  SW " + n + " enabled=" + (cb == null ? "?" : cb.IsEnabled.ToString())
+                                  + " opacity=" + (cb == null ? "?" : cb.Opacity.ToString("0.00"))
+                                  + " checked=" + (cb == null ? "?" : cb.IsChecked.ToString()));
+            }
+        }
+
+        /// <summary>第一步的四张方式卡：点标题所在的整张边框。</summary>
+        static void ClickKind(string title)
+        {
+            var body = _win.FindName("EditorBody") as DependencyObject;
+            if (body == null) { Console.WriteLine("  NO-EDITORBODY"); return; }
+            var q = new Queue<DependencyObject>();
+            q.Enqueue(body);
+            while (q.Count > 0)
+            {
+                var d = q.Dequeue();
+                var tb = d as TextBlock;
+                if (tb != null && tb.Text.Trim() == I18n.T(title))
+                {
+                    DependencyObject p = tb;
+                    for (int i = 0; i < 4 && p != null; i++)
+                    {
+                        p = VisualTreeHelper.GetParent(p);
+                        var bd = p as Border;
+                        if (bd != null && bd.Cursor == Cursors.Hand)
+                        {
+                            bd.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+                            { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+                            return;
+                        }
+                    }
+                }
+                int n = VisualTreeHelper.GetChildrenCount(d);
+                for (int i2 = 0; i2 < n; i2++) q.Enqueue(VisualTreeHelper.GetChild(d, i2));
+            }
+            Console.WriteLine("  NO-KIND " + title);
+        }
+
+        /// <summary>按开关行标题找右侧 CheckBox 并点开（切换行会重建页面）。</summary>
+        static void ToggleRowSwitch(string prefix)
+        {
+            var body = _win.FindName("EditorBody") as DependencyObject;
+            if (body == null) { Console.WriteLine("  NO-EDITORBODY"); return; }
+            var q = new Queue<DependencyObject>();
+            q.Enqueue(body);
+            while (q.Count > 0)
+            {
+                var d = q.Dequeue();
+                var g = d as Grid;
+                if (g != null && g.Children.Count >= 2)
+                {
+                    CheckBox cb = null; string rowText = null;
+                    foreach (var c in g.Children)
+                    {
+                        if (c is CheckBox) cb = (CheckBox)c;
+                        var sp = c as StackPanel;
+                        if (sp != null && sp.Children.Count > 0)
+                        {
+                            var t = sp.Children[0] as TextBlock;
+                            if (t != null) rowText = t.Text;
+                        }
+                    }
+                    if (cb != null && rowText != null && rowText.StartsWith(I18n.T(prefix)))
+                    {
+                        cb.IsChecked = true;
+                        cb.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ToggleButton.CheckedEvent));
+                        cb.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                        Console.WriteLine("  TOGGLE " + rowText);
+                        return;
+                    }
+                }
+                int n = VisualTreeHelper.GetChildrenCount(d);
+                for (int i = 0; i < n; i++) q.Enqueue(VisualTreeHelper.GetChild(d, i));
+            }
+            Console.WriteLine("  NO-TOGGLE " + prefix);
+        }
+
+        static void ClickChip(string text)
+        {
+            var body = _win.FindName("EditorBody") as DependencyObject;
+            if (body == null) { Console.WriteLine("  NO-EDITORBODY"); return; }
+            var q = new Queue<DependencyObject>();
+            q.Enqueue(body);
+            while (q.Count > 0)
+            {
+                var d = q.Dequeue();
+                var bd = d as Border;
+                var tb = bd == null ? null : bd.Child as TextBlock;
+                if (tb != null && tb.Text.Trim() == I18n.T(text))
+                {
+                    bd.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+                    { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+                    return;
+                }
+                int n = VisualTreeHelper.GetChildrenCount(d);
+                for (int i = 0; i < n; i++) q.Enqueue(VisualTreeHelper.GetChild(d, i));
+            }
+            Console.WriteLine("  NO-CHIP " + text);
+        }
+
+        static TrayHost _tray;
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern void mouse_event(uint flags, int dx, int dy, uint data, IntPtr extra);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern void keybd_event(byte vk, byte scan, uint flags, IntPtr extra);
+
+        static TrayHost Tray()
+        {
+            if (_tray != null) return _tray;
+            var prop = typeof(App).GetProperty("Tray", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+            _tray = (prop == null ? null : prop.GetValue(null) as TrayHost);
+            if (_tray == null)
+            {
+                // 探针不走 App.Main，托盘没被创建：自己造一个只为截菜单
+                _tray = new TrayHost(() => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { });
+                Console.WriteLine("  TRAY built");
+            }
+            return _tray;
+        }
+
+        /// <summary>点菜单外面：菜单应当自己关掉。</summary>
+        static void TrayOutsideClick()
+        {
+            OpenTrayMenu();
+            System.Threading.Thread.Sleep(400);
+            var pt = _win.PointToScreen(new Point(_win.ActualWidth - 80, _win.ActualHeight - 90));
+            System.Windows.Forms.Cursor.Position = new System.Drawing.Point((int)pt.X, (int)pt.Y);
+            System.Threading.Thread.Sleep(120);
+            mouse_event(0x0002, 0, 0, 0, IntPtr.Zero);
+            mouse_event(0x0004, 0, 0, 0, IntPtr.Zero);
+            System.Threading.Thread.Sleep(450);
+            var f = typeof(TrayHost).GetField("_menu", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            bool still = f != null && f.GetValue(Tray()) != null;
+            Console.WriteLine("  TRAY_AFTER_OUTSIDE stillOpen=" + still);
+        }
+
+        /// <summary>按 Esc：菜单没有焦点，靠全局键盘钩子收。</summary>
+        static void TrayEsc()
+        {
+            OpenTrayMenu();
+            System.Threading.Thread.Sleep(400);
+            keybd_event(0x1B, 0, 0, IntPtr.Zero);
+            keybd_event(0x1B, 0, 2, IntPtr.Zero);
+            System.Threading.Thread.Sleep(450);
+            var f = typeof(TrayHost).GetField("_menu", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            bool still = f != null && f.GetValue(Tray()) != null;
+            Console.WriteLine("  TRAY_AFTER_ESC stillOpen=" + still);
+        }
+
+        /// <summary>直接调私有 ShowMenu，把主题托盘菜单画到屏幕上再截屏。</summary>
+        static void OpenTrayMenu()
+        {
+            _shell.ShowPage(0);
+            // 先把自己顶到最前再弹菜单：菜单弹出后不能再动窗口，否则弹层会失活关掉
+            // 探针跑的时候前台常被别的窗口抢走，索性常驻最前，抓屏才抓得到自己
+            try { _win.Topmost = true; _win.Activate(); System.Threading.Thread.Sleep(200); } catch { }
+            try
+            {
+                var tray = (object)Tray();
+                var pt = _win.PointToScreen(new Point(220, 300));
+                System.Windows.Forms.Cursor.Position = new System.Drawing.Point((int)pt.X, (int)pt.Y);
+                var mi = tray.GetType().GetMethod("ShowMenu", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                if (mi == null) { Console.WriteLine("  NO-SHOWMENU"); return; }
+                mi.Invoke(tray, null);
+                var mf = typeof(TrayHost).GetField("_menu", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                var cm0 = mf == null ? null : mf.GetValue(tray) as System.Windows.Controls.ContextMenu;
+                if (cm0 != null)
+                    foreach (var it0 in cm0.Items)
+                    {
+                        var mi0 = it0 as System.Windows.Controls.MenuItem;
+                        if (mi0 == null) continue;
+                        var sp0 = mi0.Header as System.Windows.Controls.StackPanel;
+                        if (sp0 == null) { Console.WriteLine("  DIAG plain " + mi0.Header); continue; }
+                        string parts = "";
+                        foreach (System.Windows.UIElement c0 in sp0.Children)
+                        {
+                            var tb0 = c0 as System.Windows.Controls.TextBlock;
+                            parts += "[" + (tb0 == null ? "?" : tb0.Text) + " w=" + (tb0 == null ? 0 : tb0.Width) + " " + c0.Visibility + "]";
+                        }
+                        Console.WriteLine("  DIAG " + parts);
+                    }
+                Console.WriteLine("  TRAY menu shown open=" + (mf != null && mf.GetValue(tray) != null));
+                var tm = new DispatcherTimer();
+                tm.Interval = TimeSpan.FromMilliseconds(400);
+                tm.Tick += (s2, e2) =>
+                {
+                    tm.Stop();
+                    var m2 = mf == null ? null : mf.GetValue(tray) as System.Windows.Controls.ContextMenu;
+                    Console.WriteLine("  TRAY +400ms open=" + (m2 != null) + (m2 != null ? " size=" + m2.ActualWidth + "x" + m2.ActualHeight : ""));
+                    if (m2 != null)
+                        foreach (var it0 in m2.Items)
+                        {
+                            var mi0 = it0 as System.Windows.Controls.MenuItem;
+                            if (mi0 == null) continue;
+                            var g0 = mi0.Header as System.Windows.Controls.Grid;
+                            if (g0 == null) continue;
+                            string s0 = "  XDIAG " + mi0.Name + "|";
+                            foreach (System.Windows.UIElement c0 in g0.Children)
+                            {
+                                try
+                                {
+                                    var pt0 = c0.TranslatePoint(new Point(0, 0), m2);
+                                    s0 += ((c0 as System.Windows.Controls.TextBlock)?.Text ?? "?") + "@" + Math.Round(pt0.X, 1) + " ";
+                                }
+                                catch { s0 += "? "; }
+                            }
+                            Console.WriteLine(s0);
+                        }
+                };
+                tm.Start();
+            }
+            catch (Exception ex) { Console.WriteLine("  TRAYFAIL " + ex.Message); }
+        }
+
+        static void OpenMenu()
+        {
+            _shell.ShowPage(0);
+            try { _win.Topmost = true; _win.Activate(); } catch { }
+            var list = _win.FindName("EntryList") as ListBox;
+            if (list == null || list.Items.Count == 0) { Console.WriteLine("  NO-ITEMS"); return; }
+            var sv = Find<ScrollViewer>(list);
+            if (sv != null) sv.ScrollToTop();
+            var item = list.ItemContainerGenerator.ContainerFromIndex(0) as ListBoxItem;
+            Button more = null;
+            if (item != null) more = FindButton(item);
+            Console.WriteLine("  anchor=" + (more == null ? "NULL" : more.Content.ToString()) + " pos=" + (more == null ? "-" : more.PointToScreen(new Point(0, 0)).ToString()));
+            var mi = typeof(Shell).GetMethod("OpenMenu", BindingFlags.NonPublic | BindingFlags.Instance);
+            if (mi == null) { Console.WriteLine("  NO-OPENMENU"); return; }
+            var cm = mi.Invoke(_shell, new object[] { list.Items[0], more }) as ContextMenu;
+            if (cm == null) { Console.WriteLine("  NO-MENU"); return; }
+            var t = new DispatcherTimer();
+            t.Interval = TimeSpan.FromMilliseconds(700);
+            t.Tick += (s, ev) =>
+            {
+                t.Stop();
+                try
+                {
+                    Console.WriteLine("  MENU offsets=(" + (int)cm.HorizontalOffset + "," + (int)cm.VerticalOffset + ")"
+                        + " menuW=" + (int)cm.ActualWidth + " menuH=" + (int)cm.ActualHeight
+                        + " anchorW=" + (int)more.ActualWidth + " anchorH=" + (int)more.ActualHeight
+                        + " rightEdgeDelta=" + (int)(cm.HorizontalOffset + cm.ActualWidth - more.ActualWidth)
+                        + " placement=" + cm.Placement);
+                }
+                catch (Exception ex) { Console.WriteLine("  MENUPOSFAIL " + ex.Message); }
+            };
+            t.Start();
+        }
+
+        static Button FindButton(DependencyObject root)
+        {
+            var q = new Queue<DependencyObject>();
+            q.Enqueue(root);
+            while (q.Count > 0)
+            {
+                var d = q.Dequeue();
+                var b = d as Button;
+                if (b != null && b.ToolTip is string && ((string)b.ToolTip == "更多操作" || (string)b.ToolTip == "More actions")) return b;
+                int n = VisualTreeHelper.GetChildrenCount(d);
+                for (int i = 0; i < n; i++) q.Enqueue(VisualTreeHelper.GetChild(d, i));
+            }
+            return null;
+        }
+
+        // ================= 端到端功能测试（func 模式） =================
+        static string _funcTxt;
+
+        static void FuncStart(Application app)
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "qdfunc");
+            Directory.CreateDirectory(dir);
+            _funcTxt = Path.Combine(dir, "启点功能测试.txt");
+            File.WriteAllText(_funcTxt, "QiDian functional test\r\n");
+            Console.WriteLine("FUNC txt=" + _funcTxt + " bytes=" + new FileInfo(_funcTxt).Length);
+            _logBase = File.Exists(AppPaths.LogFile) ? File.ReadAllLines(AppPaths.LogFile).Length : 0;
+            _shell.ShowEditorPage(null);
+            After(app, 500, FuncFill);
+        }
+
+        static void FuncFill(Application app)
+        {
+            try
+            {
+                var body = _win.FindName("EditorBody") as StackPanel;
+                var boxes = All<TextBox>(body);
+                Console.WriteLine("FUNC boxes=" + boxes.Count);
+                for (int i = 0; i < boxes.Count; i++)
+                    Console.WriteLine("  box" + i + " style=" + (boxes[i].Style == null ? "<none>" : "FieldBox") + " h=" + boxes[i].ActualHeight.ToString("0"));
+                if (boxes.Count >= 3)
+                {
+                    boxes[0].Text = "QiDian Func Test";
+                    boxes[1].Text = _funcTxt;
+                    boxes[2].Text = "--func";
+                }
+                var save = _win.FindName("BtnEditorSave") as Button;
+                var page = _win.FindName("PageEditor") as Grid;
+                Console.WriteLine("FUNC saveBtn=" + (save != null) + " page=" + (page == null ? "-" : page.Visibility.ToString()));
+                if (save != null) save.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            }
+            catch (Exception ex) { Console.WriteLine("FUNC fill EX " + ex.Message); }
+            After(app, 900, FuncVerify);
+        }
+
+        static void FuncVerify(Application app)
+        {
+            try
+            {
+                object v = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run", "QiDian Func Test", null);
+                Console.WriteLine("FUNC reg=" + (v == null ? "<null>" : v.ToString()));
+                var res = Scanner.Scan(null);
+                var hit = res.Items.Find(x => x.Name == "QiDian Func Test");
+                Console.WriteLine("FUNC listHit=" + (hit != null) + " total=" + res.Items.Count + (hit != null ? " kind=" + hit.Kind + " cmd=" + hit.Command : ""));
+                NewLines();
+            }
+            catch (Exception ex) { Console.WriteLine("FUNC verify EX " + ex.Message); }
+            After(app, 900, FuncClean);
+        }
+
+        static void FuncClean(Application app)
+        {
+            try
+            {
+                try
+                {
+                    using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true))
+                        if (k != null) k.DeleteValue("QiDian Func Test", false);
+                }
+                catch (Exception ex) { Console.WriteLine("  clean reg EX " + ex.Message); }
+                object v = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run", "QiDian Func Test", null);
+                Console.WriteLine("FUNC regAfterClean=" + (v == null ? "<gone>" : v.ToString()));
+                var res = Scanner.Scan(null);
+                Console.WriteLine("FUNC listAfterClean=" + (res.Items.Find(x => x.Name == "QiDian Func Test") == null ? "<gone>" : "<still there>"));
+                if (File.Exists(_funcTxt)) File.Delete(_funcTxt);
+                Tail(10);
+                Console.WriteLine("FUNCDONE");
+            }
+            catch (Exception ex) { Console.WriteLine("FUNC clean EX " + ex.Message); }
+            After(app, 400, a => { Console.WriteLine("ALLDONE"); a.Shutdown(); Environment.Exit(0); });
+        }
+
+        static int _logBase;
+
+        static void NewLines()
+        {
+            try
+            {
+                var lines = File.ReadAllLines(AppPaths.LogFile);
+                Console.WriteLine("FUNC logNew=" + Math.Max(0, lines.Length - _logBase));
+                for (int i = _logBase; i < lines.Length; i++) Console.WriteLine("  NEW| " + lines[i]);
+            }
+            catch (Exception ex) { Console.WriteLine("  log EX " + ex.Message); }
+        }
+
+        static void Func2Start(Application app)
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "qdfunc");
+            Directory.CreateDirectory(dir);
+            _funcTxt = Path.Combine(dir, "启点功能测试.txt");
+            File.WriteAllText(_funcTxt, "QiDian functional test\r\n");
+            _logBase = File.Exists(AppPaths.LogFile) ? File.ReadAllLines(AppPaths.LogFile).Length : 0;
+            Console.WriteLine("FUNC2 txt=" + _funcTxt);
+            _shell.ShowEditorPage(null);
+            After(app, 500, a => { ClickChip("启动文件夹 · 当前用户"); After(a, 450, Func2Fill); });
+        }
+
+        static void Func2Fill(Application app)
+        {
+            try
+            {
+                var body = _win.FindName("EditorBody") as StackPanel;
+                var boxes = All<TextBox>(body);
+                Console.WriteLine("FUNC2 boxes=" + boxes.Count);
+                if (boxes.Count >= 2) { boxes[0].Text = "QiDian Folder Test"; boxes[1].Text = _funcTxt; }
+                if (boxes.Count >= 3) boxes[2].Text = "";
+                var save = _win.FindName("BtnEditorSave") as Button;
+                if (save != null) save.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            }
+            catch (Exception ex) { Console.WriteLine("FUNC2 fill EX " + ex.Message); }
+            After(app, 1000, Func2Verify);
+        }
+
+        static void Func2Verify(Application app)
+        {
+            try
+            {
+                string lnk = Path.Combine(FolderSource.UserStartup, "QiDian Folder Test.lnk");
+                Console.WriteLine("FUNC2 lnk=" + lnk + " exists=" + File.Exists(lnk));
+                var res = Scanner.Scan(null);
+                var live = res.Items.Find(x => x.Name == "QiDian Folder Test" && !x.Id.StartsWith("qdir|"));
+                Console.WriteLine("FUNC2 listHit=" + (live != null) + (live != null ? " kind=" + live.Kind + " disabled=" + live.Disabled : ""));
+                if (live != null)
+                {
+                    bool off = FolderSource.SetEnabled(live, false);
+                    Console.WriteLine("FUNC2 disable=" + off + " lnkAfter=" + File.Exists(lnk));
+                }
+                var res2 = Scanner.Scan(null);
+                var q = res2.Items.Find(x => x.Name == "QiDian Folder Test" && x.Id.StartsWith("qdir|"));
+                Console.WriteLine("FUNC2 quarantined=" + (q != null) + (q != null ? " meta=" + Path.GetFileName(q.ItemPath) : ""));
+                if (q != null)
+                {
+                    bool on = FolderSource.SetEnabled(q, true);
+                    Console.WriteLine("FUNC2 enable=" + on + " lnkAfter=" + File.Exists(lnk));
+                }
+                NewLines();
+            }
+            catch (Exception ex) { Console.WriteLine("FUNC2 verify EX " + ex.Message); }
+            After(app, 700, Func2Clean);
+        }
+
+        static void Func2Clean(Application app)
+        {
+            try
+            {
+                string lnk = Path.Combine(FolderSource.UserStartup, "QiDian Folder Test.lnk");
+                try { if (File.Exists(lnk)) File.Delete(lnk); } catch { }
+                try { if (File.Exists(_funcTxt)) File.Delete(_funcTxt); } catch { }
+                var res = Scanner.Scan(null);
+                foreach (var e2 in res.Items.FindAll(x => x.Name == "QiDian Folder Test"))
+                {
+                    bool ok = e2.Id.StartsWith("qdir|") ? FolderSource.Delete(e2) : true;
+                    Console.WriteLine("FUNC2 purge quarantined => " + ok);
+                }
+                var res3 = Scanner.Scan(null);
+                Console.WriteLine("FUNC2 afterClean lnk=" + File.Exists(lnk) + " list=" + (res3.Items.Find(x => x.Name == "QiDian Folder Test") == null ? "<gone>" : "<still there>"));
+                NewLines();
+                Console.WriteLine("FUNC2DONE");
+            }
+            catch (Exception ex) { Console.WriteLine("FUNC2 clean EX " + ex.Message); }
+            After(app, 400, a => { Console.WriteLine("ALLDONE"); a.Shutdown(); Environment.Exit(0); });
+        }
+
+        static void Tail(int n)
+        {
+            try
+            {
+                string p = AppPaths.LogFile;
+                if (!File.Exists(p)) { Console.WriteLine("  log <missing>"); return; }
+                var lines = File.ReadAllLines(p);
+                for (int i = Math.Max(0, lines.Length - n); i < lines.Length; i++) Console.WriteLine("  LOG| " + lines[i]);
+            }
+            catch (Exception ex) { Console.WriteLine("  log EX " + ex.Message); }
+        }
+
+        static void After(Application app, int ms, Action<Application> next)
+        {
+            var t = new DispatcherTimer();
+            t.Interval = TimeSpan.FromMilliseconds(ms);
+            t.Tick += (s, e) => { t.Stop(); try { next(app); } catch (Exception ex) { Console.WriteLine("FUNC step EX " + ex.Message); } };
+            t.Start();
+        }
+
+        static List<T> All<T>(DependencyObject root) where T : DependencyObject
+        {
+            var list = new List<T>();
+            if (root == null) return list;
+            var q = new Queue<DependencyObject>();
+            q.Enqueue(root);
+            while (q.Count > 0)
+            {
+                var d = q.Dequeue();
+                var t = d as T;
+                if (t != null) list.Add(t);
+                int n = VisualTreeHelper.GetChildrenCount(d);
+                for (int i = 0; i < n; i++) q.Enqueue(VisualTreeHelper.GetChild(d, i));
+            }
+            return list;
+        }
+
+        static T Find<T>(DependencyObject root) where T : DependencyObject
+        {
+            var q = new Queue<DependencyObject>();
+            q.Enqueue(root);
+            while (q.Count > 0)
+            {
+                var d = q.Dequeue();
+                var t = d as T;
+                if (t != null) return t;
+                int n = VisualTreeHelper.GetChildrenCount(d);
+                for (int i = 0; i < n; i++) q.Enqueue(VisualTreeHelper.GetChild(d, i));
+            }
+            return null;
+        }
+
+        static void Step(int i, Application app)
+        {
+            if (i >= _acts.Count) { Console.WriteLine("ALLDONE"); try { _win.Close(); } catch { } app.Shutdown(); Environment.Exit(0); return; }
+            string name = _names[i];
+            try { _acts[i](); Console.WriteLine("OK " + name); }
+            catch (Exception ex) { Console.WriteLine("EX " + name + " :: " + ex.Message); }
+            var t = new DispatcherTimer();
+            t.Interval = TimeSpan.FromMilliseconds(name == "anim" ? 120 : 800);
+            t.Tick += (s, e) => { t.Stop(); Grab(name); Step(i + 1, app); };
+            t.Start();
+        }
+
+        static void Grab(string name)
+        {
+            try
+            {
+                if (name == "trayreal") { GrabScreen(name); return; }
+            if (name == "menu" || name == "tray") { if (!GrabPopup(name)) GrabScreen(name); return; }
+                var el = _win.Content as FrameworkElement;
+                if (el == null) return;
+                int w = (int)Math.Ceiling(el.ActualWidth), h = (int)Math.Ceiling(el.ActualHeight);
+                var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+                var dv = new DrawingVisual();
+                using (var dc = dv.RenderOpen()) dc.DrawRectangle(Theme.Bg, null, new Rect(0, 0, w, h));
+                rtb.Render(dv);
+                rtb.Render(el);
+                var enc = new PngBitmapEncoder();
+                enc.Frames.Add(BitmapFrame.Create(rtb));
+                string p = Path.Combine(_out, "page_" + name + ".png");
+                using (var fs = File.Create(p)) enc.Save(fs);
+                Console.WriteLine("  SHOT " + p + " " + w + "x" + h);
+            }
+            catch (Exception ex) { Console.WriteLine("  GRABFAIL " + name + " :: " + ex.Message); }
+        }
+
+        /// <summary>菜单是独立弹层窗口，屏幕抓图受前后台影响；直接各自渲染再合成，位置用 PointToScreen 对齐。</summary>
+        static bool GrabPopup(string name)
+        {
+            try
+            {
+                var cm = typeof(TrayHost).GetField("_menu", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                var menu = cm == null ? null : cm.GetValue(Tray()) as ContextMenu;
+                if (menu == null || menu.ActualWidth < 1) return false;
+                var el = _win.Content as FrameworkElement;
+                if (el == null) return false;
+                int w = (int)Math.Ceiling(el.ActualWidth), h = (int)Math.Ceiling(el.ActualHeight);
+                var baseRtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+                var bdv = new DrawingVisual();
+                using (var dc = bdv.RenderOpen()) dc.DrawRectangle(Theme.Bg, null, new Rect(0, 0, w, h));
+                baseRtb.Render(bdv);
+                baseRtb.Render(el);
+
+                int mw = (int)Math.Ceiling(menu.ActualWidth), mh = (int)Math.Ceiling(menu.ActualHeight);
+                var mrtb = new RenderTargetBitmap(mw, mh, 96, 96, PixelFormats.Pbgra32);
+                mrtb.Render(menu);
+
+                double scale = VisualTreeHelper.GetDpi(_win).DpiScaleX;
+                var mo = menu.PointToScreen(new Point(0, 0));
+                var wo = _win.PointToScreen(new Point(0, 0));
+                double dx = (mo.X - wo.X) / scale, dy = (mo.Y - wo.Y) / scale;
+
+                var comp = new DrawingVisual();
+                using (var dc = comp.RenderOpen())
+                {
+                    dc.DrawImage(baseRtb, new Rect(0, 0, w, h));
+                    dc.DrawImage(mrtb, new Rect(dx, dy, mw, mh));
+                }
+                var outRtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+                outRtb.Render(comp);
+                var enc = new PngBitmapEncoder();
+                enc.Frames.Add(BitmapFrame.Create(outRtb));
+                string p = Path.Combine(_out, "page_" + name + ".png");
+                using (var fs = File.Create(p)) enc.Save(fs);
+                var cur = new Point(System.Windows.Forms.Cursor.Position.X / scale - wo.X / scale,
+                                    System.Windows.Forms.Cursor.Position.Y / scale - wo.Y / scale);
+                Console.WriteLine("  MENUSHOT " + p + " size=" + mw + "x" + mh + " at=" + dx + "," + dy + " cursor=" + cur.X + "," + cur.Y);
+                return true;
+            }
+            catch (Exception ex) { Console.WriteLine("  POPUPFAIL " + ex.Message); return false; }
+        }
+
+        static void GrabScreen(string name)
+        {
+            try
+            {
+                var pt = _win.PointToScreen(new Point(0, 0));
+                int w = (int)Math.Ceiling(_win.ActualWidth), h = (int)Math.Ceiling(_win.ActualHeight);
+                using (var bmp = new System.Drawing.Bitmap(w, h))
+                using (var g = System.Drawing.Graphics.FromImage(bmp))
+                {
+                    g.CopyFromScreen((int)pt.X, (int)pt.Y, 0, 0, new System.Drawing.Size(w, h));
+                    string p = Path.Combine(_out, "page_" + name + ".png");
+                    bmp.Save(p, System.Drawing.Imaging.ImageFormat.Png);
+                    Console.WriteLine("  SCRSHOT " + p + " " + w + "x" + h);
+                }
+            }
+            catch (Exception ex) { Console.WriteLine("  SCRFAIL " + ex.Message); }
+        }
+    }
+}

@@ -1,0 +1,680 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Shapes;
+using System.Windows.Shell;
+
+namespace QiDian
+{
+    public static class Dialogs
+    {
+        static string Hex(Brush b)
+        {
+            var s = b as SolidColorBrush;
+            return s == null ? "#FF2B2B2B" : s.Color.ToString();
+        }
+
+        static Style Cached(string key, Func<Style> make)
+        {
+            var d = _cache;
+            Style v;
+            if (d.TryGetValue(key, out v)) return v;
+            v = make();
+            d[key] = v;
+            return v;
+        }
+        static readonly Dictionary<string, Style> _cache = new Dictionary<string, Style>();
+        public static void ResetStyles() { _cache.Clear(); }
+
+        static Style BtnStyle(string bg, string fg, string bd)
+        {
+            string key = "b|" + bg + fg + bd;
+            return Cached(key, () =>
+            {
+                string x = @"<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Button'>
+<Setter Property='Background' Value='" + bg + @"'/><Setter Property='Foreground' Value='" + fg + @"'/>
+<Setter Property='FontSize' Value='12.5'/><Setter Property='Padding' Value='16,8'/><Setter Property='Cursor' Value='Hand'/>
+<Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
+<Border x:Name='bd' Background='{TemplateBinding Background}' CornerRadius='8' BorderBrush='" + bd + @"' BorderThickness='1' Padding='{TemplateBinding Padding}'>
+<ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>
+<ControlTemplate.Triggers>
+<Trigger Property='IsMouseOver' Value='True'><Setter TargetName='bd' Property='Opacity' Value='0.86'/></Trigger>
+<Trigger Property='IsPressed' Value='True'><Setter TargetName='bd' Property='Opacity' Value='0.66'/></Trigger>
+<Trigger Property='IsEnabled' Value='False'><Setter TargetName='bd' Property='Opacity' Value='0.4'/></Trigger>
+</ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>";
+                return (Style)XamlReader.Parse(x);
+            });
+        }
+
+        static Style InputStyle()
+        {
+            return Cached("input", () =>
+            {
+                string x = @"<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='TextBox'>
+<Setter Property='Background' Value='" + Hex(Theme.Card) + @"'/><Setter Property='Foreground' Value='" + Hex(Theme.TextMain) + @"'/>
+<Setter Property='CaretBrush' Value='" + Hex(Theme.Accent) + @"'/><Setter Property='BorderThickness' Value='1'/>
+<Setter Property='BorderBrush' Value='" + Hex(Theme.Border) + @"'/><Setter Property='Padding' Value='10,8'/><Setter Property='FontSize' Value='12.5'/>
+<Setter Property='VerticalContentAlignment' Value='Center'/>
+<Setter Property='Template'><Setter.Value><ControlTemplate TargetType='TextBox'>
+<Border x:Name='bd' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1' CornerRadius='8'>
+<ScrollViewer x:Name='PART_ContentHost' Margin='{TemplateBinding Padding}' VerticalAlignment='Center'/></Border>
+<ControlTemplate.Triggers><Trigger Property='IsKeyboardFocusWithin' Value='True'>
+<Setter TargetName='bd' Property='BorderBrush' Value='" + Hex(Theme.Accent) + @"'/></Trigger></ControlTemplate.Triggers>
+</ControlTemplate></Setter.Value></Setter></Style>";
+                return (Style)XamlReader.Parse(x);
+            });
+        }
+
+        public static Button Btn(string text, Action click, int kind)
+        {
+            var b = new Button();
+            b.Content = text;
+            if (kind == 0) b.Style = BtnStyle(Hex(Theme.Accent), "#FFFFFF", Hex(Theme.Accent));
+            else if (kind == 2) b.Style = BtnStyle(Hex(Theme.CardHover), Hex(Theme.RiskHigh), Hex(Theme.CardHover));
+            else b.Style = BtnStyle("Transparent", Hex(Theme.TextSub), Hex(Theme.Border));
+            b.Margin = new Thickness(8, 0, 0, 0);
+            if (click != null) b.Click += (s, e) => { try { click(); } catch (Exception ex) { AppPaths.Log(ex, "对话框"); } };
+            return b;
+        }
+
+        static TextBlock Lbl(string text, double size, Brush fg, bool bold)
+        {
+            var t = new TextBlock();
+            t.Text = text; t.FontSize = size; t.Foreground = fg;
+            t.FontFamily = Theme.FontUI;
+            if (bold) t.FontWeight = FontWeights.SemiBold;
+            t.TextWrapping = TextWrapping.Wrap;
+            return t;
+        }
+
+        // ================= 窗口骨架 =================
+        sealed class Dlg
+        {
+            public Window W;
+            public StackPanel Body;
+            public StackPanel Bar;
+            public bool Result;
+            Border _root;
+            public bool Hosted;
+
+            public Dlg(Window owner, string title, double w, double h, bool footer)
+            {
+                W = new Window();
+                W.WindowStyle = WindowStyle.None;
+                W.AllowsTransparency = true;
+                W.Background = Brushes.Transparent;
+                W.Width = w; W.Height = h;
+                double maxH = SystemParameters.WorkArea.Height - 80;
+                if (W.Height > maxH) W.Height = maxH;
+                W.WindowStartupLocation = owner != null ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen;
+                if (owner != null) { W.Owner = owner; W.ShowInTaskbar = false; }
+                W.FontFamily = Theme.FontUI;
+                W.ResizeMode = ResizeMode.NoResize;
+
+                _root = new Border();
+                _root.CornerRadius = new CornerRadius(12);
+                _root.Background = Theme.Panel;
+                _root.BorderBrush = Theme.Border;
+                _root.BorderThickness = new Thickness(1);
+                _root.Effect = new DropShadowEffect { BlurRadius = 24, ShadowDepth = 4, Opacity = 0.45, Color = Colors.Black };
+                W.Content = _root;
+
+                var g = new Grid();
+                g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(44) });
+                g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+                if (footer) g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(58) });
+                _root.Child = g;
+
+                var head = new Grid();
+                head.Margin = new Thickness(18, 0, 10, 0);
+                var ttl = Lbl(title, 13.5, Theme.TextMain, true);
+                ttl.VerticalAlignment = VerticalAlignment.Center;
+                head.Children.Add(ttl);
+                var x = Btn("✕", () => { W.DialogResult = false; W.Close(); }, 1);
+                x.HorizontalAlignment = HorizontalAlignment.Right;
+                x.VerticalAlignment = VerticalAlignment.Center;
+                x.Padding = new Thickness(8, 2, 8, 2);
+                head.Children.Add(x);
+                head.MouseLeftButtonDown += (s, e) => { if (e.ButtonState == MouseButtonState.Pressed) { try { W.DragMove(); } catch { } } };
+                Grid.SetRow(head, 0);
+                g.Children.Add(head);
+
+                var sv = new ScrollViewer();
+                sv.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+                sv.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+                sv.Padding = new Thickness(18, 0, 26, 0);
+                Body = new StackPanel();
+                Body.Margin = new Thickness(0, 2, 6, 10);
+                sv.Content = Body;
+                Grid.SetRow(sv, 1);
+                g.Children.Add(sv);
+
+                if (footer)
+                {
+                    Bar = new StackPanel();
+                    Bar.Orientation = Orientation.Horizontal;
+                    Bar.HorizontalAlignment = HorizontalAlignment.Right;
+                    Bar.Margin = new Thickness(0, 0, 18, 0);
+                    Bar.VerticalAlignment = VerticalAlignment.Center;
+                    Grid.SetRow(Bar, 2);
+                    g.Children.Add(Bar);
+                }
+            }
+
+            public void Gap(double h) { Body.Children.Add(new Border { Height = h }); }
+
+            public TextBlock Section(string s)
+            {
+                var t = Lbl(s, 11.5, Theme.TextMuted, false);
+                t.Margin = new Thickness(2, 10, 0, 6);
+                Body.Children.Add(t);
+                return t;
+            }
+
+            public TextBox Input(string label, string value, string hint)
+            {
+                if (label != null) Section(label);
+                var tb = new TextBox();
+                tb.Text = value ?? "";
+                tb.Style = InputStyle();
+                tb.Height = 36;
+                tb.FontSize = 12.5;
+                Body.Children.Add(tb);
+                return tb;
+            }
+
+            public void Note(string text, Brush color)
+            {
+                var t = Lbl(text, 11, color ?? Theme.TextMuted, false);
+                t.Margin = new Thickness(2, 6, 0, 0);
+                Body.Children.Add(t);
+            }
+
+            public void Add(FrameworkElement e) { Body.Children.Add(e); }
+
+            public bool Show()
+            {
+                if (Settings.Current.Animate)
+                {
+                    W.Opacity = 0;
+                    var sc = new ScaleTransform(0.97, 0.97);
+                    _root.RenderTransformOrigin = new Point(0.5, 0.5);
+                    _root.RenderTransform = sc;
+                    W.Loaded += (s, e) =>
+                    {
+                        var dur = TimeSpan.FromMilliseconds(180);
+                        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+                        W.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, dur) { EasingFunction = ease });
+                        sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.97, 1, dur) { EasingFunction = ease });
+                        sc.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.97, 1, dur) { EasingFunction = ease });
+                    };
+                }
+                W.ShowDialog();
+                return Result;
+            }
+        }
+
+        // ================= 信息 / 确认 =================
+        public static void Info(Window owner, string title, string msg, bool error)
+        {
+            var d = new Dlg(owner, (error ? "⚠  " : "") + title, 460, 230, true);
+            d.Body.Children.Add(Lbl(msg, 12.5, error ? Theme.RiskHigh : Theme.TextSub, false));
+            d.Body.Children.Add(new Border { Height = 8 });
+            d.Body.Children.Add(Lbl("路径：" + AppPaths.DataDir, 10.5, Theme.TextMuted, false));
+            var ok = Btn("好", () => { d.Result = true; d.W.Close(); }, 0);
+            d.Bar.Children.Add(ok);
+            d.Show();
+        }
+
+        public static bool Confirm(Window owner, string title, string msg)
+        {
+            var d = new Dlg(owner, title, 460, 220, true);
+            d.Body.Children.Add(Lbl(msg, 12.5, Theme.TextSub, false));
+            d.Body.Children.Add(new Border { Height = 10 });
+            var ok = Btn("确定", () => { d.Result = true; d.W.Close(); }, 0);
+            var no = Btn(I18n.T("取消"), () => { d.Result = false; d.W.Close(); }, 1);
+            d.Bar.Children.Add(no); d.Bar.Children.Add(ok);
+            return d.Show();
+        }
+
+        // ================= 详情 =================
+        public static void ShowDetails(Window owner, StartupEntry e)
+        {
+            var d = new Dlg(owner, "详情 · " + e.Name, 580, 640, true);
+            Row(d, I18n.T("名称"), e.Name);
+            Row(d, "来源", e.KindText + "（" + e.Scope + "）");
+            Row(d, "位置", e.Location);
+            Row(d, "命令", e.Command);
+            if (!string.IsNullOrEmpty(e.Args)) Row(d, "参数", e.Args);
+            if (!string.IsNullOrEmpty(e.WorkDir)) Row(d, "工作目录", e.WorkDir);
+            if (!string.IsNullOrEmpty(e.TaskTrigger)) Row(d, "触发方式", e.TaskTrigger);
+            Row(d, "状态", e.StateText);
+            if (e.Delay > 0) Row(d, "延迟", e.Delay + " 秒");
+            Row(d, "需要管理员", e.NeedsAdmin || e.RunAsAdmin ? "是" : "否");
+            d.Gap(6);
+            if (!string.IsNullOrEmpty(e.FilePath))
+            {
+                Row(d, "目标文件", e.FilePath);
+                Row(d, "文件大小", e.SizeText);
+                Row(d, "修改时间", e.TimeText);
+                Row(d, "发布者", e.PublisherText);
+                Row(d, "数字签名", e.Signed ? "有效" : "无 / 无效");
+                if (!string.IsNullOrEmpty(e.RiskNote)) Row(d, "风险", e.RiskNote);
+            }
+            var btn = Btn("关闭", () => { d.Result = true; d.W.Close(); }, 0);
+            d.Bar.Children.Add(btn);
+            d.Show();
+        }
+
+        static void Row(Dlg d, string k, string v)
+        {
+            var g = new Grid();
+            g.Margin = new Thickness(0, 0, 0, 8);
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(86) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var a = Lbl(k, 11.5, Theme.TextMuted, false);
+            a.VerticalAlignment = VerticalAlignment.Top;
+            Grid.SetColumn(a, 0); g.Children.Add(a);
+            var b = Lbl(v ?? "", 12, Theme.TextMain, false);
+            Grid.SetColumn(b, 1); g.Children.Add(b);
+            d.Add(g);
+        }
+
+        // ================= 开关 =================
+        public class Toggle
+        {
+            public bool Value;
+            public Border Track;
+            public Ellipse Knob;
+            public FrameworkElement UI;
+            public Action Changed;
+            public void Apply()
+            {
+                Track.Background = Value ? Theme.Accent : Theme.CardHover;
+                Knob.HorizontalAlignment = Value ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+                Knob.Margin = new Thickness(3);
+            }
+        }
+
+        static Toggle MakeToggle(string label, string hint, bool value, Action changed)
+        {
+            var t = new Toggle();
+            t.Value = value;
+            t.Changed = changed;
+
+            var g = new Grid();
+            g.Margin = new Thickness(0, 0, 0, 6);
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            sp.Children.Add(Lbl(label, 12.5, Theme.TextMain, false));
+            if (!string.IsNullOrEmpty(hint)) sp.Children.Add(Lbl(hint, 10.5, Theme.TextMuted, false));
+            Grid.SetColumn(sp, 0); g.Children.Add(sp);
+
+            var track = new Border();
+            track.Width = 40; track.Height = 22; track.CornerRadius = new CornerRadius(11);
+            track.Background = Theme.CardHover;
+            track.Cursor = Cursors.Hand;
+            var knob = new Ellipse();
+            knob.Width = 16; knob.Height = 16;
+            knob.Fill = Brushes.White;
+            knob.Margin = new Thickness(3);
+            track.Child = knob;
+            Grid.SetColumn(track, 1); g.Children.Add(track);
+
+            t.Track = track; t.Knob = knob; t.UI = g;
+            t.Apply();
+            track.MouseLeftButtonUp += (s, e) =>
+            {
+                t.Value = !t.Value;
+                t.Apply();
+                if (t.Changed != null) t.Changed();
+            };
+            return t;
+        }
+
+        // ================= 新增 / 编辑 =================
+        public static void ShowEditor(Window owner, StartupEntry existing, Action onSaved)
+        {
+            bool isEdit = existing != null;
+            bool hostedEdit = isEdit && existing.Kind == SourceKind.Hosted;
+            bool fixedKind = isEdit;
+
+            var d = new Dlg(owner, isEdit ? I18n.T("编辑启动项") + " · " + existing.Name : I18n.T("添加启动项"), 600, 690, true);
+
+            int kind = 0;   // 0 注册表-用户 1 注册表-系统 2 文件夹-用户 3 文件夹-系统 4 任务计划 5 托管
+            if (isEdit)
+            {
+                if (existing.Kind == SourceKind.Registry) kind = existing.Scope == "系统" ? 1 : 0;
+                else if (existing.Kind == SourceKind.Folder) kind = existing.Scope == "系统" ? 3 : 2;
+                else if (existing.Kind == SourceKind.Task) kind = 4;
+                else kind = 5;
+            }
+
+            d.Section(I18n.T("启动方式"));
+            var kinds = new[] { I18n.T("注册表 · 当前用户"), I18n.T("注册表 · 所有用户"), I18n.T("启动文件夹 · 当前用户"), I18n.T("启动文件夹 · 所有用户"), I18n.T("任务计划 · 登录时"), I18n.T("软件托管（启点）") };
+            var wrap = new WrapPanel();
+            var chips = new List<Border>();
+            Action sync = null;
+            for (int i = 0; i < kinds.Length; i++)
+            {
+                int idx = i;
+                var bd = new Border();
+                bd.CornerRadius = new CornerRadius(14);
+                bd.Padding = new Thickness(12, 6, 12, 6);
+                bd.Margin = new Thickness(0, 0, 8, 8);
+                bd.BorderThickness = new Thickness(1);
+                var tb = Lbl(kinds[i], 11.5, Theme.TextSub, false);
+                bd.Child = tb;
+                bool can = !fixedKind || idx == kind;
+                bd.Cursor = can ? Cursors.Hand : Cursors.Arrow;
+                bd.Opacity = can ? 1.0 : 0.35;
+                if (can)
+                {
+                    bd.MouseLeftButtonUp += (s, e) => { kind = idx; if (sync != null) sync(); };
+                }
+                chips.Add(bd);
+                wrap.Children.Add(bd);
+            }
+            sync = () =>
+            {
+                for (int i = 0; i < chips.Count; i++)
+                {
+                    bool on = i == kind;
+                    chips[i].Background = on ? Theme.Accent : Brushes.Transparent;
+                    chips[i].BorderBrush = on ? Theme.Accent : Theme.Border;
+                    ((TextBlock)chips[i].Child).Foreground = on ? Brushes.White : Theme.TextSub;
+                }
+            };
+            sync();
+            d.Add(wrap);
+
+            var name = d.Input(I18n.T("名称"), isEdit ? existing.Name : "", "");
+            var target = d.Input(I18n.T("目标程序"), isEdit ? (existing.Kind == SourceKind.Task || existing.Kind == SourceKind.Hosted ? Cmd.ExtractExe(existing.Command) : Cmd.ExtractExe(existing.Command)) : "", "");
+            var browse = new StackPanel();
+            browse.Orientation = Orientation.Horizontal;
+            browse.Margin = new Thickness(0, 6, 0, 0);
+            var b1 = Btn(I18n.T("选择程序…"), () =>
+            {
+                var ofd = new System.Windows.Forms.OpenFileDialog();
+                ofd.Filter = "程序 (*.exe;*.bat;*.cmd;*.lnk)|*.exe;*.bat;*.cmd;*.lnk|所有文件 (*.*)|*.*";
+                if (ofd.ShowDialog() == System.Windows.Forms.DialogResult.OK)
+                {
+                    target.Text = ofd.FileName;
+                    if (string.IsNullOrWhiteSpace(name.Text)) name.Text = System.IO.Path.GetFileNameWithoutExtension(ofd.FileName);
+                }
+            }, 1);
+            b1.Margin = new Thickness(0);
+            browse.Children.Add(b1);
+            d.Add(browse);
+
+            var args = d.Input(I18n.T("启动参数"), isEdit ? Cmd.ExtractArgs(existing.Command, Cmd.ExtractExe(existing.Command)) : "", "");
+            var workdir = d.Input(I18n.T("工作目录（可留空）"), isEdit ? existing.WorkDir : "", "");
+            var delay = d.Input(I18n.T("延迟启动（秒，0 表示立即）"), isEdit ? existing.Delay.ToString() : "0", "");
+
+            d.Section(I18n.T("选项"));
+            var togAdmin = MakeToggle(I18n.T("以管理员身份运行"), I18n.T("需要 UAC 提权，任务计划会写入最高权限"), isEdit && (existing.RunAsAdmin || existing.NeedsAdmin), null);
+            var togEnable = MakeToggle(I18n.T("立即启用"), hostedEdit ? I18n.T("关闭后仍保留在托管列表中") : I18n.T("创建后写入系统启动项"), !isEdit || !existing.Disabled, null);
+            d.Add(togAdmin.UI);
+            d.Add(togEnable.UI);
+            if (kind == 5 || hostedEdit)
+            {
+                var togMin = MakeToggle(I18n.T("最小化启动"), I18n.T("托管进程以最小化窗口方式拉起程序"), false, null);
+                d.Add(togMin.UI);
+            }
+
+            d.Note("提示：写入「所有用户」位置或任务计划需要管理员权限。", Theme.TextMuted);
+            d.Gap(6);
+
+            var save = Btn(isEdit ? I18n.T("保存修改") : I18n.T("创建启动项"), () =>
+            {
+                string err = null;
+                try
+                {
+                    string nm = (name.Text ?? "").Trim();
+                    string tgt = (target.Text ?? "").Trim().Trim('"');
+                    string ar = (args.Text ?? "").Trim();
+                    string wd = (workdir.Text ?? "").Trim();
+                    int dl = 0; int.TryParse((delay.Text ?? "0").Trim(), out dl);
+                    if (dl < 0) dl = 0;
+                    if (dl > 3600) dl = 3600;
+                    if (nm.Length == 0) throw new Exception("请填写名称");
+                    if (tgt.Length == 0) throw new Exception("请填写目标程序");
+
+                    if (isEdit) ApplyEdit(existing, kind, nm, tgt, ar, wd, dl, togAdmin.Value);
+                    else ApplyCreate(kind, nm, tgt, ar, wd, dl, togAdmin.Value, togEnable.Value);
+                }
+                catch (Exception ex) { err = ex.Message; AppPaths.Log(ex, "保存启动项"); }
+                if (err != null) { Info(d.W, "保存失败", err, true); return; }
+                d.Result = true;
+                d.W.Close();
+                if (onSaved != null) onSaved();
+            }, 0);
+            var cancel = Btn(I18n.T("取消"), () => { d.Result = false; d.W.Close(); }, 1);
+            d.Bar.Children.Add(cancel);
+            d.Bar.Children.Add(save);
+
+            d.W.ShowDialog();
+        }
+
+        public static void ApplyCreate(int kind, string name, string target, string args, string workdir, int delay, bool admin, bool enabled, bool minimized = false, bool atStartup = false, bool shell = false)
+        {
+            string data = Cmd.Build(target, args);
+            switch (kind)
+            {
+                case 0:
+                    RegistrySource.Write("HKCU", @"Software\Microsoft\Windows\CurrentVersion\Run", name, data);
+                    break;
+                case 1:
+                    if (!OsInfo.IsAdmin) throw new Exception("写入「所有用户」的注册表需要管理员权限，请先以管理员身份重启启点。");
+                    RegistrySource.Write("HKLM", @"Software\Microsoft\Windows\CurrentVersion\Run", name, data);
+                    break;
+                case 2:
+                    if (!FolderSource.Create(false, name, target, args, workdir, minimized ? 7 : 1)) throw new Exception("创建启动文件夹快捷方式失败");
+                    break;
+                case 3:
+                    if (!OsInfo.IsAdmin) throw new Exception("写入「所有用户」的启动文件夹需要管理员权限。");
+                    if (!FolderSource.Create(true, name, target, args, workdir, minimized ? 7 : 1)) throw new Exception("创建启动文件夹快捷方式失败");
+                    break;
+                case 4:
+                    var r = TaskSource.Create(name, target, args, workdir, atStartup, admin);
+                    if (r == null || r.ExitCode != 0) throw new Exception("创建任务计划失败：" + (r == null ? "无返回" : r.Err));
+                    break;
+                default:
+                    HostedSource.Add(name, target, args, workdir, delay, admin, minimized, enabled, shell);
+                    break;
+            }
+        }
+
+        public static void ApplyEdit(StartupEntry e, int kind, string name, string target, string args, string workdir, int delay, bool admin, bool minimized = false, bool atStartup = false, bool shell = false)
+        {
+            string data = Cmd.Build(target, args);
+            switch (e.Kind)
+            {
+                case SourceKind.Registry:
+                    if (name != e.RegValue) RegistrySource.Delete(e);
+                    RegistrySource.Write(e.Hive, e.RegKey, name, data);
+                    break;
+                case SourceKind.Folder:
+                    FolderSource.Delete(e);
+                    FolderSource.Create(e.Scope == "系统", name, target, args, workdir, minimized ? 7 : 1);
+                    break;
+                case SourceKind.Task:
+                    TaskSource.Delete(e.ItemPath);
+                    var r = TaskSource.Create(name, target, args, workdir, atStartup, admin);
+                    if (r == null || r.ExitCode != 0) throw new Exception("改写任务计划失败：" + (r == null ? "无返回" : r.Err));
+                    break;
+                default:
+                    var it = HostedSource.Get(e.ItemPath);
+                    if (it == null) throw new Exception("托管项不存在");
+                    it.Name = name; it.Path = target; it.Args = args; it.WorkDir = workdir;
+                    it.Delay = delay; it.RunAsAdmin = admin; it.Minimized = minimized; it.Shell = shell;
+                    HostedSource.Update(e.ItemPath, it);
+                    break;
+            }
+        }
+
+        // ================= 设置 =================
+        // 旧版设置页（保留作对照，不再调用）
+        public static void ShowSettingsLegacy(Window owner, Action onSaved)
+        {
+            var d = new Dlg(owner, "设置", 560, 620, true);
+            var st = Settings.Current;
+
+            d.Section("外观");
+            var tDark = MakeToggle("深色主题", "关闭后切换为浅色主题", st.Dark, () => { });
+            d.Add(tDark.UI);
+
+            d.Section("行为");
+            var tScan = MakeToggle("启动时自动扫描", null, st.AutoScanOnStart, null);
+            var tConfirm = MakeToggle("删除前确认", null, st.ConfirmDelete, null);
+            var tClose = MakeToggle("关闭窗口时最小化到托盘", "启点继续在后台运行", st.CloseToTray, null);
+            d.Add(tScan.UI); d.Add(tConfirm.UI); d.Add(tClose.UI);
+
+            d.Section("第四类起点 · 软件托管");
+            var tSelf = MakeToggle("开机自动拉起托管项", "把启点自身注册为系统启动项，登录后由它按延迟顺序启动托管程序", HostedSource.IsSelfRegistered(), null);
+            d.Add(tSelf.UI);
+            d.Note("托管可以给每个程序单独设置延迟秒数，替代系统启动项里一堆抢资源的程序。", Theme.TextMuted);
+
+            d.Section("数据与日志");
+            var row = new StackPanel();
+            row.Orientation = Orientation.Horizontal;
+            var bOpen = Btn("打开数据目录", () => { try { Process.Start("explorer.exe", AppPaths.DataDir); } catch { } }, 1);
+            bOpen.Margin = new Thickness(0, 0, 8, 0);
+            var bLog = Btn("查看日志", () => { try { if (File.Exists(AppPaths.LogFile)) Process.Start("notepad.exe", AppPaths.LogFile); else Info(d.W, "日志", "还没有日志文件。", false); } catch { } }, 1);
+            bLog.Margin = new Thickness(0, 0, 8, 0);
+            var bBak = Btn("备份目录", () => { try { if (!Directory.Exists(AppPaths.BackupDir)) Directory.CreateDirectory(AppPaths.BackupDir); Process.Start("explorer.exe", AppPaths.BackupDir); } catch { } }, 1);
+            bBak.Margin = new Thickness(0);
+            row.Children.Add(bOpen); row.Children.Add(bLog); row.Children.Add(bBak);
+            d.Add(row);
+
+            d.Section("关于");
+            d.Note("启点 · 启动管理器 v" + App.Version + "  ·  " + OsInfo.FullName + "  ·  " + (AppPaths.Portable ? "便携版" : "安装版"), Theme.TextMuted);
+            d.Note("支持注册表 / 启动文件夹 / 任务计划 / 软件托管四类启动位置，运行于 .NET Framework 4.0 及以上（Win7 自带）。", Theme.TextMuted);
+
+            var save = Btn("保存", () =>
+            {
+                st.Dark = tDark.Value;
+                st.AutoScanOnStart = tScan.Value;
+                st.ConfirmDelete = tConfirm.Value;
+                st.CloseToTray = tClose.Value;
+                st.Save();
+                Theme.Apply(st.Dark);
+                bool now = HostedSource.IsSelfRegistered();
+                if (tSelf.Value && !now) HostedSource.RegisterSelf();
+                else if (!tSelf.Value && now) HostedSource.UnregisterSelf();
+                d.Result = true;
+                d.W.Close();
+                if (onSaved != null) onSaved();
+            }, 0);
+            d.Bar.Children.Add(Btn("关闭", () => { d.Result = false; d.W.Close(); }, 1));
+            d.Bar.Children.Add(save);
+            d.Show();
+        }
+
+        // ================= 设置（v1.0.3 新版） =================
+        public static void ShowSettings(Window owner, Action onSaved)
+        {
+            var d = new Dlg(owner, I18n.T("设置"), 590, 740, true);
+            var st = Settings.Current;
+
+            d.Section(I18n.T("外观"));
+            var tDark = MakeToggle(I18n.T("深色主题"), I18n.T("关闭后切换为浅色主题"), st.Dark, null);
+            d.Add(tDark.UI);
+
+            var langPanel = new WrapPanel();
+            langPanel.Margin = new Thickness(0, 4, 0, 2);
+            string picked = st.Language;
+            Action render = null;
+            render = () =>
+            {
+                langPanel.Children.Clear();
+                for (int i = 0; i < I18n.Codes.Length; i++)
+                {
+                    string code = I18n.Codes[i];
+                    bool on = string.Equals(code, picked, StringComparison.OrdinalIgnoreCase);
+                    var b = Btn(I18n.Names[i], () => { picked = code; render(); }, on ? 0 : 1);
+                    b.Margin = new Thickness(i == 0 ? 0 : 8, 0, 0, 0);
+                    b.Padding = new Thickness(13, 5, 13, 5);
+                    b.FontSize = 12;
+                    langPanel.Children.Add(b);
+                }
+            };
+            d.Section(I18n.T("界面语言"));
+            render();
+            d.Add(langPanel);
+            d.Note(I18n.T("切换语言后启点会自动重启"), Theme.TextMuted);
+
+            d.Section(I18n.T("行为"));
+            var tScan = MakeToggle(I18n.T("启动时自动扫描"), null, st.AutoScanOnStart, null);
+            var tConfirm = MakeToggle(I18n.T("删除前确认"), null, st.ConfirmDelete, null);
+            var tClose = MakeToggle(I18n.T("关闭窗口时最小化到托盘"), I18n.T("启点继续在后台运行，托管不中断"), st.CloseToTray, null);
+            var tMin = MakeToggle(I18n.T("最小化时隐藏到托盘"), I18n.T("双击托盘图标恢复窗口"), st.MinimizeToTray, null);
+            var tAnim = MakeToggle(I18n.T("界面动画"), I18n.T("列表进场、主题过渡与数字滚动，老机器可以关掉"), st.Animate, null);
+            d.Add(tScan.UI); d.Add(tConfirm.UI); d.Add(tClose.UI); d.Add(tMin.UI); d.Add(tAnim.UI);
+
+            d.Section(I18n.T("开机自启"));
+            var tSelfStart = MakeToggle(I18n.T("开机自动启动启点"), I18n.T("登录后静默驻留托盘，托管项按时拉起"), SelfStart.IsEnabled(), null);
+            d.Add(tSelfStart.UI);
+
+            d.Section(I18n.T("第四类起点 · 软件托管"));
+            var tSelf = MakeToggle(I18n.T("开机自动拉起托管项"), I18n.T("把启点自身注册为系统启动项，登录后由它按延迟顺序启动托管程序"), HostedSource.IsSelfRegistered(), null);
+            d.Add(tSelf.UI);
+            d.Note(I18n.T("托管可以给每个程序单独设置延迟秒数，替代系统启动项里一堆抢资源的程序。"), Theme.TextMuted);
+
+            d.Section(I18n.T("数据与日志"));
+            var row = new StackPanel();
+            row.Orientation = Orientation.Horizontal;
+            var bOpen = Btn(I18n.T("打开数据目录"), () => { try { Process.Start("explorer.exe", AppPaths.DataDir); } catch { } }, 1);
+            bOpen.Margin = new Thickness(0, 0, 8, 0);
+            var bLog = Btn(I18n.T("查看日志"), () => { try { if (File.Exists(AppPaths.LogFile)) Process.Start("notepad.exe", AppPaths.LogFile); else Info(d.W, I18n.T("查看日志"), "还没有日志文件。", false); } catch { } }, 1);
+            bLog.Margin = new Thickness(0, 0, 8, 0);
+            var bBak = Btn(I18n.T("备份目录"), () => { try { if (!Directory.Exists(AppPaths.BackupDir)) Directory.CreateDirectory(AppPaths.BackupDir); Process.Start("explorer.exe", AppPaths.BackupDir); } catch { } }, 1);
+            bBak.Margin = new Thickness(0);
+            row.Children.Add(bOpen); row.Children.Add(bLog); row.Children.Add(bBak);
+            d.Add(row);
+
+            d.Section(I18n.T("关于"));
+            d.Note("QiDian · Startup Manager v" + App.Version + "  ·  " + OsInfo.FullName + "  ·  " + I18n.T(AppPaths.Portable ? "便携版" : "安装版"), Theme.TextMuted);
+            d.Note(I18n.T("注册表 / 启动文件夹 / 任务计划 / 软件托管 四类启动位置统一管理，运行于 .NET Framework 4.0 及以上（Win7 自带）。"), Theme.TextMuted);
+
+            var save = Btn(I18n.T("保存"), () =>
+            {
+                bool langChanged = !string.Equals(picked, st.Language, StringComparison.OrdinalIgnoreCase);
+                st.Dark = tDark.Value;
+                st.AutoScanOnStart = tScan.Value;
+                st.ConfirmDelete = tConfirm.Value;
+                st.CloseToTray = tClose.Value;
+                st.MinimizeToTray = tMin.Value;
+                st.Animate = tAnim.Value;
+                st.Language = picked;
+                st.Save();
+
+                bool reg = HostedSource.IsSelfRegistered();
+                if (tSelf.Value && !reg) HostedSource.RegisterSelf();
+                else if (!tSelf.Value && reg) HostedSource.UnregisterSelf();
+                if (tSelfStart.Value != SelfStart.IsEnabled()) SelfStart.SetEnabled(tSelfStart.Value);
+                if (App.Tray != null) App.Tray.SyncAutoStart();
+
+                d.Result = true;
+                d.W.Close();
+                if (langChanged) { App.Restart(); return; }
+                if (onSaved != null) onSaved();
+            }, 0);
+
+            d.Bar.Children.Add(Btn(I18n.T("退出启点"), () => { d.W.Close(); App.Quit(); }, 2));
+            d.Bar.Children.Add(Btn(I18n.T("关闭"), () => { d.Result = false; d.W.Close(); }, 1));
+            d.Bar.Children.Add(save);
+            d.Show();
+        }
+    }
+}

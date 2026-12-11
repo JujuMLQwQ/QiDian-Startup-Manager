@@ -1,0 +1,8 @@
+form client={Width=600, Height=456}
+body={X=0,Y=46,Width=600,Height=342} client={Width=600, Height=342}
+footer={X=0,Y=388,Width=600,Height=68}
+hint={X=32,Y=278,Width=536,Height=44} pref={Width=689, Height=17} fontH=15
+pathLabel={X=32,Y=100,Width=56,Height=17}
+dir={X=32,Y=122,Width=434,Height=34}
+status={X=32,Y=300,Width=536,Height=18} bar={X=32,Y=326,Width=536,Height=6}
+ok={X=346,Y=16,Width=118,Height=36} cancel={X=476,Y=16,Width=92,Height=36}

@@ -1,0 +1,24 @@
+# 构建产物
+/build/
+/dist/
+*.exe
+*.zip
+*.pdb
+
+# 运行期数据与日志
+QiDianData/
+*.log
+
+# 探针截图只保留 README 引用到的五张
+_probe/*.png
+_probe/en/*.png
+!_probe/page_list.png
+!_probe/page_settings.png
+!_probe/page_about.png
+!_probe/page_log.png
+!_probe/en/page_list.png
+
+# 系统杂项
+Thumbs.db
+desktop.ini
+.DS_Store
