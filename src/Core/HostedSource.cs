@@ -20,6 +20,12 @@ namespace QiDian
         public bool Minimized { get; set; }
         /// <summary>目标是一整条命令行（cmd / powershell / 批处理），用 cmd /c 执行。</summary>
         public bool Shell { get; set; }
+        /// <summary>完全隐藏窗口，连任务栏都不出现。</summary>
+        public bool Hidden { get; set; }
+        /// <summary>启动失败后重试几次（默认 0 次）。</summary>
+        public int RetryCount { get; set; }
+        /// <summary>每次重试前等几秒（默认 30）。</summary>
+        public int RetrySeconds { get; set; }
         public string Created { get; set; }
         public string LastRun { get; set; }
         public string Note { get; set; }
@@ -99,7 +105,7 @@ namespace QiDian
             return (it.Path ?? "") + " " + it.Args;
         }
 
-        public static HostedItem Add(string name, string path, string args, string workDir, int delay, bool admin, bool minimized, bool enabled, bool shell = false)
+        public static HostedItem Add(string name, string path, string args, string workDir, int delay, bool admin, bool minimized, bool enabled, bool shell = false, bool hidden = false, int retryCount = 0, int retrySeconds = 30)
         {
             var list = Load();
             var it = new HostedItem
@@ -113,6 +119,9 @@ namespace QiDian
                 RunAsAdmin = admin,
                 Minimized = minimized,
                 Shell = shell,
+                Hidden = hidden,
+                RetryCount = retryCount,
+                RetrySeconds = retrySeconds > 0 ? retrySeconds : 30,
                 Enabled = enabled,
                 Created = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")
             };
@@ -179,7 +188,8 @@ namespace QiDian
                 psi.UseShellExecute = it.RunAsAdmin || !it.Shell;
                 if (it.RunAsAdmin) psi.Verb = "runas";
                 else if (it.Shell) psi.CreateNoWindow = true;
-                if (it.Minimized) psi.WindowStyle = it.Shell && !it.RunAsAdmin ? ProcessWindowStyle.Hidden : ProcessWindowStyle.Minimized;
+                if (it.Hidden) psi.WindowStyle = ProcessWindowStyle.Hidden;
+                else if (it.Minimized) psi.WindowStyle = it.Shell && !it.RunAsAdmin ? ProcessWindowStyle.Hidden : ProcessWindowStyle.Minimized;
                 Process.Start(psi);
 
                 it.LastRun = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
@@ -194,6 +204,28 @@ namespace QiDian
                 AppPaths.Log(ex, "HostedSource.Launch " + it.Name);
                 return false;
             }
+        }
+
+        /// <summary>启动失败按配置重试：每次隔 RetrySeconds 秒，最多 RetryCount 次，后台线程里等，不挡界面。</summary>
+        public static void LaunchWithRetry(HostedItem it, bool manual)
+        {
+            if (it == null) return;
+            if (Launch(it, manual)) return;
+            int times = it.RetryCount;
+            if (times <= 0) return;
+            int wait = (it.RetrySeconds > 0 ? it.RetrySeconds : 30) * 1000;
+            var t = new Thread(delegate ()
+            {
+                for (int i = 1; i <= times; i++)
+                {
+                    Thread.Sleep(wait);
+                    AppPaths.Log("托管启动失败，第 " + i + " 次重试：" + it.Name);
+                    if (Launch(it, manual)) return;
+                }
+                AppPaths.Log("托管启动重试用尽，放弃：" + it.Name);
+            });
+            t.IsBackground = true;
+            t.Start();
         }
 
         // ---------------- 自身注册 ----------------
@@ -261,7 +293,7 @@ namespace QiDian
                 long target = (long)it.Delay * 1000L;
                 long wait = target - sw.ElapsedMilliseconds;
                 if (wait > 0) Thread.Sleep((int)wait);
-                Launch(it, false);
+                LaunchWithRetry(it, false);
             }
             AppPaths.Log("守护进程完成，共拉起 " + todo.Count + " 项，耗时 " + sw.ElapsedMilliseconds + "ms");
         }

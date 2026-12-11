@@ -17,8 +17,25 @@ namespace QiDian
             get { return Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup); }
         }
 
+        /// <summary>快捷方式里能读到的全部属性，扫描时用来回填编辑页。</summary>
+        public class LnkInfo
+        {
+            public string Target = "";
+            public string Args = "";
+            public string WorkDir = "";
+            public string Icon = "";
+            public int WindowStyle = 1;
+            public string Command { get { return Cmd.Build(Target, Args); } }
+        }
+
         /// <summary>解析 .lnk 快捷方式，返回完整命令行。</summary>
         public static string ResolveLnk(string lnkPath)
+        {
+            var info = ResolveLnkInfo(lnkPath);
+            return info == null ? null : info.Command;
+        }
+
+        public static LnkInfo ResolveLnkInfo(string lnkPath)
         {
             try
             {
@@ -27,9 +44,15 @@ namespace QiDian
                 object sh = Activator.CreateInstance(t);
                 object sc = t.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, sh, new object[] { lnkPath });
                 string target = (string)t.InvokeMember("TargetPath", BindingFlags.GetProperty, null, sc, null);
-                string args = (string)t.InvokeMember("Arguments", BindingFlags.GetProperty, null, sc, null);
                 if (string.IsNullOrEmpty(target)) return null;
-                return Cmd.Build(target, args);
+                var info = new LnkInfo();
+                info.Target = target;
+                info.Args = ((string)t.InvokeMember("Arguments", BindingFlags.GetProperty, null, sc, null) ?? "").Trim();
+                info.WorkDir = ((string)t.InvokeMember("WorkingDirectory", BindingFlags.GetProperty, null, sc, null) ?? "").Trim();
+                info.Icon = ((string)t.InvokeMember("IconLocation", BindingFlags.GetProperty, null, sc, null) ?? "").Trim();
+                try { info.WindowStyle = Convert.ToInt32(t.InvokeMember("WindowStyle", BindingFlags.GetProperty, null, sc, null)); }
+                catch { info.WindowStyle = 1; }
+                return info;
             }
             catch (Exception ex) { AppPaths.Log(ex, "ResolveLnk " + lnkPath); return null; }
         }
@@ -55,11 +78,12 @@ namespace QiDian
                     if (fn.StartsWith("~$")) continue;
 
                     string cmd = file;
+                    LnkInfo li = null;
                     string ext = Path.GetExtension(file).ToLowerInvariant();
                     if (ext == ".lnk")
                     {
-                        string r = ResolveLnk(file);
-                        if (!string.IsNullOrEmpty(r)) cmd = r;
+                        li = ResolveLnkInfo(file);
+                        if (li != null && !string.IsNullOrEmpty(li.Command)) cmd = li.Command;
                     }
                     else if (ext == ".url")
                     {
@@ -86,7 +110,11 @@ namespace QiDian
                         Kind = SourceKind.Folder,
                         Scope = scope,
                         NeedsAdmin = admin,
-                        ItemPath = file
+                        ItemPath = file,
+                        Args = li == null ? null : li.Args,
+                        WorkDir = li == null || li.WorkDir.Length == 0 ? null : li.WorkDir,
+                        IconPath = li == null || li.Icon.Length == 0 ? null : li.Icon,
+                        WindowStyle = li == null ? 1 : li.WindowStyle
                     };
                     // 任务管理器里关掉的启动文件夹项：快捷方式还在，只是打了禁用标记
                     if (Approved.IsDisabled(Approved.FolderHive(admin), Approved.FolderKey, Path.GetFileName(file)))
@@ -272,8 +300,9 @@ namespace QiDian
             catch (Exception ex) { AppPaths.Log(ex, "FolderSource.ApplyDelete"); return false; }
         }
 
-        /// <param name="windowStyle">1 正常窗口，7 最小化（写进 .lnk 的 WindowStyle）。</param>
-        public static bool Create(bool machine, string name, string target, string args, string workdir, int windowStyle = 1)
+        /// <param name="windowStyle">1 正常窗口，3 最大化，7 最小化（写进 .lnk 的 WindowStyle）。</param>
+        /// <param name="icon">图标位置，形如 C:\a.exe,0 或 %SystemRoot%\system32\shell32.dll,21；空则跟随目标程序。</param>
+        public static bool Create(bool machine, string name, string target, string args, string workdir, int windowStyle = 1, string icon = "")
         {
             // 写「所有用户」的启动文件夹要提权，普通权限时交给代理
             if (machine && !Priv.CanLocal)
@@ -285,21 +314,22 @@ namespace QiDian
                 a["args"] = args ?? "";
                 a["workdir"] = workdir ?? "";
                 a["windowStyle"] = windowStyle;
+                a["icon"] = icon ?? "";
                 string err;
                 bool ok = Priv.ExecBool("shortcut.create", a, out err);
                 if (err != null) AppPaths.Log("创建启动文件夹快捷方式失败：" + err);
                 return ok;
             }
-            return ApplyCreate(machine, name, target, args, workdir, windowStyle);
+            return ApplyCreate(machine, name, target, args, workdir, windowStyle, icon);
         }
 
         internal static bool ApplyCreate(Dictionary<string, object> a)
         {
             return ApplyCreate(Priv.Bool(a, "machine", true), Priv.Str(a, "name", ""), Priv.Str(a, "target", ""),
-                Priv.Str(a, "args", ""), Priv.Str(a, "workdir", ""), Priv.Int(a, "windowStyle", 1));
+                Priv.Str(a, "args", ""), Priv.Str(a, "workdir", ""), Priv.Int(a, "windowStyle", 1), Priv.Str(a, "icon", ""));
         }
 
-        internal static bool ApplyCreate(bool machine, string name, string target, string args, string workdir, int windowStyle)
+        internal static bool ApplyCreate(bool machine, string name, string target, string args, string workdir, int windowStyle, string icon)
         {
             try
             {
@@ -313,7 +343,10 @@ namespace QiDian
                 if (!string.IsNullOrEmpty(args)) t.InvokeMember("Arguments", BindingFlags.SetProperty, null, sc, new object[] { args });
                 if (!string.IsNullOrEmpty(workdir)) t.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, sc, new object[] { workdir });
                 else t.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, sc, new object[] { Path.GetDirectoryName(target) });
-                if (windowStyle == 7) t.InvokeMember("WindowStyle", BindingFlags.SetProperty, null, sc, new object[] { 7 });
+                if (windowStyle == 7 || windowStyle == 3) t.InvokeMember("WindowStyle", BindingFlags.SetProperty, null, sc, new object[] { windowStyle });
+                if (!string.IsNullOrEmpty(icon)) t.InvokeMember("IconLocation", BindingFlags.SetProperty, null, sc, new object[] { icon });
+                // 旧文件同名时会保留原有属性，先删掉再存，避免图标与窗口样式残留
+                try { if (File.Exists(lnk)) File.Delete(lnk); } catch { }
                 t.InvokeMember("Save", BindingFlags.InvokeMethod, null, sc, null);
                 return true;
             }

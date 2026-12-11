@@ -8,6 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 
 namespace QiDian
 {
@@ -91,7 +92,7 @@ namespace QiDian
         {
             var sp = new StackPanel { Margin = new Thickness(0, 0, 0, 12), HorizontalAlignment = HorizontalAlignment.Stretch };
             sp.Children.Add(FieldLabel(label));
-            input.HorizontalAlignment = HorizontalAlignment.Stretch;
+            if (double.IsNaN(input.Width)) input.HorizontalAlignment = HorizontalAlignment.Stretch;
             sp.Children.Add(input);
             if (!string.IsNullOrEmpty(hint)) sp.Children.Add(new TextBlock
             {
@@ -117,7 +118,7 @@ namespace QiDian
         /// <summary>一行「标题 + 说明 + 右侧开关」。</summary>
         UIElement ToggleRow(string title, string desc, CheckBox box, bool last)
         {
-            var g = new Grid { Margin = new Thickness(0, 0, 0, last ? 0 : 14) };
+            var g = new Grid { Margin = new Thickness(0, 0, 0, last ? 0 : 16) };
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var sp = new StackPanel();
@@ -236,8 +237,8 @@ namespace QiDian
                 {
                     _editKind = def[group];
                     _editStep = 1;
-                    BuildEditorBody();
                     SyncEditorChrome();
+                    SwapEditorBody();
                     if (_edName != null) { _edName.Focus(); _edName.CaretIndex = _edName.Text.Length; }
                 };
                 sp.Children.Add(bd);
@@ -273,7 +274,7 @@ namespace QiDian
 
             if (_editEntry == null)
             {
-                var back = SmallButton("更换启动方式", () => { _editStep = 0; BuildEditorBody(); SyncEditorChrome(); }, false);
+                var back = SmallButton("更换启动方式", () => { _editStep = 0; SyncEditorChrome(); SwapEditorBody(); }, false);
                 back.Margin = new Thickness(12, 0, 0, 0);
                 back.VerticalAlignment = VerticalAlignment.Center;
                 Grid.SetColumn(back, 1);
@@ -303,7 +304,7 @@ namespace QiDian
                     Cursor = Cursors.Hand,
                     Child = new TextBlock { Text = I18n.T(labels[idx]), FontSize = 11.5, Foreground = on ? Brushes.White : Theme.TextSub }
                 };
-                bd.MouseLeftButtonUp += (s2, e2) => { _editKind = baseKind + idx; BuildEditorBody(); };
+                bd.MouseLeftButtonUp += (s2, e2) => { _editKind = baseKind + idx; SwapEditorBody(); };
                 wrap.Children.Add(bd);
             }
             return wrap;
@@ -316,6 +317,29 @@ namespace QiDian
         TextBox _edName, _edTarget, _edArgs, _edWorkdir, _edDelay;
         CheckBox _edAdmin, _edMin, _edEnable, _edBoot, _edShell;
 
+        // 扩展属性：任务计划的触发与条件、快捷方式图标与窗口状态、托管隐藏与失败重试
+        TaskSource.TaskOptions _opt = new TaskSource.TaskOptions();
+        ComboBox _edTrig, _edWinStyle;
+        TextBox _edTime, _edDays, _edLimit, _edIcon, _edRestartMin, _edRestartCnt, _edRetryCnt, _edRetrySec;
+        CheckBox _edNet, _edBatt, _edWake, _edHidden, _edRestartOn, _edRetryOn;
+        string _iconVal = "";
+        int _winStyleVal = 1;
+        int _retrySeconds = 30;
+        static readonly string[] TrigKeys = { "logon", "boot", "daily", "weekly", "idle", "unlock" };
+        static readonly int[] WinStyles = { 1, 3, 7 };
+        static string TrigLabel(string k)
+        {
+            switch (k)
+            {
+                case "boot": return "开机时";
+                case "daily": return "每天";
+                case "weekly": return "每周";
+                case "idle": return "空闲时";
+                case "unlock": return "解锁时";
+                default: return "登录时";
+            }
+        }
+
         void InitEditorPage()
         {
             var back = Find<Button>("BtnEditorBack");
@@ -326,8 +350,8 @@ namespace QiDian
                 if (_editEntry == null && _editStep == 1)
                 {
                     _editStep = 0;
-                    BuildEditorBody();
                     SyncEditorChrome();
+                    SwapEditorBody();
                     return;
                 }
                 ShowPage(0); Reload();
@@ -349,6 +373,26 @@ namespace QiDian
             else if (existing.Kind == SourceKind.Folder) _editKind = existing.Scope == "系统" ? 3 : 2;
             else if (existing.Kind == SourceKind.Task) _editKind = 4;
             else _editKind = 5;
+
+            // 扩展属性按来源回填：任务用扫描时解析出的选项，托管从托管清单里读
+            _opt = existing != null && existing.TaskOpt != null ? existing.TaskOpt : new TaskSource.TaskOptions();
+            _iconVal = existing != null ? (existing.IconPath ?? "") : "";
+            _winStyleVal = existing != null && existing.WindowStyle > 0 ? existing.WindowStyle : 1;
+            _retrySeconds = 30;
+            if (existing != null && existing.Kind == SourceKind.Hosted)
+            {
+                var hi = HostedSource.Get(existing.ItemPath);
+                if (hi != null)
+                {
+                    _opt.Hidden = hi.Hidden;
+                    if (hi.RetryCount > 0)
+                    {
+                        _opt.RestartMinutes = 1;
+                        _opt.RestartCount = hi.RetryCount;
+                        _retrySeconds = hi.RetrySeconds > 0 ? hi.RetrySeconds : 30;
+                    }
+                }
+            }
 
             var title = Find<TextBlock>("EditorTitle");
             if (title != null) title.Text = existing == null ? I18n.T("添加启动项") : I18n.T("编辑启动项");
@@ -401,11 +445,51 @@ namespace QiDian
             return false;
         }
 
+        /// <summary>
+        /// 编辑页内部换页：先让当前内容淡出，再重建，再淡入。
+        /// 直接 Children.Clear() 重建会让整页在一帧里跳变，从「选择启动方式」进字段页时看着像卡住。
+        /// </summary>
+        void SwapEditorBody()
+        {
+            var body = Find<StackPanel>("EditorBody");
+            if (body == null || !Settings.Current.Animate)
+            {
+                BuildEditorBody();
+                AnimateBodyIn(body, false);
+                return;
+            }
+            var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(90))
+            { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn } };
+            fade.Completed += delegate
+            {
+                BuildEditorBody();
+                AnimateBodyIn(body, true);
+            };
+            body.BeginAnimation(UIElement.OpacityProperty, fade);
+        }
+
+        /// <summary>重建后的新内容从下方浮上来；只动 EditorBody，不碰整页，换页不闪。</summary>
+        void AnimateBodyIn(StackPanel body, bool animate)
+        {
+            if (body == null) return;
+            if (!animate || !Settings.Current.Animate) { body.Opacity = 1; return; }
+            var tt = body.RenderTransform as TranslateTransform;
+            if (tt == null) { tt = new TranslateTransform(); body.RenderTransform = tt; }
+            tt.Y = 10;
+            body.Opacity = 0;
+            var dur = TimeSpan.FromMilliseconds(200);
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            body.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, dur) { EasingFunction = ease });
+            tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10, 0, dur) { EasingFunction = ease });
+        }
+
         void BuildEditorBody()
         {
             // 先把已经输入的内容存下来，重建时不丢
+            CaptureExtra();
             string name = EdText("name"), target = EdText("target"), args = EdText("args"),
                    workdir = EdText("workdir"), delay = EdText("delay");
+            string iconVal = _iconVal;
             bool admin = EdFlag("admin"), min = EdFlag("min"), enable = _edEnable == null ? _editEntry == null || !_editEntry.Disabled : EdFlag("enable");
             bool boot = _edBoot != null ? EdFlag("boot") : (_editEntry != null && _editEntry.TaskTrigger == "开机时");
             bool shell = false;
@@ -506,30 +590,134 @@ namespace QiDian
                     shBox.HorizontalAlignment = HorizontalAlignment.Right;
                     _edShell = shBox;
                     shBox.IsChecked = shell;
-                    shBox.Click += (s2, e2) => BuildEditorBody();
+                    shBox.Click += (s2, e2) => SwapEditorBody();
                     more.Children.Add(ToggleRow("按命令行启动（cmd /c）", "把目标当成一整条命令：批处理、管道、环境变量都能用；不再校验文件是否存在", shBox, false));
                 }
                 _edWorkdir = Field(workdir, false);
                 _edWorkdir.MinWidth = 460;
                 more.Children.Add(FieldBlock("工作目录", _edWorkdir, "留空则用程序所在目录"));
 
+                if (_editKind == 2 || _editKind == 3)
+                {
+                    // 快捷方式自带的两个属性：图标与窗口状态
+                    _edIcon = Field(iconVal, false);
+                    _edIcon.MinWidth = 380;
+                    more.Children.Add(FieldBlock("图标位置", _edIcon, "留空跟随程序；也可以写 shell32.dll,21 这种「文件,序号」"));
+
+                    more.Children.Add(FieldLabel("窗口状态"));
+                    _edWinStyle = new ComboBox();
+                    _edWinStyle.Items.Add(I18n.T("正常窗口"));
+                    _edWinStyle.Items.Add(I18n.T("最大化"));
+                    _edWinStyle.Items.Add(I18n.T("最小化"));
+                    int ws = Array.IndexOf(WinStyles, _winStyleVal);
+                    _edWinStyle.SelectedIndex = ws < 0 ? 0 : ws;
+                    _edWinStyle.MinWidth = 160;
+                    _edWinStyle.HorizontalAlignment = HorizontalAlignment.Left;
+                    _edWinStyle.Margin = new Thickness(0, 0, 0, 12);
+                    more.Children.Add(_edWinStyle);
+                }
+
                 if (_editKind == 4)
                 {
-                    more.Children.Add(FieldLabel("触发时机"));
-                    var trig = new WrapPanel { Margin = new Thickness(0, 0, 0, 12) };
-                    var r1 = new RadioButton { Content = I18n.T("登录时"), GroupName = "trig", IsChecked = !boot, Margin = new Thickness(0, 0, 16, 0), Foreground = Theme.TextSub };
-                    var r2 = new RadioButton { Content = I18n.T("开机时"), GroupName = "trig", IsChecked = boot, Foreground = Theme.TextSub };
-                    _edBootOn = boot;
-                    r1.Checked += (s2, e2) => _edBootOn = false;
-                    r2.Checked += (s2, e2) => _edBootOn = true;
-                    trig.Children.Add(r1); trig.Children.Add(r2);
-                    more.Children.Add(trig);
+                    // 触发方式：任务计划能做的六种常见触发，选完立刻重建表单显示对应字段
+                    more.Children.Add(FieldLabel("触发方式"));
+                    _edTrig = new ComboBox();
+                    for (int i = 0; i < TrigKeys.Length; i++) _edTrig.Items.Add(TrigLabel(TrigKeys[i]));
+                    int ti = Array.IndexOf(TrigKeys, _opt.Trigger);
+                    _edTrig.SelectedIndex = ti < 0 ? 0 : ti;
+                    _edTrig.MinWidth = 180;
+                    _edTrig.HorizontalAlignment = HorizontalAlignment.Left;
+                    _edTrig.Margin = new Thickness(0, 0, 0, 12);
+                    _edTrig.SelectionChanged += (s2, e2) => { CaptureExtra(); SwapEditorBody(); };
+                    more.Children.Add(_edTrig);
+                    _edBootOn = _opt.Trigger == "boot";
+
+                    if (_opt.Trigger == "logon" || _opt.Trigger == "boot")
+                    {
+                        _edDelay = Field(_opt.DelaySeconds.ToString(), true);
+                        more.Children.Add(FieldBlock("延迟启动（秒）", _edDelay, "登录（开机）后等这么久再拉起，0 表示立即"));
+                    }
+                    if (_opt.Trigger == "daily" || _opt.Trigger == "weekly")
+                    {
+                        _edTime = Field(_opt.Time, false);
+                        _edTime.Width = 150;
+                        _edTime.HorizontalAlignment = HorizontalAlignment.Left;
+                        more.Children.Add(FieldBlock("启动时刻", _edTime, "24 小时制，例如 09:00"));
+                    }
+                    if (_opt.Trigger == "weekly")
+                    {
+                        _edDays = Field(_opt.Days, false);
+                        _edDays.Width = 220;
+                        _edDays.HorizontalAlignment = HorizontalAlignment.Left;
+                        more.Children.Add(FieldBlock("星期", _edDays, "1=周一 … 7=周日，多个用逗号分隔，例如 1,3,5"));
+                    }
+
+                    var hidT = Switch(); hidT.HorizontalAlignment = HorizontalAlignment.Right;
+                    _edHidden = hidT; hidT.IsChecked = _opt.Hidden;
+                    more.Children.Add(ToggleRow("隐藏窗口", "任务在后台静默运行，不会闪出命令窗口", hidT, false));
+
+                    var net = Switch(); net.HorizontalAlignment = HorizontalAlignment.Right;
+                    _edNet = net; net.IsChecked = _opt.Network;
+                    more.Children.Add(ToggleRow("仅在联网时启动", "没有网络时不拉起，等下次联网触发", net, false));
+
+                    var batt = Switch(); batt.HorizontalAlignment = HorizontalAlignment.Right;
+                    _edBatt = batt; batt.IsChecked = _opt.Batteries;
+                    more.Children.Add(ToggleRow("允许电池供电时启动", "关闭后笔记本没插电就不会启动这一项", batt, false));
+
+                    var wake = Switch(); wake.HorizontalAlignment = HorizontalAlignment.Right;
+                    _edWake = wake; wake.IsChecked = _opt.Wake;
+                    more.Children.Add(ToggleRow("唤醒计算机执行", "到点把电脑从睡眠里叫醒——定时任务才有意义，谨慎打开", wake, false));
+
+                    var restart = Switch(); restart.HorizontalAlignment = HorizontalAlignment.Right;
+                    _edRestartOn = restart; restart.IsChecked = _opt.RestartMinutes > 0;
+                    restart.Click += (s2, e2) => { CaptureExtra(); SwapEditorBody(); };
+                    more.Children.Add(ToggleRow("失败后自动重试", "程序启动失败（非零返回）时隔一段时间再试", restart, false));
+                    if (_opt.RestartMinutes > 0)
+                    {
+                        var rr = new WrapPanel { Margin = new Thickness(0, -8, 0, 12) };
+                        _edRestartMin = Field(Math.Max(1, _opt.RestartMinutes).ToString(), true);
+                        _edRestartMin.Width = 70;
+                        _edRestartCnt = Field(_opt.RestartCount.ToString(), true);
+                        _edRestartCnt.Width = 70;
+                        rr.Children.Add(_edRestartMin);
+                        rr.Children.Add(new TextBlock { Text = I18n.T("分钟后再试，最多"), Margin = new Thickness(8, 6, 8, 0), Foreground = Theme.TextSub, FontSize = 12 });
+                        rr.Children.Add(_edRestartCnt);
+                        rr.Children.Add(new TextBlock { Text = I18n.T("次"), Margin = new Thickness(8, 6, 0, 0), Foreground = Theme.TextSub, FontSize = 12 });
+                        more.Children.Add(rr);
+                    }
+
+                    _edLimit = Field(_opt.TimeLimitMinutes.ToString(), true);
+                    _edLimit.Width = 90;
+                    _edLimit.HorizontalAlignment = HorizontalAlignment.Left;
+                    more.Children.Add(FieldBlock("运行时限（分钟）", _edLimit, "超时后任务会被结束；0 表示不限制"));
                 }
 
                 if (_editKind == 5)
                 {
                     _edDelay = Field(delay, true);
                     more.Children.Add(FieldBlock("延迟启动（秒）", _edDelay, "登录后按延迟依次拉起，0 表示立即"));
+
+                    var hidH = Switch(); hidH.HorizontalAlignment = HorizontalAlignment.Right;
+                    _edHidden = hidH; hidH.IsChecked = _opt.Hidden;
+                    more.Children.Add(ToggleRow("完全隐藏窗口", "拉起时连任务栏按钮都不出现，适合后台工具", hidH, false));
+
+                    var retry = Switch(); retry.HorizontalAlignment = HorizontalAlignment.Right;
+                    _edRetryOn = retry; retry.IsChecked = _opt.RestartMinutes > 0;
+                    retry.Click += (s2, e2) => { CaptureExtra(); SwapEditorBody(); };
+                    more.Children.Add(ToggleRow("启动失败时重试", "目标没起来时隔几秒再试几次，不挡界面", retry, false));
+                    if (_opt.RestartMinutes > 0)
+                    {
+                        var rr = new WrapPanel { Margin = new Thickness(0, -8, 0, 12) };
+                        _edRetrySec = Field((_opt.RestartMinutes * 60).ToString(), true);
+                        _edRetrySec.Width = 70;
+                        _edRetryCnt = Field(_opt.RestartCount.ToString(), true);
+                        _edRetryCnt.Width = 70;
+                        rr.Children.Add(_edRetrySec);
+                        rr.Children.Add(new TextBlock { Text = I18n.T("秒后重试，最多"), Margin = new Thickness(8, 6, 8, 0), Foreground = Theme.TextSub, FontSize = 12 });
+                        rr.Children.Add(_edRetryCnt);
+                        rr.Children.Add(new TextBlock { Text = I18n.T("次"), Margin = new Thickness(8, 6, 0, 0), Foreground = Theme.TextSub, FontSize = 12 });
+                        more.Children.Add(rr);
+                    }
                 }
 
                 _edBoot = null;
@@ -568,6 +756,48 @@ namespace QiDian
                 : "提示：写入「所有用户」位置或任务计划需要管理员权限。"));
         }
 
+        /// <summary>把扩展控件里的当前值收回来；重建表单前先调用，输入才不会丢。</summary>
+        void CaptureExtra()
+        {
+            if (_edTrig != null && _edTrig.SelectedIndex >= 0 && _edTrig.SelectedIndex < TrigKeys.Length)
+                _opt.Trigger = TrigKeys[_edTrig.SelectedIndex];
+            if (_edTime != null) _opt.Time = (_edTime.Text ?? "").Trim();
+            if (_edDays != null) _opt.Days = (_edDays.Text ?? "").Trim();
+            if (_edLimit != null) _opt.TimeLimitMinutes = Math.Max(0, Num(_edLimit.Text, 0));
+            if (_edNet != null) _opt.Network = _edNet.IsChecked == true;
+            if (_edBatt != null) _opt.Batteries = _edBatt.IsChecked == true;
+            if (_edWake != null) _opt.Wake = _edWake.IsChecked == true;
+            if (_edHidden != null) _opt.Hidden = _edHidden.IsChecked == true;
+            if (_edRestartOn != null)
+            {
+                if (_edRestartOn.IsChecked == true)
+                {
+                    _opt.RestartMinutes = Math.Max(1, Num(_edRestartMin != null ? _edRestartMin.Text : "", 5));
+                    _opt.RestartCount = Math.Max(1, Num(_edRestartCnt != null ? _edRestartCnt.Text : "", 3));
+                }
+                else _opt.RestartMinutes = 0;
+            }
+            if (_edRetryOn != null)
+            {
+                if (_edRetryOn.IsChecked == true)
+                {
+                    _retrySeconds = Math.Max(5, Num(_edRetrySec != null ? _edRetrySec.Text : "", 30));
+                    _opt.RestartMinutes = 1;
+                    _opt.RestartCount = Math.Max(1, Num(_edRetryCnt != null ? _edRetryCnt.Text : "", 3));
+                }
+                else { _opt.RestartMinutes = 0; _retrySeconds = 30; }
+            }
+            if (_edIcon != null) _iconVal = (_edIcon.Text ?? "").Trim();
+            if (_edWinStyle != null && _edWinStyle.SelectedIndex >= 0 && _edWinStyle.SelectedIndex < WinStyles.Length)
+                _winStyleVal = WinStyles[_edWinStyle.SelectedIndex];
+        }
+
+        static int Num(string s, int def)
+        {
+            int v;
+            return int.TryParse((s ?? "").Trim(), out v) ? v : def;
+        }
+
         string KindHint(int kind)
         {
             switch (kind)
@@ -596,10 +826,26 @@ namespace QiDian
             if (name.Length == 0) { ShowMessage(I18n.T("保存失败"), I18n.T("请填写名称"), true); return; }
             if (target.Length == 0) { ShowMessage(I18n.T("保存失败"), I18n.T("请填写目标程序"), true); return; }
 
+            CaptureExtra();
+            var spec = new Dialogs.EditSpec();
+            spec.Kind = _editKind;
+            spec.Name = name; spec.Target = target; spec.Args = args; spec.WorkDir = workdir;
+            spec.Delay = dl; spec.Admin = admin; spec.Enabled = enable; spec.Minimized = min;
+            spec.Shell = shell; spec.AtStartup = _opt.Trigger == "boot";
+            spec.Task = _opt;
+            spec.Task.Highest = admin;
+            if (_editKind == 4) { spec.Task.DelaySeconds = dl; _edBootOn = _opt.Trigger == "boot"; }
+            if (_editKind == 2 || _editKind == 3) { spec.Icon = _iconVal; spec.WindowStyle = _winStyleVal; }
+            if (_editKind == 5)
+            {
+                spec.Hidden = _opt.Hidden;
+                spec.RetryCount = _opt.RestartMinutes > 0 ? _opt.RestartCount : 0;
+                spec.RetrySeconds = _retrySeconds;
+            }
             try
             {
-                if (_editEntry != null) Dialogs.ApplyEdit(_editEntry, _editKind, name, target, args, workdir, dl, admin, min, _edBootOn, shell);
-                else Dialogs.ApplyCreate(_editKind, name, target, args, workdir, dl, admin, enable, min, _edBootOn, shell);
+                if (_editEntry != null) Dialogs.ApplyEdit(_editEntry, spec);
+                else Dialogs.ApplyCreate(spec);
             }
             catch (Exception ex)
             {

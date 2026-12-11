@@ -119,6 +119,8 @@ namespace QiDian
             _names.Add("editor_task"); _acts.Add(() => { _shell.ShowEditorPage(null); ClickKind("任务计划"); });
             _names.Add("editor_hosted"); _acts.Add(() => { _shell.ShowEditorPage(null); ClickKind("软件托管"); });
             _names.Add("editor_cmd"); _acts.Add(() => { _shell.ShowEditorPage(null); ClickKind("软件托管"); ToggleRowSwitch("按命令行启动（cmd /c）"); });
+            _names.Add("editorend_task"); _acts.Add(() => EditorEnd("任务计划"));
+            _names.Add("editorend_hosted"); _acts.Add(() => EditorEnd("软件托管"));
             // 两步回退：字段页点返回应该只退到「选择启动方式」，再点一次才回列表
             _names.Add("back2"); _acts.Add(BackTwoStep);
             _names.Add("detail"); _acts.Add(ShowDetail);
@@ -275,6 +277,35 @@ namespace QiDian
             if (pick == null) { Console.WriteLine("  NO-ENTRY"); return; }
             Console.WriteLine("  detail " + pick.Name);
             _shell.ShowDetailsPage(pick);
+        }
+
+        /// <summary>编辑页滚到底，确认任务计划 / 托管的完整表单都排出来了。</summary>
+        static void EditorEnd(string kind)
+        {
+            _shell.ShowEditorPage(null);
+            ClickKind(kind);
+            var t = new DispatcherTimer();
+            t.Interval = TimeSpan.FromMilliseconds(320);
+            t.Tick += (s, e) =>
+            {
+                t.Stop();
+                // 换类型会先淡出再重建正文，滚动必须发生在重建之后，所以这里重新找一次 ScrollViewer
+                var page = _win.FindName("PageEditor") as FrameworkElement;
+                if (page == null) { Console.WriteLine("  NO-EDITOR"); return; }
+                var sv = Find<ScrollViewer>(page);
+                if (sv == null) { Console.WriteLine("  NO-SCROLLVIEWER"); return; }
+                sv.ScrollToEnd();
+                var t2 = new DispatcherTimer();
+                t2.Interval = TimeSpan.FromMilliseconds(120);
+                t2.Tick += (s2, e2) =>
+                {
+                    t2.Stop();
+                    sv.ScrollToEnd();
+                    Console.WriteLine("  editorend " + kind + " extent=" + sv.ExtentHeight + " port=" + sv.ViewportHeight + " off=" + sv.VerticalOffset);
+                };
+                t2.Start();
+            };
+            t.Start();
         }
 
         /// <summary>详情页滚到底，确认「更多操作」卡确实生成。</summary>

@@ -526,11 +526,7 @@
               <RadioButton x:Name="NavFolder" Style="{StaticResource NavItem}" GroupName="nav" Tag="{StaticResource IcoFolder}" Content="启动文件夹"/>
               <RadioButton x:Name="NavTask" Style="{StaticResource NavItem}" GroupName="nav" Tag="{StaticResource IcoRingSmall}" Content="任务计划"/>
               <RadioButton x:Name="NavHosted" Style="{StaticResource NavItem}" GroupName="nav" Tag="{StaticResource IcoDiamond}" Content="软件托管"/>
-              <Border Height="1" Background="{DynamicResource LineBrush}" Margin="18,10,18,10"/>
-              <TextBlock Text="状态筛选" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="18,0,0,6"/>
-              <RadioButton x:Name="NavDisabled" Style="{StaticResource NavItem}" GroupName="nav" Tag="{StaticResource IcoPause}" Content="已禁用"/>
-              <RadioButton x:Name="NavRisk" Style="{StaticResource NavItem}" GroupName="nav" Tag="{StaticResource IcoWarn}" Content="风险提示"/>
-              <RadioButton x:Name="NavMissing" Style="{StaticResource NavItem}" GroupName="nav" Tag="{StaticResource IcoSlash}" Content="文件缺失"/>
+              <!-- 状态筛选只在列表上方的胶囊里做一次：以前侧栏与胶囊各有一套，两边不同步 -->
             </StackPanel>
 
             <!-- 侧栏底部 -->
@@ -676,10 +672,11 @@
 
               <!-- 筛选胶囊 -->
               <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,10">
-                <RadioButton x:Name="ChipAll" Style="{StaticResource Chip}" GroupName="chip" Content="全部" IsChecked="True"/>
+                <RadioButton x:Name="ChipAll" Style="{StaticResource Chip}" GroupName="chip" Content="全部状态" IsChecked="True"/>
                 <RadioButton x:Name="ChipOn" Style="{StaticResource Chip}" GroupName="chip" Content="已启用"/>
                 <RadioButton x:Name="ChipOff" Style="{StaticResource Chip}" GroupName="chip" Content="已禁用"/>
                 <RadioButton x:Name="ChipRisk" Style="{StaticResource Chip}" GroupName="chip" Content="有风险"/>
+                <RadioButton x:Name="ChipMissing" Style="{StaticResource Chip}" GroupName="chip" Content="文件缺失"/>
                 <TextBlock x:Name="CountHint" Foreground="{DynamicResource MutedBrush}" FontSize="12"
                            VerticalAlignment="Center" Margin="8,0,0,0"/>
               </StackPanel>
@@ -764,21 +761,7 @@
                       </Grid>
                     </Border>
                     <DataTemplate.Triggers>
-                      <EventTrigger RoutedEvent="FrameworkElement.Loaded">
-                        <BeginStoryboard>
-                          <Storyboard>
-                            <DoubleAnimation Storyboard.TargetName="slide" Storyboard.TargetProperty="Opacity"
-                                             From="0" To="1" Duration="0:0:0.22"/>
-                            <DoubleAnimation Storyboard.TargetName="slide"
-                                             Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
-                                             From="12" To="0" Duration="0:0:0.26">
-                              <DoubleAnimation.EasingFunction>
-                                <CubicEase EasingMode="EaseOut"/>
-                              </DoubleAnimation.EasingFunction>
-                            </DoubleAnimation>
-                          </Storyboard>
-                        </BeginStoryboard>
-                      </EventTrigger>
+                      <!-- 行内不再各自跑一遍淡入：扫描分三段、每次合并都会重建行，以前就是这里让主界面启动后反复“重新加载” -->
                       <Trigger SourceName="card" Property="IsMouseOver" Value="True">
                         <Setter TargetName="card" Property="Background" Value="{DynamicResource HoverBrush}"/>
                         <Setter TargetName="card" Property="BorderBrush" Value="{DynamicResource LineBrush}"/>

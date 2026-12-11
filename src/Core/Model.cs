@@ -69,6 +69,10 @@ namespace QiDian
         public bool RunAsAdmin { get; set; }
         public string Args { get; set; }
         public string TaskTrigger { get; set; }
+        public string TaskXml { get; set; }       // 任务计划原始 XML，编辑任务时用来回填
+        public TaskSource.TaskOptions TaskOpt { get; set; }   // 任务计划的触发与条件，编辑上述任务时回填
+        public string IconPath { get; set; }       // 快捷方式图标位置（启动文件夹项）
+        public int WindowStyle { get; set; }      // 快捷方式窗口样式：1 正常 / 3 最大化 / 7 最小化
 
         // ---- 状态 ----
         private bool _disabled;

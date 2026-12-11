@@ -466,7 +466,79 @@ namespace QiDian
             d.W.ShowDialog();
         }
 
+        /// <summary>保存启动项时要写进系统的一组属性。默认值就是最简形态，只有用到的字段才需要赋值。</summary>
+        public class EditSpec
+        {
+            public int Kind;
+            public string Name = "";
+            public string Target = "";
+            public string Args = "";
+            public string WorkDir = "";
+            public int Delay;
+            public bool Admin;
+            public bool Enabled = true;
+            public bool Minimized;
+            public bool AtStartup;
+            public bool Shell;
+            public bool Hidden;                 // 托管：完全隐藏窗口
+            public int RetryCount;              // 托管：失败重试次数
+            public int RetrySeconds = 30;       // 托管：重试间隔
+            public string Icon = "";            // 启动文件夹：图标位置
+            public int WindowStyle = 1;         // 启动文件夹：1 正常 / 3 最大化 / 7 最小化
+            public TaskSource.TaskOptions Task = new TaskSource.TaskOptions();
+        }
+
         public static void ApplyCreate(int kind, string name, string target, string args, string workdir, int delay, bool admin, bool enabled, bool minimized = false, bool atStartup = false, bool shell = false)
+        {
+            var sp = new EditSpec();
+            sp.Kind = kind; sp.Name = name; sp.Target = target; sp.Args = args; sp.WorkDir = workdir;
+            sp.Delay = delay; sp.Admin = admin; sp.Enabled = enabled; sp.Minimized = minimized;
+            sp.AtStartup = atStartup; sp.Shell = shell;
+            sp.Task.Trigger = atStartup ? "boot" : "logon";
+            sp.Task.Highest = admin;
+            ApplyCreate(sp);
+        }
+
+        public static void ApplyCreate(EditSpec sp)
+        {
+            int kind = sp.Kind;
+            string name = sp.Name, target = sp.Target, args = sp.Args, workdir = sp.WorkDir;
+            int style = sp.WindowStyle > 1 ? sp.WindowStyle : (sp.Minimized ? 7 : 1);
+            if (sp.Minimized && style == 3) style = 7;
+            name = (name ?? "").Trim();
+            target = (target ?? "").Trim();
+            args = args ?? "";
+            workdir = workdir ?? "";
+            string data = Cmd.Build(target, args);
+            switch (kind)
+            {
+                case 0:
+                    RegistrySource.Write("HKCU", @"Software\Microsoft\Windows\CurrentVersion\Run", name, data);
+                    break;
+                case 1:
+                    if (!Priv.CanLocal && !Priv.Ensure(true)) throw new Exception("写入「所有用户」的注册表需要管理员权限，请在 UAC 提示里点「是」启用提权代理。");
+                    RegistrySource.Write("HKLM", @"Software\Microsoft\Windows\CurrentVersion\Run", name, data);
+                    break;
+                case 2:
+                    if (!FolderSource.Create(false, name, target, args, workdir, style, sp.Icon)) throw new Exception("创建启动文件夹快捷方式失败");
+                    break;
+                case 3:
+                    if (!Priv.CanLocal && !Priv.Ensure(true)) throw new Exception("写入「所有用户」的启动文件夹需要管理员权限，请在 UAC 提示里点「是」启用提权代理。");
+                    if (!FolderSource.Create(true, name, target, args, workdir, style, sp.Icon)) throw new Exception("创建启动文件夹快捷方式失败");
+                    break;
+                case 4:
+                    var o = sp.Task ?? new TaskSource.TaskOptions();
+                    o.Highest = sp.Admin;
+                    var r = TaskSource.Create(name, target, args, workdir, o);
+                    if (r == null || r.ExitCode != 0) throw new Exception("创建任务计划失败：" + (r == null ? "无返回" : r.Err));
+                    break;
+                default:
+                    HostedSource.Add(name, target, args, workdir, sp.Delay, sp.Admin, sp.Minimized, sp.Enabled, sp.Shell, sp.Hidden, sp.RetryCount, sp.RetrySeconds);
+                    break;
+            }
+        }
+
+        public static void ApplyCreateOld(int kind, string name, string target, string args, string workdir, int delay, bool admin, bool enabled, bool minimized = false, bool atStartup = false, bool shell = false)
         {
             string data = Cmd.Build(target, args);
             switch (kind)
@@ -496,6 +568,52 @@ namespace QiDian
         }
 
         public static void ApplyEdit(StartupEntry e, int kind, string name, string target, string args, string workdir, int delay, bool admin, bool minimized = false, bool atStartup = false, bool shell = false)
+        {
+            var sp = new EditSpec();
+            sp.Kind = kind; sp.Name = name; sp.Target = target; sp.Args = args; sp.WorkDir = workdir;
+            sp.Delay = delay; sp.Admin = admin; sp.Minimized = minimized; sp.Shell = shell;
+            sp.Task.Trigger = atStartup ? "boot" : "logon";
+            sp.Task.Highest = admin;
+            ApplyEdit(e, sp);
+        }
+
+        public static void ApplyEdit(StartupEntry e, EditSpec sp)
+        {
+            string name = (sp.Name ?? "").Trim(), target = (sp.Target ?? "").Trim();
+            string args = sp.Args ?? "", workdir = sp.WorkDir ?? "";
+            int style = sp.WindowStyle > 1 ? sp.WindowStyle : (sp.Minimized ? 7 : 1);
+            if (sp.Minimized && style == 3) style = 7;
+            string icon = string.IsNullOrEmpty(sp.Icon) ? (e.IconPath ?? "") : sp.Icon;
+            string data = Cmd.Build(target, args);
+            switch (e.Kind)
+            {
+                case SourceKind.Registry:
+                    if (name != e.RegValue) RegistrySource.Delete(e);
+                    RegistrySource.Write(e.Hive, e.RegKey, name, data);
+                    break;
+                case SourceKind.Folder:
+                    FolderSource.Delete(e);
+                    FolderSource.Create(e.Scope == "系统", name, target, args, workdir, style, icon);
+                    break;
+                case SourceKind.Task:
+                    TaskSource.Delete(e.ItemPath);
+                    var o = sp.Task ?? new TaskSource.TaskOptions();
+                    o.Highest = sp.Admin;
+                    var r = TaskSource.Create(name, target, args, workdir, o);
+                    if (r == null || r.ExitCode != 0) throw new Exception("改写任务计划失败：" + (r == null ? "无返回" : r.Err));
+                    break;
+                default:
+                    var it = HostedSource.Get(e.ItemPath);
+                    if (it == null) throw new Exception("托管项不存在");
+                    it.Name = name; it.Path = target; it.Args = args; it.WorkDir = workdir;
+                    it.Delay = sp.Delay; it.RunAsAdmin = sp.Admin; it.Minimized = sp.Minimized; it.Shell = sp.Shell;
+                    it.Hidden = sp.Hidden; it.RetryCount = sp.RetryCount; it.RetrySeconds = sp.RetrySeconds > 0 ? sp.RetrySeconds : 30;
+                    HostedSource.Update(e.ItemPath, it);
+                    break;
+            }
+        }
+
+        public static void ApplyEditOld(StartupEntry e, int kind, string name, string target, string args, string workdir, int delay, bool admin, bool minimized = false, bool atStartup = false, bool shell = false)
         {
             string data = Cmd.Build(target, args);
             switch (e.Kind)

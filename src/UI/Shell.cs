@@ -29,6 +29,7 @@ namespace QiDian
         bool _scanning;
         int _kindFilter = -1;     // -1 全部 0 注册表 1 文件夹 2 任务 3 托管
         int _stateFilter;         // 0 全部 1 启用 2 禁用 3 风险 4 缺失
+        string _viewSig = "";     // 当前列表的成员签名：成员没变就不重建，免得整列表闪一次
         string _search = "";
         TextBlock _empty;
         public bool DarkTheme { get { return Settings.Current.Dark; } }
@@ -148,24 +149,15 @@ namespace QiDian
             {
                 var rb = kv.Key; int k = kv.Value;
                 if (rb == null) continue;
-                rb.Checked += (s, e) => { _kindFilter = k; _stateFilter = 0; ShowPage(0); SyncChips(); ApplyFilter(); };
+                // 来源与状态是两个互相独立的维度，切来源不清空状态胶囊，切胶囊也不动来源
+                rb.Checked += (s, e) => { _kindFilter = k; ShowPage(0); ApplyFilter(); };
             }
-            var st = new Dictionary<RadioButton, int>();
-            st[Find<RadioButton>("NavDisabled")] = 2;
-            st[Find<RadioButton>("NavRisk")] = 3;
-            st[Find<RadioButton>("NavMissing")] = 4;
-            foreach (var kv in st)
-            {
-                var rb = kv.Key; int k = kv.Value;
-                if (rb == null) continue;
-                rb.Checked += (s, e) => { _stateFilter = k; ShowPage(0); SyncChips(); ApplyFilter(); };
-            }
-
             var chips = new Dictionary<RadioButton, int>();
             chips[Find<RadioButton>("ChipAll")] = 0;
             chips[Find<RadioButton>("ChipOn")] = 1;
             chips[Find<RadioButton>("ChipOff")] = 2;
             chips[Find<RadioButton>("ChipRisk")] = 3;
+            chips[Find<RadioButton>("ChipMissing")] = 4;
             foreach (var kv in chips)
             {
                 var rb = kv.Key; int k = kv.Value;
@@ -396,19 +388,9 @@ namespace QiDian
         {
             var b = Find<Border>(name);
             if (b == null) return;
-            b.MouseLeftButtonUp += (s, e) =>
-            {
-                _kindFilter = kind; _stateFilter = 0;
-                var rb = Find<RadioButton>(kind == 0 ? "NavReg" : kind == 1 ? "NavFolder" : kind == 2 ? "NavTask" : "NavHosted");
-                if (rb != null) rb.IsChecked = true; else { SyncChips(); ApplyFilter(); }
-            };
-            b.MouseEnter += (s, e) => b.Background = Theme.CardHover;
-            b.MouseLeave += (s, e) => b.Background = Theme.Card;
-        }
-
-        void SyncChips()
-        {
-            if (_stateFilter == 0 && _kindFilter >= 0) return;
+            // 统计卡只负责显示数量：侧栏已经有同样的来源筛选，两处都能点等于同一件事做两遍
+            b.Cursor = System.Windows.Input.Cursors.Arrow;
+            b.ToolTip = I18n.T("统计用；筛选请在左侧选来源、在胶囊里选状态");
         }
 
         public void ToggleTheme()
@@ -812,12 +794,20 @@ namespace QiDian
                     || (x.Location ?? "").ToLowerInvariant().Contains(s));
             }
             var list = q.OrderBy(x => (int)x.Kind).ThenBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-            _view.Clear();
-            foreach (var x in list) _view.Add(x);
 
             var hint = Find<TextBlock>("CountHint");
             if (hint != null) hint.Text = list.Count == 0 ? "" : (I18n.T("共") + " " + list.Count + " " + I18n.T("项"));
             if (_empty != null) _empty.Visibility = list.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+            // 扫描分三段，合并任务、补签名、刷新状态行都会再走一次这里；
+            // 每次都 Clear + Add 会把每一行的容器重建一遍，看起来就像「加载动画又放了一次」。
+            var sig = new System.Text.StringBuilder();
+            foreach (var x in list) { sig.Append(x.Id); sig.Append('|'); }
+            string sigText = sig.ToString();
+            if (sigText == _viewSig) return;
+            _viewSig = sigText;
+            _view.Clear();
+            foreach (var x in list) _view.Add(x);
         }
 
         // ================= 操作 =================
@@ -1083,17 +1073,20 @@ namespace QiDian
             if (p == 3) BuildLogPage();
             if (changed)
             {
-                if (p == 0) AnimateIn(list);
+                if (p == 0) AnimateIn(list, false);
                 else if (p == 1) AnimateIn(set);
                 else if (p == 2) AnimateIn(about);
                 else if (p == 3) AnimateIn(log);
             }
         }
 
-        /// <summary>页面切换动画：淡入 + 上浮，跟随动画总开关。</summary>
-        void AnimateIn(FrameworkElement el)
+        /// <summary>页面切换动画：淡入 + 上浮，跟随动画总开关。fade=false 时只上浮——
+        /// 整页（尤其是几十行的列表）做透明度动画会让 WPF 退回软件合成，反而更卡。</summary>
+        void AnimateIn(FrameworkElement el, bool fade = true)
         {
             if (el == null) return;
+            // 启动遮罩还没退场时不要播页面动画：遮罩一淡出，后面的内容正好再演一遍，看着像加载了两次
+            if (!_splashDone) { el.Opacity = 1; var pre = el.RenderTransform as TranslateTransform; if (pre != null) pre.Y = 0; return; }
             var tt = el.RenderTransform as TranslateTransform;
             if (!Settings.Current.Animate)
             {
@@ -1102,10 +1095,16 @@ namespace QiDian
                 return;
             }
             if (tt == null) { tt = new TranslateTransform(); el.RenderTransform = tt; }
+            var dur = TimeSpan.FromMilliseconds(fade ? 230 : 160);
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            if (!fade)
+            {
+                el.Opacity = 1;
+                tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10, 0, dur) { EasingFunction = ease });
+                return;
+            }
             tt.Y = 10;
             el.Opacity = 0;
-            var dur = TimeSpan.FromMilliseconds(230);
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
             el.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, dur) { EasingFunction = ease });
             tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10, 0, dur) { EasingFunction = ease });
         }
@@ -1144,17 +1143,15 @@ namespace QiDian
             {
                 if (p != 0)
                 {
-                    foreach (var n in new string[] { "NavAll", "NavReg", "NavFolder", "NavTask", "NavHosted", "NavDisabled", "NavRisk", "NavMissing" })
+                    foreach (var n in new string[] { "NavAll", "NavReg", "NavFolder", "NavTask", "NavHosted" })
                     {
                         var b = Find<RadioButton>(n);
                         if (b != null && b.IsChecked != false) b.IsChecked = false;
                     }
                     return;
                 }
-                string target = _stateFilter == 2 ? "NavDisabled"
-                    : _stateFilter == 3 ? "NavRisk"
-                    : _stateFilter == 4 ? "NavMissing"
-                    : _kindFilter == 0 ? "NavReg"
+                // 状态筛选住在顶部胶囊里，侧栏只高亮「来源」
+                string target = _kindFilter == 0 ? "NavReg"
                     : _kindFilter == 1 ? "NavFolder"
                     : _kindFilter == 2 ? "NavTask"
                     : _kindFilter == 3 ? "NavHosted"
@@ -1523,6 +1520,13 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.7.0", new string[]
+            {
+                I18n.T("任务计划可配六种触发方式（登录、开机、每天、每周、空闲、解锁），延迟、时刻、星期、联网与电池条件、失败重试、运行时限都能改"),
+                I18n.T("启动文件夹项可以改图标和窗口状态，新建时就写进快捷方式"),
+                I18n.T("软件托管支持完全隐藏窗口与启动失败重试"),
+                I18n.T("统计卡不再承担筛选，来源只看左侧、状态只看胶囊；分阶段扫描不再重建整张列表")
+            });
             AddLog(host, "v1.6.0", new string[]
             {
                 I18n.T("侧栏权限卡不再装成按钮：拿掉假箭头和整块点击，没就绪时右下角只露出一个真正的「启用」按钮"),

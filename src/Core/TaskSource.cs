@@ -160,6 +160,36 @@ namespace QiDian
 
         private const string NS = "http://schemas.microsoft.com/windows/2004/02/mit/task";
 
+        /// <summary>任务计划的可配置项：触发方式、时刻、延迟、隐藏窗口、联网与电池条件、失败重启、运行时限。</summary>
+        public class TaskOptions
+        {
+            public string Trigger = "logon";   // logon / boot / daily / weekly / idle / unlock
+            public int DelaySeconds;           // 登录、开机触发时的延迟
+            public string Time = "09:00";      // 每天/每周的启动时刻
+            public string Days = "1";          // 每周：1=周一 … 7=周日，逗号分隔
+            public bool Hidden;                // 隐藏窗口
+            public bool Network;               // 仅在联网时启动
+            public bool Batteries = true;      // 允许电池供电时启动
+            public bool Wake;                  // 唤醒计算机执行
+            public int RestartMinutes;         // 失败后重试间隔（0 = 不重试）
+            public int RestartCount = 3;
+            public int TimeLimitMinutes;       // 运行时限（0 = 不限）
+            public bool Highest;               // 以最高权限运行
+
+            public static string Label(string trigger)
+            {
+                switch (trigger)
+                {
+                    case "boot": return "开机时";
+                    case "daily": return "每天";
+                    case "weekly": return "每周";
+                    case "idle": return "空闲时";
+                    case "unlock": return "解锁时";
+                    default: return "登录时";
+                }
+            }
+        }
+
         public class TaskInfo
         {
             public string Name;
@@ -168,9 +198,13 @@ namespace QiDian
             public string WorkDir;
             public bool Enabled = true;
             public bool RunAsAdmin;
-            public string Trigger;   // "登录时" / "开机时"
+            public string Trigger;   // 登录时 / 开机时 / 每天 09:00 …（由 TaskOptions 拼出）
             public string Scope;
             public string Author;
+            /// <summary>这一条任务的可配置项，编辑任务时用来回填。</summary>
+            public TaskOptions Options = new TaskOptions();
+            /// <summary>原始 XML，编辑时用来判断能不能原地改。</summary>
+            public string Xml;
         }
 
         /// <summary>把任务 XML 解析成结构化信息。没有登录/开机触发器返回 null。</summary>
@@ -185,13 +219,12 @@ namespace QiDian
                 var ns = new XmlNamespaceManager(doc.NameTable);
                 ns.AddNamespace("t", NS);
 
-                string trigger = null;
-                if (doc.SelectSingleNode("/t:Task/t:Triggers/t:LogonTrigger", ns) != null) trigger = "登录时";
-                else if (doc.SelectSingleNode("/t:Task/t:Triggers/t:BootTrigger", ns) != null) trigger = "开机时";
-                if (trigger == null) return null;
-
                 var info = new TaskInfo();
-                info.Trigger = trigger;
+                info.Xml = xml;
+                // 触发方式交给 ReadOptions：登录/开机/每天/每周/空闲/解锁都认，认不出的不列出
+                var opt = ReadOptions(doc, ns, info);
+                if (opt == null) return null;
+                info.Options = opt;
 
                 var en = doc.SelectSingleNode("/t:Task/t:Settings/t:Enabled", ns);
                 if (en != null)
@@ -216,6 +249,7 @@ namespace QiDian
 
                 var run = doc.SelectSingleNode("/t:Task/t:Principals/t:Principal/t:RunLevel", ns);
                 if (run != null && run.InnerText.IndexOf("Highest", StringComparison.OrdinalIgnoreCase) >= 0) info.RunAsAdmin = true;
+                if (info.Options != null) info.Options.Highest = info.RunAsAdmin;
 
                 var au = doc.SelectSingleNode("/t:Task/t:RegistrationInfo/t:Author", ns);
                 if (au != null) info.Author = au.InnerText.Trim();
@@ -280,6 +314,8 @@ namespace QiDian
                 e.Location = "任务计划" + (string.IsNullOrEmpty(info.Trigger) ? "" : " · " + info.Trigger);
                 e.ItemPath = kv.Key;
                 e.TaskTrigger = info.Trigger;
+                e.TaskXml = info.Xml;
+                e.TaskOpt = info.Options;
                 e.WorkDir = info.WorkDir;
                 e.Args = info.Arguments;
                 e.RunAsAdmin = info.RunAsAdmin;
@@ -322,35 +358,199 @@ namespace QiDian
             return s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");
         }
 
-        /// <summary>创建一个登录时/开机时触发的任务。走 /xml 定义，能精确控制工作目录与提权级别，Win7 同样支持。</summary>
+        /// <summary>ISO8601 时长（PT30S / PT5M / PT1H）读成秒或分钟。</summary>
+        static int ParseIso(string s, bool wantMinutes)
+        {
+            if (string.IsNullOrEmpty(s)) return 0;
+            s = s.Trim().ToUpperInvariant();
+            int total = 0, num = 0;
+            bool has = false;
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                if (c >= '0' && c <= '9') { num = num * 10 + (c - '0'); has = true; continue; }
+                if (c == 'D') { total += num * 1440; num = 0; has = false; }
+                else if (c == 'H') { total += num * 60; num = 0; has = false; }
+                else if (c == 'M') { total += num; num = 0; has = false; }
+                else if (c == 'S') { total += wantMinutes ? num / 60 : num; num = 0; has = false; }
+                else { num = 0; has = false; }
+            }
+            if (has) total += wantMinutes ? num / 60 : num;
+            return total;
+        }
+
+        static string IsoMinutes(int m) { return m <= 0 ? "PT0S" : "PT" + m + "M"; }
+        static string IsoSeconds(int s) { return s <= 0 ? null : "PT" + s + "S"; }
+
+        /// <summary>把 XML 里的触发方式与 Settings 读回成可编辑的选项。</summary>
+        static TaskOptions ReadOptions(XmlDocument doc, XmlNamespaceManager ns, TaskInfo info)
+        {
+            string kind = null;
+            if (doc.SelectSingleNode("/t:Task/t:Triggers/t:LogonTrigger", ns) != null) kind = "logon";
+            else if (doc.SelectSingleNode("/t:Task/t:Triggers/t:BootTrigger", ns) != null) kind = "boot";
+            else if (doc.SelectSingleNode("/t:Task/t:Triggers/t:CalendarTrigger", ns) != null) kind = "calendar";
+            else if (doc.SelectSingleNode("/t:Task/t:Triggers/t:IdleTrigger", ns) != null) kind = "idle";
+            else if (doc.SelectSingleNode("/t:Task/t:Triggers/t:SessionStateChangeTrigger", ns) != null) kind = "unlock";
+            if (kind == null) return null;
+
+            var o = new TaskOptions();
+            string trigPath = kind == "logon" ? "/t:Task/t:Triggers/t:LogonTrigger"
+                : kind == "boot" ? "/t:Task/t:Triggers/t:BootTrigger"
+                : kind == "calendar" ? "/t:Task/t:Triggers/t:CalendarTrigger"
+                : kind == "idle" ? "/t:Task/t:Triggers/t:IdleTrigger"
+                : "/t:Task/t:Triggers/t:SessionStateChangeTrigger";
+
+            var delay = doc.SelectSingleNode(trigPath + "/t:Delay", ns);
+            if (delay != null) o.DelaySeconds = ParseIso(delay.InnerText, false);
+
+            if (kind == "calendar")
+            {
+                var weekly = doc.SelectSingleNode(trigPath + "/t:ScheduleByWeek", ns);
+                o.Trigger = weekly != null ? "weekly" : "daily";
+                if (weekly != null)
+                {
+                    var days = new List<string>();
+                    foreach (XmlNode d in weekly.SelectNodes("t:DaysOfWeek/*", ns))
+                    {
+                        string n = d.LocalName;
+                        if (n == "Monday") days.Add("1");
+                        else if (n == "Tuesday") days.Add("2");
+                        else if (n == "Wednesday") days.Add("3");
+                        else if (n == "Thursday") days.Add("4");
+                        else if (n == "Friday") days.Add("5");
+                        else if (n == "Saturday") days.Add("6");
+                        else if (n == "Sunday") days.Add("7");
+                    }
+                    if (days.Count > 0) o.Days = string.Join(",", days.ToArray());
+                }
+                var start = doc.SelectSingleNode(trigPath + "/t:StartBoundary", ns);
+                if (start != null)
+                {
+                    string v = start.InnerText.Trim();
+                    int ti = v.IndexOf('T');
+                    if (ti >= 0 && v.Length >= ti + 6) o.Time = v.Substring(ti + 1, 5);
+                }
+            }
+            else o.Trigger = kind;
+
+            string st = "/t:Task/t:Settings/";
+            o.Hidden = BoolNode(doc, ns, st + "Hidden", false);
+            o.Network = BoolNode(doc, ns, st + "RunOnlyIfNetworkAvailable", false);
+            o.Wake = BoolNode(doc, ns, st + "WakeToRun", false);
+            o.Batteries = !BoolNode(doc, ns, st + "DisallowStartIfOnBatteries", false);
+            o.TimeLimitMinutes = ParseIso(TextNode(doc, ns, st + "ExecutionTimeLimit"), true);
+            o.RestartMinutes = ParseIso(TextNode(doc, ns, st + "RestartOnFailure/t:Interval"), true);
+            int cnt = 0;
+            if (int.TryParse(TextNode(doc, ns, st + "RestartOnFailure/t:Count"), out cnt) && cnt > 0) o.RestartCount = cnt;
+            o.Highest = info.RunAsAdmin;
+
+            info.Trigger = TriggerLabel(o);
+            return o;
+        }
+
+        static string TextNode(XmlDocument doc, XmlNamespaceManager ns, string path)
+        {
+            var n = doc.SelectSingleNode(path, ns);
+            return n == null ? "" : n.InnerText.Trim();
+        }
+
+        static bool BoolNode(XmlDocument doc, XmlNamespaceManager ns, string path, bool def)
+        {
+            var n = doc.SelectSingleNode(path, ns);
+            if (n == null) return def;
+            bool b;
+            return bool.TryParse(n.InnerText.Trim(), out b) ? b : def;
+        }
+
+        /// <summary>把选项拼成列表里显示的一行，例如「每周 1,3,5 19:00 · 延迟 30 秒」。</summary>
+        public static string TriggerLabel(TaskOptions o)
+        {
+            if (o == null) return "登录时";
+            string label = TaskOptions.Label(o.Trigger);
+            if (o.Trigger == "daily" || o.Trigger == "weekly")
+            {
+                label += " " + (string.IsNullOrEmpty(o.Time) ? "09:00" : o.Time);
+                if (o.Trigger == "weekly" && !string.IsNullOrEmpty(o.Days)) label += " · 周" + o.Days;
+            }
+            else if (o.DelaySeconds > 0)
+                label += " · 延迟 " + (o.DelaySeconds >= 60 ? (o.DelaySeconds / 60) + " 分钟" : o.DelaySeconds + " 秒");
+            return label;
+        }
+
+        /// <summary>创建一个任务。走 /xml 定义，触发方式、延迟、隐藏窗口、联网与电池条件、失败重启、运行时限都能指定。</summary>
         public static ProcResult Create(string name, string exe, string args, string workDir, bool atStartup, bool highest)
         {
+            var o = new TaskOptions();
+            o.Trigger = atStartup ? "boot" : "logon";
+            o.Highest = highest;
+            return Create(name, exe, args, workDir, o);
+        }
+
+        public static ProcResult Create(string name, string exe, string args, string workDir, TaskOptions o)
+        {
+            if (o == null) o = new TaskOptions();
+            // 写任务计划必须要管理员：本进程没有就直接把提权代理拉起来，别让 schtasks 甩一句「拒绝访问」
+            if (!Priv.CanLocal && !Priv.Ensure(true))
+                return new ProcResult { ExitCode = 1, Err = "需要管理员权限：请在 UAC 提示里点「是」启用提权代理。" };
             var sb = new StringBuilder();
             sb.Append("<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n");
             sb.Append("<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n");
             sb.Append("  <RegistrationInfo><Description>由 启点·启动管理器 创建</Description></RegistrationInfo>\r\n");
             sb.Append("  <Triggers>\r\n");
-            sb.Append(atStartup
-                ? "    <BootTrigger><Enabled>true</Enabled></BootTrigger>\r\n"
-                : "    <LogonTrigger><Enabled>true</Enabled></LogonTrigger>\r\n");
+            string delay = IsoSeconds(o.DelaySeconds);
+            if (o.Trigger == "boot")
+            {
+                sb.Append("    <BootTrigger><Enabled>true</Enabled>");
+                if (delay != null) sb.Append("<Delay>").Append(delay).Append("</Delay>");
+                sb.Append("</BootTrigger>\r\n");
+            }
+            else if (o.Trigger == "daily")
+            {
+                sb.Append("    <CalendarTrigger><StartBoundary>2020-01-01T").Append(TimeOf(o)).Append(":00</StartBoundary><Enabled>true</Enabled>");
+                sb.Append("<ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay></CalendarTrigger>\r\n");
+            }
+            else if (o.Trigger == "weekly")
+            {
+                sb.Append("    <CalendarTrigger><StartBoundary>2020-01-01T").Append(TimeOf(o)).Append(":00</StartBoundary><Enabled>true</Enabled>");
+                sb.Append("<ScheduleByWeek><DaysOfWeek>").Append(DaysXml(o.Days)).Append("</DaysOfWeek><WeeksInterval>1</WeeksInterval></ScheduleByWeek></CalendarTrigger>\r\n");
+            }
+            else if (o.Trigger == "idle")
+            {
+                sb.Append("    <IdleTrigger><Enabled>true</Enabled></IdleTrigger>\r\n");
+            }
+            else if (o.Trigger == "unlock")
+            {
+                sb.Append("    <SessionStateChangeTrigger><Enabled>true</Enabled><StateChange>SessionUnlock</StateChange></SessionStateChangeTrigger>\r\n");
+            }
+            else
+            {
+                sb.Append("    <LogonTrigger><Enabled>true</Enabled>");
+                if (delay != null) sb.Append("<Delay>").Append(delay).Append("</Delay>");
+                sb.Append("</LogonTrigger>\r\n");
+            }
             sb.Append("  </Triggers>\r\n");
             sb.Append("  <Principals><Principal id=\"Author\">\r\n");
-            sb.Append(highest ? "    <RunLevel>HighestAvailable</RunLevel>\r\n" : "    <RunLevel>LeastPrivilege</RunLevel>\r\n");
+            sb.Append(o.Highest ? "    <RunLevel>HighestAvailable</RunLevel>\r\n" : "    <RunLevel>LeastPrivilege</RunLevel>\r\n");
             sb.Append("  </Principal></Principals>\r\n");
             sb.Append("  <Settings>\r\n");
             sb.Append("    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\r\n");
-            sb.Append("    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\r\n");
-            sb.Append("    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\r\n");
+            sb.Append(o.Batteries ? "    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\r\n" : "    <DisallowStartIfOnBatteries>true</DisallowStartIfOnBatteries>\r\n");
+            sb.Append(o.Batteries ? "    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\r\n" : "    <StopIfGoingOnBatteries>true</StopIfGoingOnBatteries>\r\n");
             sb.Append("    <AllowHardTerminate>true</AllowHardTerminate>\r\n");
             sb.Append("    <StartWhenAvailable>false</StartWhenAvailable>\r\n");
-            sb.Append("    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>\r\n");
+            sb.Append(o.Network ? "    <RunOnlyIfNetworkAvailable>true</RunOnlyIfNetworkAvailable>\r\n" : "    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>\r\n");
             sb.Append("    <IdleSettings><StopOnIdleEnd>false</StopOnIdleEnd><RestartOnIdle>false</RestartOnIdle></IdleSettings>\r\n");
             sb.Append("    <AllowStartOnDemand>true</AllowStartOnDemand>\r\n");
             sb.Append("    <Enabled>true</Enabled>\r\n");
-            sb.Append("    <Hidden>false</Hidden>\r\n");
-            sb.Append("    <RunOnlyIfIdle>false</RunOnlyIfIdle>\r\n");
-            sb.Append("    <WakeToRun>false</WakeToRun>\r\n");
-            sb.Append("    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\r\n");
+            sb.Append(o.Hidden ? "    <Hidden>true</Hidden>\r\n" : "    <Hidden>false</Hidden>\r\n");
+            sb.Append(o.Trigger == "idle" ? "    <RunOnlyIfIdle>true</RunOnlyIfIdle>\r\n" : "    <RunOnlyIfIdle>false</RunOnlyIfIdle>\r\n");
+            sb.Append(o.Wake ? "    <WakeToRun>true</WakeToRun>\r\n" : "    <WakeToRun>false</WakeToRun>\r\n");
+            sb.Append("    <ExecutionTimeLimit>").Append(IsoMinutes(o.TimeLimitMinutes)).Append("</ExecutionTimeLimit>\r\n");
+            if (o.RestartMinutes > 0)
+            {
+                sb.Append("    <RestartOnFailure><Interval>PT").Append(o.RestartMinutes).Append("M</Interval><Count>");
+                sb.Append(o.RestartCount > 0 ? o.RestartCount : 3).Append("</Count></RestartOnFailure>\r\n");
+            }
             sb.Append("    <Priority>7</Priority>\r\n");
             sb.Append("  </Settings>\r\n");
             sb.Append("  <Actions Context=\"Author\">\r\n");
@@ -366,8 +566,7 @@ namespace QiDian
             try
             {
                 File.WriteAllText(tmp, sb.ToString(), new UnicodeEncoding(false, true));
-                var r = Run("/create /tn \"" + name + "\" /xml \"" + tmp + "\" /f", 25000);
-                return r;
+                return Run("/create /tn \"" + name + "\" /xml \"" + tmp + "\" /f", 25000);
             }
             catch (Exception ex)
             {
@@ -380,6 +579,40 @@ namespace QiDian
             {
                 try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
             }
+        }
+
+        static string TimeOf(TaskOptions o)
+        {
+            string s = o.Time;
+            if (string.IsNullOrEmpty(s)) return "09:00";
+            int c = s.IndexOf(':');
+            if (c <= 0) return "09:00";
+            int h, m;
+            if (!int.TryParse(s.Substring(0, c), out h)) return "09:00";
+            if (!int.TryParse(s.Substring(c + 1), out m)) m = 0;
+            if (h < 0 || h > 23) h = 9;
+            if (m < 0 || m > 59) m = 0;
+            return h.ToString("00") + ":" + m.ToString("00");
+        }
+
+        static string DaysXml(string days)
+        {
+            string[] names = { "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" };
+            var used = new bool[7];
+            if (!string.IsNullOrEmpty(days))
+            {
+                foreach (var part in days.Split(','))
+                {
+                    int n;
+                    if (int.TryParse(part.Trim(), out n) && n >= 1 && n <= 7) used[n - 1] = true;
+                }
+            }
+            bool any = false;
+            for (int i = 0; i < used.Length; i++) if (used[i]) { any = true; break; }
+            if (!any) used[0] = true;
+            var sb = new StringBuilder();
+            for (int i = 0; i < 7; i++) if (used[i]) sb.Append("<").Append(names[i]).Append("/>");
+            return sb.ToString();
         }
     }
 }
