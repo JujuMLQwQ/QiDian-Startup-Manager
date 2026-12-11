@@ -2051,6 +2051,14 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.14.0", new string[]
+            {
+                I18n.T("启动耗时改为实测：优先读系统诊断日志里的真实开机秒数，读不到才退回「系统已运行」；提权代理只回传数值，缓存由主程序落盘。"),
+                I18n.T("启动影响估算更贴近实际：程序体积之外还看数字签名与下载/临时目录，托管项改为取最近几次实测启动耗时的平均值。"),
+                I18n.T("新增第五类来源「服务」：开机自动启动的 Windows 服务与注册表、启动文件夹、任务计划、软件托管并列显示，统计卡扩成六张。"),
+                I18n.T("系统服务只能逐项调整启动类型（自动 ↔ 手动），关键服务已锁定且停用需二次确认；启点不删除服务、不批量启停服务。"),
+                I18n.T("第五种分类色与五语文案同步，深浅主题切换也能正确重绑；自 v1.14.0 起由 DeepSeek 与 WorkBuddy 共同维护。")
+            });
             AddLog(host, "v1.13.1", new string[]
             {
                 I18n.T("关于页与 README 的署名改成具体模型名：DeepSeek（Little Code Sauce）"),

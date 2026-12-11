@@ -4,6 +4,18 @@
 
 ---
 
+## v1.14.0 启动耗时实测与系统服务分类
+
+首个由 **DeepSeek 与 WorkBuddy 共同推进**的版本，包含路线图 P0-1、P0-2 两项任务。
+
+- **启动耗时实测（P0-1）**：`BootStats` 优先读系统「诊断-性能」日志 EventID=100 的开机耗时，写入 `AppPaths.DataDir/boottime.txt`（格式 `<毫秒>|<ticks>`，便携版随 exe 走 `QiDianData`）；读不到才退回「系统已运行」。提权代理新增只读命令 `boot.time`，只回传数值、由主程序落盘，不新开 UAC 路径；启动时与点击统计卡都会触发 `RefreshAsync`。普通权限直读 EventLog 失败属预期降级，界面静默显示兜底值，不弹错。
+- **启动影响估算**：`Model.ImpactScore` 从「只看体积」升级为体积 + Authenticode 签名 + 慢启动目录（Temp / Downloads）加权；托管项历史改用独立的 append-only `launchms.txt`，`LaunchMs` 取最近 5 次实测均值，避开 v1.12.1 因 `settings.json` 多进程快照互相覆盖而删掉 `boots.txt` 的坑。
+- **第五类来源「系统服务」（P0-2）**：新增 `src/Core/ServiceSource.cs`。全程读写 `HKLM\SYSTEM\CurrentControlSet\Services\<name>\Start`（2 自动 / 3 手动 / 4 禁用），`Type & 0x30` 排除驱动，**不用 .NET 4.6.1 才有的 `ServiceController.StartType`**，`build.sh` 引用列表不变，兼容底线仍是 Win7 SP1 + .NET 4.x。
+- **服务的安全边界**：只把自动改成手动，绝不删服务、不设禁用、不执行 `sc.exe`；`svc.start` 是白名单式 broker 命令，服务名经 `ValidName` 校验，关键服务白名单在 `SetEnabled`、broker `ApplySet`、`Shell.ApplyFilter` 三处校验（防止 `entries.json` 解锁覆盖），停用前二次确认。被启点改过的服务记在独立 `services.txt`，不进 `settings.json`。服务项禁运行、禁删除、不参与批量，编辑器与详情页屏蔽不适用动作。
+- **分类色与界面**：`Theme.Accent4`（深 `#34D8C0` / 浅 `#1E9E90`）贯通 `Theme.cs`、XAML `Accent4Brush`、`BindThemeResources` 与 `SwapTheme`；统计卡扩成六列，侧栏加「服务」筛选；`SourceKind.Service` 相关 switch 全部显式化，修掉 `default` 兜底把服务当托管项操作的隐患；`Enricher` 不再对空 `ImagePath` 的服务误报「文件缺失 / 建议删除」。
+- **五语与自检**：I18n 新增 22 条五语词条，`SelfTest` 新增 8 条纯函数断言（服务名校验、关键服务白名单、分类文本与第五色）；`--selftest` 共 72 项断言。
+- **验证**：编译零错误；`--selftest-pure` 19/19；`--selftest` 70 通过 / 1 失败 / 1 跳过（唯一失败为沙箱禁用 `schtasks.exe` 导致任务计划枚举为空，属环境限制）；`--shot` 真实启动 WPF 窗口，六列统计卡渲染正常，服务卡扫描到 93 个自动服务，第五色像素实测 `#34D8C0`；运行前后 HKLM 897 个服务键 `Start` 值 SHA-256 快照一致（`STATE_UNCHANGED=True`）；日志无 `[EX]`、无自检残留。
+
 ## v1.13.1 署名写具体模型名
 
 - **署名**：关于页作者卡、详情字段与 README 落款原来写的是「AI 助手」，换成 **DeepSeek（Little Code Sauce）**；对应五语词条一并更新，历史更新日志里同一句也同步成 DeepSeek。

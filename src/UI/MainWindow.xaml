@@ -1413,7 +1413,8 @@
               </Grid>
             </Border>
             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-              <TextBlock x:Name="LogCount" Text="" FontSize="11" Margin="12,0,10,0" FontFamily="{StaticResource FontMono}"
+              <!-- MinWidth 给五语最长计数留余量：en 的 "7 entries" / ru 的 "7 записей" 曾被 Grid 挤掉 4 px -->
+              <TextBlock x:Name="LogCount" Text="" FontSize="11" Margin="12,0,10,0" MinWidth="64" FontFamily="{StaticResource FontMono}"
                          Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
               <Button x:Name="BtnLogFollow" Style="{StaticResource GhostBtn}" Content="跟随最新" FontSize="11.5" Padding="10,4"/>
             </StackPanel>

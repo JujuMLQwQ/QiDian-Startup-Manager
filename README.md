@@ -1,8 +1,8 @@
 # 启点 · 启动管理器（QiDian Startup Manager）
 
-Windows 自启动项目的统一管理器。系统自带的启动位置很分散——注册表 Run 键、启动文件夹、任务计划的登录/开机触发——本程序把这三类全部收进同一个列表，并在其上增加**第四类起点：软件托管**（由启点自己的守护进程按你设定的延迟顺序拉起程序）。
+Windows 自启动项目的统一管理器。系统自带的启动位置很分散——注册表 Run 键、启动文件夹、任务计划的登录/开机触发、开机自动启动的 Windows 服务——本程序把它们全部收进同一个列表，并在其上增加**第五类起点：软件托管**（由启点自己的守护进程按你设定的延迟顺序拉起程序）。
 
-> 版本 1.13.1 · 单文件 exe · 无第三方依赖 · 支持 Windows 7 SP1 / 8 / 8.1 / 10 / 11 · 内置简体中文 / English / 日本語 / 한국어 / Русский
+> 版本 1.14.0 · 单文件 exe · 无第三方依赖 · 支持 Windows 7 SP1 / 8 / 8.1 / 10 / 11 · 内置简体中文 / English / 日本語 / 한국어 / Русский
 
 [![Release](https://img.shields.io/github/v/release/JujuMLQwQ/QiDian-Startup-Manager?color=7C5CFF&label=release)](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/JujuMLQwQ/QiDian-Startup-Manager/total?color=3BA55D&label=downloads)](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/releases)
@@ -25,13 +25,14 @@ Windows 自启动项目的统一管理器。系统自带的启动位置很分散
 
 ![主界面（English）](_probe/en/page_list.png)
 
-## 四类起点
+## 五类起点
 
 | 类别 | 覆盖范围 | 说明 |
 | --- | --- | --- |
 | 注册表 | HKCU / HKLM 的 Run、RunOnce，HKLM Wow6432Node 的 Run/RunOnce，以及 Policies\\Explorer\\Run | 绝大多数安装器的默认做法 |
 | 启动文件夹 | 用户启动文件夹、公共启动文件夹 | 解析 .lnk 的目标与参数，.url 读取网址 |
 | 任务计划 | 登录触发、开机触发 | 通过 schtasks /query /xml 读取定义 |
+| 服务 | HKLM 服务键里设为自动启动的 Windows 服务 | 只读枚举；可逐项把启动类型在「自动 / 手动」间切换，关键服务已锁定，不删除、不批量操作 |
 | 软件托管 | 启点自己的 hosted.json 加 --daemon 守护进程 | 每个程序独立延迟，避免开机抢资源 |
 
 ## 真的在「管理」，不只是添加
@@ -40,25 +41,25 @@ Windows 自启动项目的统一管理器。系统自带的启动位置很分散
 - **编辑**：名称、命令行、工作目录、延迟、是否管理员运行、触发方式（登录/开机）都可改；托管项直接改托管清单。
 - **删除**：注册表值、快捷方式文件、计划任务分别按各自语义删除，删除前确认可关。
 - **立即运行**、**打开文件位置**、**复制命令行**、**查看详情**（发布者、数字签名状态、文件大小、修改时间、风险评分与理由）。
-- **检索与筛选**：全文搜索 + 来源筛选（四类）+ 状态筛选（已禁用 / 有风险 / 文件缺失）+ 统计卡。
+- **检索与筛选**：全文搜索 + 来源筛选（五类）+ 状态筛选（已禁用 / 有风险 / 文件缺失）+ 统计卡。
 - **风险提示**：文件不存在判高风险，位于临时/下载目录判中风险，无签名可执行文件判低风险。
 - **托盘常驻**：关闭窗口 / 最小化可分别收进托盘，托盘菜单跟随主题（v1.3.4 自绘圆角菜单），可一键启停自启与管理常驻。
 - **日志与备份**：qidian.log 记录每次写入/删除，备份与隔离区目录随时可打开。
 
 ## 界面
 
-WPF 自绘无边框窗口，深浅双主题运行时切换（不重启）：自绘标题栏、侧栏来源/状态筛选、四张统计卡、筛选胶囊、行内状态胶囊与图标列。图标从目标 exe 提取，签名经 WinVerifyTrust 校验。设置、编辑、详情等对话框与主界面同一套配色，暗色下不闪白。
+WPF 自绘无边框窗口，深浅双主题运行时切换（不重启）：自绘标题栏、侧栏来源/状态筛选、六张统计卡、筛选胶囊、行内状态胶囊与图标列。图标从目标 exe 提取，签名经 WinVerifyTrust 校验。设置、编辑、详情等对话框与主界面同一套配色，暗色下不闪白。
 
 ## 更新
 
-当前 **v1.13.1**：署名写具体模型名——关于页与 README 里原来那句「AI 助手」换成 **DeepSeek（Little Code Sauce）**；README 顶部补一枚构建状态徽章，CI 红绿一眼可见。
+当前 **v1.14.0**：两个大件——**启动耗时实测**（读系统诊断日志里的真实开机秒数，读不到才显示「系统已运行」；启动影响估算同步升级为体积 + 签名 + 慢启动目录的加权分）与**系统服务分类**（开机自动启动的 Windows 服务成为第五类来源，统计卡扩成六张、侧栏多一项「服务」筛选）。服务只能逐项把启动类型在「自动 / 手动」之间切换，关键系统服务已锁定且停用需二次确认；启点不删除服务、不批量启停服务。这也是 **DeepSeek 与 WorkBuddy 共同推进**的第一个版本。
 
-上一版 **v1.13.0**：三项能力加一轮体检——启动项可以填分组并在列表上方按组筛选，选中一个具体组还能整组启用 / 禁用；列表多出「启动影响」排序（托管项按实测启动耗时，其它三类按程序体积估算）；列表支持 Ctrl / Shift 多选与批量启用、禁用，上了保护的条目自动跳过。细节上统一了按钮圆角（一律 8 px）与动画曲线（CubicEase），编译零警告；仓库接上 GitHub Actions，每次推送自动编译并跑纯函数自检。
+上一版 **v1.13.1**：署名写具体模型名——关于页与 README 里原来那句「AI 助手」换成 **DeepSeek（Little Code Sauce）**；README 顶部补一枚构建状态徽章，CI 红绿一眼可见。
 
 | 版本 | 主要变化 |
 | --- | --- |
+| v1.14.0 | 启动耗时实测与启动影响估算；新增第五类来源「服务」与六张统计卡；关键服务白名单与停用二次确认；DeepSeek + WorkBuddy 共同维护 |
 | v1.13.1 | 署名改为具体模型名 DeepSeek（Little Code Sauce）；README 加构建状态徽章 |
-| v1.13.0 | 启动项分组与整组启停；启动影响排序；Ctrl / Shift 多选批量启停；圆角与缓动统一；GitHub Actions 自动构建 + 自检 |
 
 更早的版本变化见 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -111,7 +112,7 @@ MIT License，全文见 [LICENSE](LICENSE)。可以自由使用、修改、分�
 
 **设计与实现**：DeepSeek（Little Code Sauce） · WorkBuddy · **测试与验收**：JujuMLQwQ
 
-> v1.13.1 及之前由 DeepSeek 独立完成；后续版本由 DeepSeek 与 WorkBuddy 共同推进，JujuMLQwQ 负责测试与验收。
+> v1.13.1 及之前由 DeepSeek 独立完成；v1.14.0 起由 DeepSeek 与 WorkBuddy 共同推进，JujuMLQwQ 负责测试与验收。
 
 项目主页：[GitHub](https://github.com/JujuMLQwQ) · jujuawa@qq.com · [B 站](https://space.bilibili.com/1756877573)
 
