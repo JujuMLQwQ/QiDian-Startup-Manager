@@ -30,6 +30,28 @@ namespace QiDian
 
         // ---- 身份 ----
         public string Id { get; set; }
+
+        // ---- 自定义属性：存在 entries.json，扫描后由 Shell 回填 ----
+        string _note, _tag;
+        bool _locked;
+        public string Note
+        {
+            get { return _note; }
+            set { if (_note == value) return; _note = value; Notify("Note"); }
+        }
+        public string Tag
+        {
+            get { return _tag; }
+            set { if (_tag == value) return; _tag = value; Notify("Tag"); Notify("TagText"); Notify("TagVisibility"); Notify("DetailLine"); }
+        }
+        public bool Locked
+        {
+            get { return _locked; }
+            set { if (_locked == value) return; _locked = value; Notify("Locked"); Notify("LockText"); Notify("DetailLine"); }
+        }
+        public string TagText { get { return string.IsNullOrEmpty(_tag) ? "" : "#" + _tag; } }
+        public System.Windows.Visibility TagVisibility { get { return string.IsNullOrEmpty(_tag) ? System.Windows.Visibility.Collapsed : System.Windows.Visibility.Visible; } }
+        public string LockText { get { return I18n.T("已保护"); } }
         public string Name { get; set; }
         public string Command { get; set; }
         public string Location { get; set; }
@@ -151,6 +173,8 @@ namespace QiDian
                 string s = KindText + " · " + I18n.T(Scope);
                 if (!string.IsNullOrEmpty(TaskTrigger)) s += " · " + I18n.T(TaskTrigger);
                 else if (Delay > 0) s += " · " + I18n.T("延迟") + " " + Delay + " " + I18n.T("秒");
+                if (!string.IsNullOrEmpty(_tag)) s += " · #" + _tag;
+                if (_locked) s += " · " + I18n.T("已保护");
                 return s;
             }
         }

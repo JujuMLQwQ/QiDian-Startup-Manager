@@ -43,6 +43,7 @@ namespace QiDian
                     return;
                 }
                 AppPaths.Log("提权代理启动 pid=" + Process.GetCurrentProcess().Id);
+                EnsureLogonTask();
                 while (!_stopping)
                 {
                     NamedPipeServerStream srv = null;
@@ -455,6 +456,29 @@ namespace QiDian
             }
             AppPaths.Log("提权代理启动超时");
             return false;
+        }
+
+        /// <summary>
+        /// 代理一起来就把「登录时以最高权限拉起自己」的任务补好：没建过就建，路径换了或参数还是旧的
+        /// --minimized 就重写。用户只在第一次给一次 UAC，之后开机就是管理员代理在等了。
+        /// </summary>
+        static void EnsureLogonTask()
+        {
+            try
+            {
+                if (!SelfStart.IsTaskInstalled())
+                {
+                    AppPaths.Log(SelfStart.CreateTask() ? "提权代理：已登记登录任务" : "提权代理：登记登录任务失败");
+                    return;
+                }
+                string cmd = SelfStart.TaskCommand();
+                string args = SelfStart.TaskArgsValue();
+                if (SelfStart.TaskMatchesExe(cmd) && SelfStart.TaskMatchesArgs()) return;
+                bool done = SelfStart.CreateTask();
+                AppPaths.Log("提权代理：登录任务已重写为 " + AppPaths.ExePath + " " + SelfStart.TaskArgs
+                    + "（原为 " + cmd + " " + args + "）→ " + done);
+            }
+            catch (Exception ex) { AppPaths.Log(ex, "提权代理 登记登录任务"); }
         }
     }
 }

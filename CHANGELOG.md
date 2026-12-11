@@ -4,6 +4,14 @@
 
 ---
 
+## v1.5.0 新增
+
+- **原生窗口动画**：删掉 1.4 的逐帧 SetWindowPos 手绘（12 帧 × 15 ms），最大化 / 还原直接切 WindowState，过渡交给 DWM；窗口本来就挂着 WindowChrome，所以是真框架窗口，动画与系统一致，长按拖动标题栏也不再和动画抢窗口。双击标题栏恢复系统默认行为（CaptionHeight = 46 → HTCAPTION → SC_MAXIMIZE）。关掉「动画」设置时用 DwmSetWindowAttribute(DWMWA_TRANSITIONS_FORCEDISABLED = 3) 一次性关掉系统过渡。
+- **提权全自动**：启动时 Shell.AutoBroker() 先在后台判断——代理已在线就直接刷新卡片；登录任务路径与参数都对，用 schtasks /run 让它静默拉起代理（无 UAC）；只有便携版第一次运行（还没登记任务）才弹一次 UAC，用户取消就保持普通权限，卡片仍可手点重试。Settings.AutoBroker（默认开）可关。
+- **代理自修登录任务**：Broker.EnsureLogonTask() 在代理进程起来后立即核对计划任务：不存在就建，路径或参数不是 --broker 就重写，并把「原为 X Y」写进 qidian.log。于是首次 UAC 之后，开机就是提权代理在等。
+- **自定义属性**：新增 entries.json（EntryMeta），按 StartupEntry.Id 存备注、标签和保护锁。标签以 #标签 追加到列表副行，上锁的条目显示「· 已保护」并禁止启用 / 禁用 / 删除（详情页可解）。详情页新增「自定义属性」卡：备注、标签两个输入框 + 保护开关 + 保存，即时写盘并刷新列表。
+- **一键转托管**：注册表与启动文件夹项在详情页多出「转换启动方式 → 转为软件托管」。转换时按原命令新建托管项（HostedSource.Add），登记 --daemon 守护，再把原条目禁用，命令本身不变；从此可设延迟、管理员运行与最小化。
+
 ## v1.4.2 修复
 
 - **登录任务改拉代理**：1.4.1 及以前建的计划任务参数是 `--minimized`，跑起来是个静默的管理员窗口，不是命名管道代理。现在 `SelfStart.TaskArgs` 统一为 `--broker`，任务参数与路径任一不符就重建。

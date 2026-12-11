@@ -27,10 +27,6 @@ namespace QiDian
         readonly ObservableCollection<StartupEntry> _view = new ObservableCollection<StartupEntry>();
         ScanResult _last;
         bool _scanning;
-        bool _animWin;                    // 正在逐帧跑最大化 / 还原，期间忽略再次点击
-        System.Windows.Threading.DispatcherTimer _animTimer;
-        RECT _normalRect;                 // 进最大化之前的普通态矩形（像素）
-        bool _hasNormalRect;
         int _kindFilter = -1;     // -1 全部 0 注册表 1 文件夹 2 任务 3 托管
         int _stateFilter;         // 0 全部 1 启用 2 禁用 3 风险 4 缺失
         string _search = "";
@@ -95,6 +91,7 @@ namespace QiDian
             if (splashLogo != null) splashLogo.Content = Logo.Icon(64);
             ApplyWindowChrome();
             _win.Dispatcher.BeginInvoke(new Action(ApplyNativeCorner), DispatcherPriority.Loaded);
+            _win.Dispatcher.BeginInvoke(new Action(delegate { ApplyWindowTransitions(Settings.Current.Animate); }), DispatcherPriority.Loaded);
             var aboutLogo = Find<ContentControl>("AboutLogo");
             if (aboutLogo != null) aboutLogo.Content = Logo.Icon(52);
 
@@ -196,7 +193,7 @@ namespace QiDian
 
             // 提权入口全局只留侧栏这一张卡片，设置页不再放第二个「管理员开关」。
             // 代理没在线时卡片自己会变成可点的一次性 UAC 入口（文案与箭头由 RefreshAdminCard 管）。
-            if (!privReady && SelfStart.IsTaskInstalled()) TryRunBrokerTask();
+            if (!privReady) AutoBroker();
 
             var tabInfo = Find<RadioButton>("TabInfo");
             if (tabInfo != null) tabInfo.Checked += (s, e) => ShowAboutTab(0);
@@ -209,9 +206,8 @@ namespace QiDian
             var gh = Find<Button>("BtnOpenGithub");
             if (gh != null) gh.Click += (s, e) => OpenUrl(RepoUrl);
 
-            _win.StateChanged += (s, e) => { UpdateChromeMargin(); AnimateWindowState(); };
+            _win.StateChanged += (s, e) => { UpdateChromeMargin(); };
             _win.Closing += (s, e) => { SaveWindowState(); };
-            HookCaptionDoubleClick();
 
             var vb = Find<TextBlock>("VersionBadge");
             if (vb != null) vb.Text = "v" + App.Version + (AppPaths.Portable ? " · " + I18n.T("便携") : "");
@@ -267,170 +263,74 @@ namespace QiDian
             if (chrome != null) chrome.CornerRadius = new CornerRadius(0);
         }
 
-        /// <summary>最大化 / 还原的过渡：窗口内容淡入，避免尺寸跳变后的硬切。</summary>
-        void AnimateWindowState()
-        {
-            if (!Settings.Current.Animate) return;
-            var target = _win.Content as FrameworkElement;
-            if (target == null) return;
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-            var dur = TimeSpan.FromMilliseconds(170);
-            target.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0.82, 1, dur) { EasingFunction = ease });
-        }
-
-        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-        struct RECT { public int L, T, R, B; }
-
-        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-        struct MONITORINFO { public int cbSize; public RECT Monitor; public RECT Work; public int Flags; }
-
-        [System.Runtime.InteropServices.DllImport("user32.dll")]
-        static extern bool GetWindowRect(IntPtr hWnd, out RECT r);
-
-        [System.Runtime.InteropServices.DllImport("user32.dll")]
-        static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
-
-        [System.Runtime.InteropServices.DllImport("user32.dll")]
-        static extern IntPtr MonitorFromWindow(IntPtr hWnd, uint flags);
-
-        [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
-        static extern bool GetMonitorInfo(IntPtr mon, ref MONITORINFO mi);
-
-        /// <summary>最大化 / 还原走逐帧改窗口矩形，系统那条「一帧跳过去」的硬切就没有了。</summary>
-        void ToggleMaximize()
-        {
-            if (_animWin) return;
-            var h = new System.Windows.Interop.WindowInteropHelper(_win).Handle;
-            if (h == IntPtr.Zero) return;
-
-            if (!Settings.Current.Animate)
-            {
-                _win.WindowState = _win.WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
-                return;
-            }
-
-            RECT from;
-            if (!GetWindowRect(h, out from)) return;
-
-            if (_win.WindowState == WindowState.Maximized)
-            {
-                // 还原目标：优先用自己记下的普通态矩形。动画期间窗口一直处于 Normal，
-                // WPF 的 RestoreBounds 会被这串 SetWindowPos 改写成接近全屏的尺寸，不能信。
-                RECT to;
-                if (_hasNormalRect && _normalRect.R - _normalRect.L > 300 && _normalRect.B - _normalRect.T > 200)
-                {
-                    to = _normalRect;
-                }
-                else
-                {
-                    var rb = _win.RestoreBounds;
-                    if (rb.Width < 200 || rb.Height < 200) { _win.WindowState = WindowState.Normal; return; }
-                    double sx = 1, sy = 1;
-                    var ps = PresentationSource.FromVisual(_win);
-                    if (ps != null && ps.CompositionTarget != null)
-                    {
-                        var m = ps.CompositionTarget.TransformToDevice;
-                        sx = m.M11; sy = m.M22;
-                    }
-                    to = new RECT
-                    {
-                        L = (int)Math.Round(rb.Left * sx),
-                        T = (int)Math.Round(rb.Top * sy),
-                        R = (int)Math.Round((rb.Left + rb.Width) * sx),
-                        B = (int)Math.Round((rb.Top + rb.Height) * sy)
-                    };
-                }
-                _hasNormalRect = false;
-                // 先切回普通态（WPF 会立刻按普通尺寸摆放），紧接着钉回最大化矩形，避免露一帧
-                _win.WindowState = WindowState.Normal;
-                MovePx(h, from);
-                AnimateRect(h, from, to, null);
-            }
-            else
-            {
-                var to = WorkAreaPx(h);
-                if (to.R - to.L < 200 || to.B - to.T < 200) { _win.WindowState = WindowState.Maximized; return; }
-                _normalRect = from;          // 先记好，还原时就照这个矩形回来
-                _hasNormalRect = true;
-                AnimateRect(h, from, to, delegate { _win.WindowState = WindowState.Maximized; });
-            }
-        }
-
-        /// <summary>12 帧 × 15ms 的 ease-out 收放，比系统动画轻，长任务也不会堆积。</summary>
-        void AnimateRect(IntPtr h, RECT from, RECT to, Action done)
-        {
-            if (_animTimer != null) { _animTimer.Stop(); _animTimer = null; }
-            _animWin = true;
-            int frame = 0;
-            const int total = 12;
-            _animTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(15) };
-            _animTimer.Tick += delegate
-            {
-                frame++;
-                double t = Math.Min(1.0, (double)frame / total);
-                double k = 1 - (1 - t) * (1 - t);
-                var r = new RECT
-                {
-                    L = from.L + (int)Math.Round((to.L - from.L) * k),
-                    T = from.T + (int)Math.Round((to.T - from.T) * k),
-                    R = from.R + (int)Math.Round((to.R - from.R) * k),
-                    B = from.B + (int)Math.Round((to.B - from.B) * k)
-                };
-                MovePx(h, r);
-                if (frame >= total)
-                {
-                    _animTimer.Stop();
-                    _animTimer = null;
-                    _animWin = false;
-                    if (done != null) done();
-                }
-            };
-            _animTimer.Start();
-        }
-
-        static void MovePx(IntPtr h, RECT r)
-        {
-            const uint SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010;
-            SetWindowPos(h, IntPtr.Zero, r.L, r.T, Math.Max(100, r.R - r.L), Math.Max(100, r.B - r.T), SWP_NOZORDER | SWP_NOACTIVATE);
-        }
-
-        RECT WorkAreaPx(IntPtr h)
-        {
-            var mi = new MONITORINFO();
-            mi.cbSize = System.Runtime.InteropServices.Marshal.SizeOf(mi);
-            var mon = MonitorFromWindow(h, 2);   // MONITOR_DEFAULTTONEAREST
-            if (mon != IntPtr.Zero && GetMonitorInfo(mon, ref mi)) return mi.Work;
-            var wa = System.Windows.SystemParameters.WorkArea;
-            return new RECT { L = (int)wa.Left, T = (int)wa.Top, R = (int)wa.Right, B = (int)wa.Bottom };
-        }
-
-        const int WM_NCLBUTTONDBLCLK = 0x00A3;
-        const int HTCAPTION = 2;
-
-        /// <summary>双击标题栏也走同一条动画，不再闪一下。</summary>
-        void HookCaptionDoubleClick()
+        /// <summary>
+        /// 窗口过渡开关。动画总开关关掉时（截图、低配机），把系统的最大化/还原过渡一并禁用，
+        /// 免得界面其它动效停了、窗口还在自己缩放。
+        /// </summary>
+        void ApplyWindowTransitions(bool enabled)
         {
             try
             {
-                var h = new System.Windows.Interop.WindowInteropHelper(_win).Handle;
-                if (h == IntPtr.Zero) return;
-                var src = System.Windows.Interop.HwndSource.FromHwnd(h);
-                if (src != null) src.AddHook(CaptionProc);
+                var helper = new System.Windows.Interop.WindowInteropHelper(_win);
+                IntPtr hwnd = helper.Handle;
+                if (hwnd == IntPtr.Zero) return;
+                int off = enabled ? 0 : 1;
+                DwmSetWindowAttribute(hwnd, 3, ref off, sizeof(int));   // DWMWA_TRANSITIONS_FORCEDISABLED
             }
-            catch (Exception ex) { AppPaths.Log(ex, "挂钩双击标题栏"); }
+            catch (Exception ex) { AppPaths.Log(ex, "窗口过渡"); }
         }
 
-        IntPtr CaptionProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        /// <summary>
+        /// 最大化 / 还原直接切 WindowState：窗口挂着 WindowChrome，本身就是带真框架的窗口，
+        /// DWM 那条缩放过渡本来就能用。1.4 里我们反过来用 SetWindowPos 逐帧顶窗口，
+        /// 把系统动画盖成一段明显的卡顿；1.5.0 全部删掉，交回系统。
+        /// </summary>
+        void ToggleMaximize()
         {
-            if (msg == WM_NCLBUTTONDBLCLK && wParam.ToInt32() == HTCAPTION)
-            {
-                handled = true;                 // 自己接手，系统那条瞬间最大化的默认处理就不再走
-                if (!_animWin) ToggleMaximize();
-            }
-            return IntPtr.Zero;
+            _win.WindowState = _win.WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
         }
 
         /// <summary>默认自己想办法提权：登记过登录任务就让计划任务把代理静默拉起来，不打扰用户。</summary>
+        /// <summary>
+        /// 全自动提权：登录任务已经指向本程序且参数是 --broker，就让计划任务把代理静默拉起来，
+        /// 连 UAC 都不出现；只有便携版第一次运行（还没建过任务）才弹一次。代理起来后自己会补好任务。
+        /// </summary>
+        void AutoBroker()
+        {
+            if (!Settings.Current.AutoBroker) return;
+            Task.Run(delegate
+            {
+                try
+                {
+                    if (Priv.BrokerUp()) { Ui(delegate { RefreshAdminCard(); }); return; }
+                    if (Priv.CanLocal)
+                    {
+                        // 界面自己就是管理员：顺手把任务补齐，下次开机不必再升
+                        if (!SelfStart.TaskMatchesArgs() || !SelfStart.TaskMatchesExe(SelfStart.TaskCommand()))
+                            SelfStart.CreateTask();
+                        Ui(delegate { RefreshAdminCard(); });
+                        return;
+                    }
+                    if (SelfStart.TaskMatchesArgs() && SelfStart.TaskMatchesExe(SelfStart.TaskCommand()))
+                    {
+                        string output;
+                        int code = SelfStart.Run("schtasks.exe", "/run /tn \"" + SelfStart.TaskName + "\"", out output);
+                        AppPaths.Log(code == 0 ? "已用登录任务静默拉起提权代理" : "静默拉起提权代理失败: " + output);
+                    }
+                    else
+                    {
+                        Ui(delegate { SetStatus(I18n.T("正在启用提权代理…")); });
+                        bool ok = Broker.StartElevated();
+                        AppPaths.Log(ok ? "首次启用提权代理：UAC 已确认" : "首次启用提权代理：UAC 未确认");
+                        if (!ok) { Ui(delegate { RefreshAdminCard(); }); return; }
+                    }
+                    for (int i = 0; i < 30 && !Priv.BrokerUp(); i++) System.Threading.Thread.Sleep(300);
+                    Ui(delegate { RefreshAdminCard(); });
+                }
+                catch (Exception ex) { AppPaths.Log(ex, "自动启用提权代理"); }
+            });
+        }
+
         void TryRunBrokerTask()
         {
             try
@@ -864,6 +764,14 @@ namespace QiDian
         // ================= 过滤 =================
         void ApplyFilter()
         {
+            // 备注 / 标签 / 保护锁存在 entries.json，扫描出来的每条都按 Id 认领一次
+            foreach (var e in _all)
+            {
+                var m = EntryMeta.Get(e.Id);
+                e.Note = m.Note;
+                e.Tag = m.Tag;
+                e.Locked = m.Locked;
+            }
             var q = _all.AsEnumerable();
             if (_kindFilter >= 0) q = q.Where(x => (int)x.Kind == _kindFilter);
             switch (_stateFilter)
@@ -894,6 +802,7 @@ namespace QiDian
         void Toggle(StartupEntry e)
         {
             if (e.Busy) return;
+            if (e.Locked) { SetStatus(I18n.T("这一项已被保护")); ShowMessage(I18n.T("这一项已被保护"), I18n.T("先在详情页的自定义属性里解除保护，再来启用或禁用。"), false); return; }
             bool enable = e.Disabled;
             if (!NeedAdmin(e, enable ? I18n.T("启用") : I18n.T("禁用"))) return;
             e.Busy = true;
@@ -953,6 +862,7 @@ namespace QiDian
 
         void Delete(StartupEntry e)
         {
+            if (e.Locked) { SetStatus(I18n.T("这一项已被保护")); ShowMessage(I18n.T("这一项已被保护"), I18n.T("先在详情页的自定义属性里解除保护，再来删除。"), false); return; }
             if (!NeedAdmin(e, I18n.T("删除"))) return;
             if (Settings.Current.ConfirmDelete)
             {
@@ -1599,6 +1509,14 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.5.0", new string[]
+            {
+                I18n.T("最大化与还原改用系统自带的窗口动画，双击标题栏也回来了；不再手绘帧，长按拖动标题栏也不掉帧"),
+                I18n.T("提权改成自动：登记过登录任务就由它把代理静默拉起，只有第一次运行才弹一次 UAC，之后不再问"),
+                I18n.T("代理一起来就把登录任务补好：路径换了、参数还是旧的都自动重写，开机即是就绪状态"),
+                I18n.T("启动项可以加备注、标签与保护锁：标签显示在列表副行，上锁后不能误启用、禁用或删除"),
+                I18n.T("注册表与启动文件夹项可以一键转为软件托管，之后就能设延迟、管理员运行与最小化")
+            });
             AddLog(host, "v1.4.2", new string[]
             {
                 I18n.T("登录任务改为拉起提权代理（常驻 --broker），旧版遗留的 --minimized 任务不再把界面拉成管理员窗口"),

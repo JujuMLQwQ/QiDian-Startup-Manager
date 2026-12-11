@@ -16,7 +16,7 @@ namespace QiDian
 {
     public static class App
     {
-        public const string Version = "1.4.1";
+        public const string Version = "1.5.0";
         const string MutexName = "QiDianStartupManager.SingleInstance";
         const string WakeName = "QiDianStartupManager.Wake";
         const string QuitName = "QiDianStartupManager.Quit";

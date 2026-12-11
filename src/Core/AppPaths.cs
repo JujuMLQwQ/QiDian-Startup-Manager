@@ -16,6 +16,7 @@ namespace QiDian
         public static string QuarantineDir;
         public static string SettingsFile;
         public static string HostedFile;
+        public static string MetaFile;
         public static string IconCacheDir;
 
         public static void Init()
@@ -40,6 +41,7 @@ namespace QiDian
             QuarantineDir = Path.Combine(DataDir, "quarantine");
             SettingsFile = Path.Combine(DataDir, "settings.json");
             HostedFile = Path.Combine(DataDir, "hosted.json");
+        MetaFile = Path.Combine(DataDir, "entries.json");
             IconCacheDir = Path.Combine(DataDir, "icons");
             try { Directory.CreateDirectory(BackupDir); } catch { }
             try { Directory.CreateDirectory(QuarantineDir); } catch { }

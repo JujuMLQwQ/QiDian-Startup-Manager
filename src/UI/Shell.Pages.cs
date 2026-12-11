@@ -681,6 +681,9 @@ namespace QiDian
                 if (e.Kind == SourceKind.Hosted) file.Children.Add(DetailRow("延迟", e.Delay + " 秒"));
                 body.Children.Add(Card(file));
 
+                body.Children.Add(MetaCard(e));
+                if (e.Kind == SourceKind.Registry || e.Kind == SourceKind.Folder) body.Children.Add(ConvertCard(e));
+
                 if (!string.IsNullOrEmpty(e.RiskNote) && e.RiskLevel != "none")
                 {
                     var risk = new StackPanel();
@@ -726,6 +729,81 @@ namespace QiDian
             Grid.SetColumn(v, 1);
             g.Children.Add(v);
             return g;
+        }
+
+        /// <summary>详情页的「自定义属性」：备注、标签、保护锁，存在 entries.json，不动注册表与任务。</summary>
+        UIElement MetaCard(StartupEntry e)
+        {
+            var card = new StackPanel();
+            card.Children.Add(CardTitle("自定义属性"));
+            var note = Field(e.Note, true);
+            note.MinWidth = 420;
+            card.Children.Add(FieldBlock("备注", note, "只给自己看；不会写进注册表、计划任务或启动文件夹"));
+            var tag = Field(e.Tag, false);
+            tag.MinWidth = 200;
+            card.Children.Add(FieldBlock("标签", tag, "显示在列表副行，例如 工作、游戏、可关"));
+            var box = Switch();
+            box.IsChecked = e.Locked;
+            card.Children.Add(ToggleRow("保护这一项", "上锁后不能在这里启用、禁用或删除，防误操作", box, false));
+            card.Children.Add(SmallButton("保存属性", delegate
+            {
+                string n = (note.Text == null ? "" : note.Text).Trim();
+                string t = (tag.Text == null ? "" : tag.Text).Trim();
+                bool lk = box.IsChecked == true;
+                EntryMeta.Save(e.Id, n, t, lk);
+                e.Note = n;
+                e.Tag = t;
+                e.Locked = lk;
+                SetStatus(I18n.T("属性已保存"));
+                ApplyFilter();
+            }, true));
+            return Card(card);
+        }
+
+        /// <summary>注册表 / 启动文件夹项没有延迟、管理员运行这些属性，交给托管就能有。</summary>
+        UIElement ConvertCard(StartupEntry e)
+        {
+            var card = new StackPanel();
+            card.Children.Add(CardTitle("转换启动方式"));
+            card.Children.Add(Hint("注册表与启动文件夹不支持延迟、管理员运行这些附加属性；交给软件托管后就有，命令本身不变。"));
+            card.Children.Add(SmallButton("转为软件托管", delegate { ConvertToHosted(e); }, false));
+            return Card(card);
+        }
+
+        void ConvertToHosted(StartupEntry e)
+        {
+            string target = !string.IsNullOrEmpty(e.FilePath) && File.Exists(e.FilePath) ? e.FilePath : Cmd.ExtractExe(e.Command);
+            if (string.IsNullOrEmpty(target) || !File.Exists(target))
+            {
+                ShowMessage(I18n.T("转换失败"), I18n.T("这条启动项没有可执行的目标，先手工编辑一次再转换。"), true);
+                return;
+            }
+            if (!Confirm(I18n.T("转为软件托管"), I18n.T("会新建一条托管项并按原命令启动，原来的启动项将被禁用。继续？"))) return;
+            string args = Cmd.ExtractArgs(e.Command, target);
+            string workdir = e.WorkDir;
+            bool admin = e.NeedsAdmin || e.RunAsAdmin;
+            SourceKind kind = e.Kind;
+            string name = e.Name;
+            System.Threading.Tasks.Task.Run(delegate
+            {
+                string err = null;
+                try
+                {
+                    var it = HostedSource.Add(name, target, args, workdir, 0, admin, false, true);
+                    if (it == null) throw new Exception("hosted.json");
+                    HostedSource.RegisterSelf();
+                    if (kind == SourceKind.Registry) RegistrySource.SetEnabled(e, false);
+                    else FolderSource.SetEnabled(e, false);
+                }
+                catch (Exception ex) { err = ex.Message; AppPaths.Log(ex, "转为软件托管"); }
+                Ui(delegate
+                {
+                    if (err != null) { ShowMessage(I18n.T("转换失败"), err, true); return; }
+                    SetStatus(I18n.T("已转为软件托管") + " " + name);
+                    StartScan();
+                    ShowPage(0);
+                });
+            });
         }
 
         // ================= 日志页 =================
