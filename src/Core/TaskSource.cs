@@ -653,6 +653,40 @@ namespace QiDian
             }
         }
 
+        /// <summary>
+        /// P1-4：用扫描时存下的原始任务 XML 重建计划任务（/f 覆盖同名）。
+        /// 写操作经既有 TaskSource.Run → Broker 的 task.cmd 白名单，不新增 UAC 路径。
+        /// </summary>
+        public static ProcResult CreateFromXml(string name, string xml)
+        {
+            var r = new ProcResult();
+            if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(xml))
+            {
+                r.ExitCode = -1; r.Err = "任务名或 XML 为空";
+                return r;
+            }
+            if (!Priv.CanLocal && !Priv.Ensure(true))
+            {
+                r.ExitCode = 1; r.Err = "需要管理员权限：请在 UAC 提示里点「是」启用提权代理。";
+                return r;
+            }
+            string tmp = Path.Combine(Path.GetTempPath(), "qidian_task_" + Guid.NewGuid().ToString("N") + ".xml");
+            try
+            {
+                File.WriteAllText(tmp, xml, new UnicodeEncoding(false, true));
+                return Run("/create /tn \"" + name + "\" /xml \"" + tmp + "\" /f", 25000);
+            }
+            catch (Exception ex)
+            {
+                r.ExitCode = -1; r.Err = ex.Message;
+                return r;
+            }
+            finally
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            }
+        }
+
         static string TimeOf(TaskOptions o)
         {
             string s = o.Time;

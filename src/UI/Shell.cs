@@ -1709,7 +1709,23 @@ namespace QiDian
             var setBack = Find<Button>("BtnSettingsBack");
             if (setBack != null) setBack.Click += (s, e) => ShowPage(0);
 
+            // P1-4 启动项快照：创建 / 打开目录 / 列表里的还原与删除
+            var snapC = Find<Button>("BtnSnapshotCreate");
+            if (snapC != null) snapC.Click += (s, e) =>
+            {
+                var d = Snapshot.Capture(I18n.T("手动创建"));
+                RefreshSnapshotList();
+                SetStatus(I18n.T("已创建快照") + " · " + d.Id + " · " + d.Total + " " + I18n.T("项"));
+            };
+            var snapD = Find<Button>("BtnSnapshotDir");
+            if (snapD != null) snapD.Click += (s, e) =>
+            {
+                try { Directory.CreateDirectory(Snapshot.SnapshotsDir); } catch { }
+                OpenPath(Snapshot.SnapshotsDir);
+            };
+
             SyncSettingsPage();
+            RefreshSnapshotList();
         }
 
         /// <summary>依赖项没有落点时把整行压暗并禁用，避免用户对着无效开关反复点。</summary>
@@ -1748,6 +1764,94 @@ namespace QiDian
         }
 
         void SetChk(string name, bool v) { var c = Find<CheckBox>(name); if (c != null) c.IsChecked = v; }
+
+        // ================= P1-4 启动项快照 =================
+
+        /// <summary>设置页里的快照列表（最多 8 份），每行带「还原」「删除」。</summary>
+        void RefreshSnapshotList()
+        {
+            var host = Find<StackPanel>("SnapshotList");
+            if (host == null) return;
+            host.Children.Clear();
+            var list = Snapshot.List();
+            if (list.Count == 0)
+            {
+                host.Children.Add(new TextBlock
+                {
+                    Text = I18n.T("还没有快照，点「创建快照」先存一份。"),
+                    FontSize = 11, Foreground = Theme.TextMuted,
+                    Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap
+                });
+                return;
+            }
+            for (int i = 0; i < list.Count && i < 8; i++)
+            {
+                var d = list[i];
+                string sid = d.Id;
+                var row = new Grid { Margin = new Thickness(0, 8, 0, 0) };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                sp.Children.Add(new TextBlock
+                {
+                    Text = d.Created + " · " + d.Total + " " + I18n.T("项"),
+                    FontSize = 12, Foreground = Theme.TextMain, TextTrimming = TextTrimming.CharacterEllipsis
+                });
+                sp.Children.Add(new TextBlock
+                {
+                    Text = sid + (string.IsNullOrEmpty(d.Reason) ? "" : " · " + d.Reason),
+                    FontSize = 10, Foreground = Theme.TextMuted, TextTrimming = TextTrimming.CharacterEllipsis
+                });
+                row.Children.Add(sp);
+                var bR = SmallButton("还原", () => DoRestore(sid), false);
+                bR.Margin = new Thickness(8, 0, 0, 0);
+                Grid.SetColumn(bR, 1);
+                row.Children.Add(bR);
+                var bD = SmallButton("删除快照", () =>
+                {
+                    if (!Dialogs.Confirm(_win, I18n.T("删除快照"), I18n.T("删除快照") + " " + sid + "？")) return;
+                    Snapshot.Delete(sid);
+                    RefreshSnapshotList();
+                    SetStatus(I18n.T("已删除快照") + " · " + sid);
+                }, false);
+                bD.Margin = new Thickness(8, 0, 0, 0);
+                Grid.SetColumn(bD, 2);
+                row.Children.Add(bD);
+                host.Children.Add(row);
+            }
+        }
+
+        /// <summary>二次确认后异步执行还原；确认框里列明将删除的项与数量。</summary>
+        void DoRestore(string id)
+        {
+            var p = Snapshot.Plan(id);
+            if (p.Snapshot == null) { ShowMessage(I18n.T("还原快照"), I18n.T("快照不存在或已损坏"), true); return; }
+            string msg = I18n.T("还原会删除快照之后新增的启动项，再按快照重建；还原前会自动再存一份快照，任务计划只覆盖同名任务。")
+                + Environment.NewLine + Environment.NewLine + p.Summary;
+            if (p.ToRemove.Count > 0)
+            {
+                msg += Environment.NewLine + I18n.T("将删除") + "：";
+                for (int i = 0; i < p.ToRemove.Count && i < 8; i++)
+                    msg += Environment.NewLine + "  · " + (p.ToRemove[i].Name ?? "");
+                if (p.ToRemove.Count > 8) msg += Environment.NewLine + "  …";
+            }
+            if (!Dialogs.Confirm(_win, I18n.T("还原快照"), msg)) return;
+            SetStatus(I18n.T("正在还原快照…"));
+            Task.Run(() =>
+            {
+                var r = Snapshot.Restore(id);
+                Ui(() =>
+                {
+                    RefreshSnapshotList();
+                    Reload();
+                    if (r.Ok)
+                        SetStatus(I18n.T("还原完成") + " · " + r.Removed + " " + I18n.T("删除") + " / " + r.Restored + " " + I18n.T("恢复"));
+                    else
+                        ShowMessage(I18n.T("还原快照"), I18n.T("部分项目还原失败，可查看日志或还原回退快照") + "：" + string.Join("；", r.Failures.ToArray()), true);
+                });
+            });
+        }
 
         /// <summary>外部（托盘菜单）改过状态后，把设置页的开关与压暗状态重新对齐。</summary>
         public void RefreshSettingsView()

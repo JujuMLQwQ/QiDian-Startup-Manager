@@ -52,6 +52,7 @@ namespace QiDian
             try { PureCase(); } catch (Exception ex) { Bad("纯函数用例异常", ex.Message); }
             try { MetaCase(); } catch (Exception ex) { Bad("分组用例异常", ex.Message); }
             try { ServiceCase(); } catch (Exception ex) { Bad("服务只读快照用例异常", ex.Message); }
+            try { SnapshotCase(); } catch (Exception ex) { Bad("启动项快照用例异常", ex.Message); }
 
             Line("");
             Line("结果: 通过 " + _pass + " / 失败 " + _fail + " / 跳过 " + _skip);
@@ -182,6 +183,43 @@ namespace QiDian
             Check(HostedSource.AvailableMemoryMB() > 0, "能读到可用物理内存", "GlobalMemoryStatusEx 读不到内存");
             Check(HostedSource.WaitForThreshold(new HostedItem { Name = "__selftest_threshold", DelayMode = 2, MemAbove = 16 }),
                 "内存阈值满足时立即放行", "内存阈值路径没有放行");
+
+            // —— v1.16.0 P1-4 全量备份 / 还原（只读断言，绝不真的还原） ——
+            Check(Snapshot.ValidId("20261211_233500") && !Snapshot.ValidId("../evil")
+                  && !Snapshot.ValidId("") && !Snapshot.ValidId("a/b"), "快照 id 校验拒绝路径穿越", "ValidId 放进了危险字符");
+            var snapData = new SnapshotData { Id = "__selftest", Created = "2026-12-11 23:35:00", Version = "1.16.0" };
+            snapData.Items.Add(new SnapshotItem { Kind = "registry", Name = "A", Command = @"C:\a.exe" });
+            snapData.Items.Add(new SnapshotItem { Kind = "hosted", Name = "B", Command = @"C:\b.exe", DelayMode = 1 });
+            var snapBack = Json.LoadFromString<SnapshotData>(Json.ToText(snapData));
+            Check(snapBack != null && snapBack.Total == 2 && snapBack.Items[0].Command == @"C:\a.exe"
+                  && snapBack.Items[1].DelayMode == 1, "快照 JSON 序列化往返（含阈值字段）", "反序列化丢了字段");
+            Check(Snapshot.ExportText(snapBack).Contains("A"), "快照能导出可读清单", "清单里没有条目");
+            var guard = new StartupEntry { Kind = SourceKind.Registry, Hive = "HKCU",
+                RegKey = @"Software\Microsoft\Windows\CurrentVersion\Run", RegValue = "QiDian" };
+            Check(Snapshot.IsSelfGuard(guard), "还原不删除启点自身守护", "守护 Run 值会被还原流程删掉");
+            Check(Snapshot.Key(new StartupEntry { Kind = SourceKind.Service }) == "", "服务项没有还原键", "服务被纳入还原范围");
+            var sk1 = new StartupEntry { Kind = SourceKind.Registry, Hive = "HKCU", RegKey = "K", RegValue = "N" };
+            var sk2 = new StartupEntry { Kind = SourceKind.Registry, Hive = "HKLM", RegKey = "K", RegValue = "N" };
+            Check(Snapshot.Key(sk1) != Snapshot.Key(sk2), "HKCU / HKLM 同名项还原键不混淆", "两种作用域被当成同一项");
+        }
+
+        // ---------- 0.7 启动项快照（只读闭环，绝不真的还原） ----------
+        static void SnapshotCase()
+        {
+            Line("[0.7] 启动项快照（创建 / 列举 / 还原计划 / 删除）");
+            var d = Snapshot.Capture("自检只读闭环");
+            Check(!string.IsNullOrEmpty(d.Id), "能创建快照", "Capture 没返回快照 id");
+            bool found = false;
+            foreach (var x in Snapshot.List()) if (x.Id == d.Id) found = true;
+            Check(found, "快照能被列举出来", "List 里找不到刚创建的快照");
+            var p = Snapshot.Plan(d.Id);
+            Check(p.Snapshot != null && p.ToRestore.Count == d.Total, "还原计划列出全部待恢复项", "计划项数对不上");
+            bool hasService = false;
+            foreach (var it in p.ToRestore) if (it.Kind != "registry" && it.Kind != "folder" && it.Kind != "task" && it.Kind != "hosted") hasService = true;
+            Check(!hasService, "还原计划里只有四类来源、没有系统服务", "服务或其它来源混进了快照");
+            // 只检查计划，绝不调用 Restore：真机上的还原由用户在设置页二次确认后触发
+            Check(Snapshot.Delete(d.Id), "能删除测试快照", "Delete 返回 false");
+            Check(Snapshot.Load(d.Id) == null, "删除后快照不再可读", "快照文件还在");
         }
 
         // ---------- 0.5 分组 ----------
