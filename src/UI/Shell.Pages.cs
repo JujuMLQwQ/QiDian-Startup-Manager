@@ -420,10 +420,7 @@ namespace QiDian
             if (saveBtn != null) saveBtn.Content = existing == null ? I18n.T("创建启动项") : I18n.T("保存修改");
 
             BuildEditorBody();
-            ShowPage(4);
-            var page = Find<Grid>("PageEditor");
-            if (page != null) { page.Visibility = Visibility.Visible; AnimateIn(page); }
-            if (_edName != null) { _edName.Focus(); _edName.CaretIndex = _edName.Text.Length; }
+            ShowPage(4);   // 页面进场与输入框聚焦统一由 ShowPage 的 SwapContent / shown 负责
         }
 
         /// <summary>同步编辑页头部：副标题跟着步骤走，返回键在两步之间显示「上一步」。</summary>
@@ -478,7 +475,7 @@ namespace QiDian
                 AnimateBodyIn(body, false);
                 return;
             }
-            var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(90))
+            var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(100))
             { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn } };
             fade.Completed += delegate
             {
@@ -495,12 +492,12 @@ namespace QiDian
             if (!animate || !Settings.Current.Animate) { body.Opacity = 1; return; }
             var tt = body.RenderTransform as TranslateTransform;
             if (tt == null) { tt = new TranslateTransform(); body.RenderTransform = tt; }
-            tt.Y = 10;
+            tt.Y = 12;
             body.Opacity = 0;
-            var dur = TimeSpan.FromMilliseconds(200);
+            var dur = TimeSpan.FromMilliseconds(220);
             var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
             body.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, dur) { EasingFunction = ease });
-            tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10, 0, dur) { EasingFunction = ease });
+            tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(12, 0, dur) { EasingFunction = ease });
         }
 
         void BuildEditorBody()
@@ -1117,9 +1114,7 @@ namespace QiDian
                 }
             }
 
-            ShowPage(5);
-            var page = Find<Grid>("PageDetails");
-            if (page != null) { page.Visibility = Visibility.Visible; AnimateIn(page); }
+            ShowPage(5);   // 页面进场动画统一由 ShowPage 的 SwapContent 负责
         }
 
         /// <summary>服务的配置与运行时全貌；反向依赖用本次扫描缓存的快照，不再遍历注册表。</summary>

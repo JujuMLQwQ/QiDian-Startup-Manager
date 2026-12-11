@@ -258,7 +258,8 @@ namespace QiDian
             // 又是 100 ms 起步。先摆一句不看磁盘的文案，后台探完再补细节。
             ApplyAdminView(I18n.T(Priv.CanLocal ? "管理员权限" : "普通权限"),
                            I18n.T(Priv.CanLocal ? "全部来源均可读写" : "特权操作需要提权代理"),
-                           Priv.CanLocal, !Priv.CanLocal);
+                           Priv.CanLocal, !Priv.CanLocal,
+                           I18n.T(Priv.CanLocal ? "全部来源均可读写" : "启用后可管理 HKLM 与任务计划"));
             SyncTitleIcons();
             Task.Run(delegate () { InitPrivilegeAsync(); });
 
@@ -1520,43 +1521,90 @@ namespace QiDian
 
         public void ShowPage(int p)
         {
-            bool changed = _page != p;
+            int oldPage = _page;
+            bool changed = oldPage != p;
             _page = p;
-            var list = Find<Grid>("PageList");
-            var set = Find<Grid>("PageSettings");
-            var about = Find<Grid>("PageAbout");
-            var log = Find<Grid>("PageLog");
-            var editor = Find<Grid>("PageEditor");
-            var details = Find<Grid>("PageDetails");
-            if (list != null) list.Visibility = p == 0 ? Visibility.Visible : Visibility.Collapsed;
-            if (set != null) set.Visibility = p == 1 ? Visibility.Visible : Visibility.Collapsed;
-            if (about != null) about.Visibility = p == 2 ? Visibility.Visible : Visibility.Collapsed;
-            if (log != null) log.Visibility = p == 3 ? Visibility.Visible : Visibility.Collapsed;
-            if (editor != null && p != 4) editor.Visibility = Visibility.Collapsed;
-            if (details != null && p != 5) details.Visibility = Visibility.Collapsed;
+            var pages = new FrameworkElement[]
+            {
+                Find<Grid>("PageList"), Find<Grid>("PageSettings"), Find<Grid>("PageAbout"),
+                Find<Grid>("PageLog"), Find<Grid>("PageEditor"), Find<Grid>("PageDetails")
+            };
+            FrameworkElement prev = oldPage >= 0 && oldPage < pages.Length ? pages[oldPage] : null;
+            FrameworkElement next = p >= 0 && p < pages.Length ? pages[p] : null;
+            // 先把无关页面收掉，只留旧页做淡出、新页做进场；六个页面统一走同一条过渡路径
+            foreach (var el in pages)
+                if (el != null && el != prev && el != next) el.Visibility = Visibility.Collapsed;
             StyleNav(Find<Button>("BtnSettings"), p == 1);
             StyleNav(Find<Button>("BtnAbout"), p == 2);
             StyleNav(Find<Button>("BtnLogs"), p == 3);
             // 设置/关于/日志是独立页面，侧栏的「全部项目」等筛选项不该继续亮着。
             SyncNavHighlight(p);
-            if (p == 0)
-            {
-                var search = Find<TextBox>("SearchBox");
-                if (search != null) search.Focus();
-            }
             if (p == 1) SyncSettingsPage();
             if (p == 2) BuildAbout();
             if (p == 3) BuildLogPage();
-            if (changed)
+            // 列表页几十行，整页透明度动画会让 WPF 退回软件合成，所以只上浮；其余页面淡入 + 上浮
+            Action shown = delegate
             {
-                if (p == 0) AnimateIn(list, false);
-                else if (p == 1) AnimateIn(set);
-                else if (p == 2) AnimateIn(about);
-                else if (p == 3) AnimateIn(log);
+                if (p == 0)
+                {
+                    var search = Find<TextBox>("SearchBox");
+                    if (search != null) search.Focus();
+                }
+                // 编辑页要等新页面真正显示出来才能聚焦，否则过渡期间 Focus 会被 WPF 丢掉
+                if (p == 4 && _edName != null) { _edName.Focus(); _edName.CaretIndex = _edName.Text.Length; }
+            };
+            if (changed) SwapContent(prev, next, 110, p != 0, shown);
+            else
+            {
+                if (next != null) next.Visibility = Visibility.Visible;
+                shown();
             }
         }
 
-        /// <summary>页面切换动画：淡入 + 上浮，跟随动画总开关。fade=false 时只上浮——
+        /// <summary>
+        /// 页面 / 页签的统一交叉过渡：旧内容先淡出并轻微上移，收起后再让新内容淡入 + 上浮。
+        /// token 用来防快速连点：旧动画的 Completed 回来时若已经有更新的切换，就什么都不做，
+        /// 免得把刚显示的新页面又藏掉。动画总开关关闭、截图模式或启动遮罩未退场时直接切换。
+        /// </summary>
+        int _swapToken;
+        void SwapContent(FrameworkElement from, FrameworkElement to, int outMs, bool fade, Action after)
+        {
+            if (to == null) { if (after != null) after(); return; }
+            int token = ++_swapToken;
+            bool animate = Settings.Current.Animate && _splashDone;
+            if (from == null || from == to || !animate)
+            {
+                if (from != null && from != to) from.Visibility = Visibility.Collapsed;
+                to.Visibility = Visibility.Visible;
+                AnimateIn(to, fade);
+                if (after != null) after();
+                return;
+            }
+            // 淡出期间新页保持收起，避免两层控件叠在一起
+            to.Visibility = Visibility.Collapsed;
+            var tt = from.RenderTransform as TranslateTransform;
+            if (tt == null) { tt = new TranslateTransform(); from.RenderTransform = tt; }
+            tt.BeginAnimation(TranslateTransform.YProperty, null);
+            tt.Y = 0;
+            var dur = TimeSpan.FromMilliseconds(outMs);
+            var easeIn = new CubicEase { EasingMode = EasingMode.EaseIn };
+            var fadeOut = new DoubleAnimation(1, 0, dur) { EasingFunction = easeIn };
+            fadeOut.Completed += delegate
+            {
+                if (token != _swapToken) return;
+                from.Visibility = Visibility.Collapsed;
+                from.BeginAnimation(UIElement.OpacityProperty, null);
+                from.Opacity = 1;
+                tt.Y = 0;
+                to.Visibility = Visibility.Visible;
+                AnimateIn(to, fade);
+                if (after != null) after();
+            };
+            from.BeginAnimation(UIElement.OpacityProperty, fadeOut);
+            tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, -6, dur) { EasingFunction = easeIn });
+        }
+
+        /// <summary>页面进场动画：淡入 + 上浮，跟随动画总开关。fade=false 时只上浮——
         /// 整页（尤其是几十行的列表）做透明度动画会让 WPF 退回软件合成，反而更卡。</summary>
         void AnimateIn(FrameworkElement el, bool fade = true)
         {
@@ -1571,32 +1619,38 @@ namespace QiDian
                 return;
             }
             if (tt == null) { tt = new TranslateTransform(); el.RenderTransform = tt; }
-            var dur = TimeSpan.FromMilliseconds(fade ? 230 : 160);
+            var dur = TimeSpan.FromMilliseconds(fade ? 260 : 200);
             var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
             if (!fade)
             {
                 el.Opacity = 1;
-                tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10, 0, dur) { EasingFunction = ease });
+                tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(12, 0, dur) { EasingFunction = ease });
                 return;
             }
-            tt.Y = 10;
+            tt.Y = 14;
             el.Opacity = 0;
             el.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, dur) { EasingFunction = ease });
-            tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10, 0, dur) { EasingFunction = ease });
+            tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(14, 0, dur) { EasingFunction = ease });
         }
 
         void ShowAboutTab(int i)
         {
-            var info = Find<ScrollViewer>("AboutInfoPane");
-            var faq = Find<ScrollViewer>("AboutFaqPane");
-            var log = Find<ScrollViewer>("AboutLogPane");
-            if (info != null) info.Visibility = i == 0 ? Visibility.Visible : Visibility.Collapsed;
-            if (faq != null) faq.Visibility = i == 1 ? Visibility.Visible : Visibility.Collapsed;
-            if (log != null) log.Visibility = i == 2 ? Visibility.Visible : Visibility.Collapsed;
-            if (_page != 2) return;
+            var panes = new FrameworkElement[]
+            {
+                Find<ScrollViewer>("AboutInfoPane"), Find<ScrollViewer>("AboutFaqPane"), Find<ScrollViewer>("AboutLogPane")
+            };
+            FrameworkElement from = null;
+            foreach (var el in panes) if (el != null && el.Visibility == Visibility.Visible) from = el;
+            var to = i >= 0 && i < panes.Length ? panes[i] : panes[0];
+            // 不在关于页时只同步可见性，不播动画（切回关于页由 ShowPage 负责进场）
+            if (_page != 2)
+            {
+                foreach (var el in panes) if (el != null) el.Visibility = el == to ? Visibility.Visible : Visibility.Collapsed;
+                return;
+            }
             if (i == 1) BuildFaq();
             if (i == 2) BuildChangelog();
-            AnimateIn(i == 0 ? (FrameworkElement)info : i == 1 ? (FrameworkElement)faq : (FrameworkElement)log);
+            SwapContent(from, to, 70, true, null);
         }
 
         void StyleNav(Button b, bool active)
@@ -1953,14 +2007,19 @@ namespace QiDian
                     : task ? I18n.T("管理员常驻已启用，重启后提权代理才在线") : I18n.T("提权代理未启用，点右侧启用");
                 warn = true;
             }
-            ApplyAdminView(title, hint, ready, warn);
+            // 侧栏窄卡片只放得下一行短说明；完整 hint 仍留在设置页宽卡片与 ToolTip 里
+            string mini = stale ? I18n.T("登录任务参数过旧，启用时自动重建")
+                : Priv.CanLocal ? I18n.T("全部来源均可读写")
+                : broker ? I18n.T("特权操作自动交给提权代理")
+                : I18n.T("启用后可管理 HKLM 与任务计划");
+            ApplyAdminView(title, hint, ready, warn, mini);
         }
 
         /// <summary>
-        /// 权限状态有两处显示：侧栏只放得下一行短标题，设置页「启动与提权」里那张宽卡片才放得下整句话。
-        /// 两处必须同时更新，否则窄栏那行在俄语/日语下会被省略号吃掉一半。
+        /// 权限状态有两处显示：侧栏只放得下短标题 + 一行短说明，设置页「启动与提权」里那张宽卡片才放得下整句话。
+        /// 三处必须同时更新，否则窄栏那行在俄语/日语下会被省略号吃掉一半。
         /// </summary>
-        void ApplyAdminView(string title, string hint, bool ready, bool warn)
+        void ApplyAdminView(string title, string hint, bool ready, bool warn, string mini = null)
         {
             var t1 = Find<TextBlock>("AdminTitle");
             if (t1 == null) return;
@@ -1969,6 +2028,8 @@ namespace QiDian
             if (t2 != null) t2.Text = title;
             var h = Find<TextBlock>("AdminHint");
             if (h != null) h.Text = hint;
+            var hm = Find<TextBlock>("AdminHintMini");
+            if (hm != null) hm.Text = mini ?? hint;
             var card = Find<Border>("AdminCard");
             if (card != null) card.ToolTip = title + " · " + hint;
             var dotBrush = warn ? Theme.Warning : Theme.Success;

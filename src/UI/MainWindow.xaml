@@ -659,13 +659,16 @@
                   <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
                   </Grid.RowDefinitions>
                   <Ellipse x:Name="AdminDot" Width="7" Height="7" Fill="{DynamicResource WarnBrush}" VerticalAlignment="Top" Margin="0,7,0,0"/>
-                  <!-- 侧栏只放状态本身，长句子挪到设置页的宽卡片里；标题允许折行，
-                       否则俄语「Обычные права」在 74 px 里只剩「Обычные пра…」 -->
+                  <!-- 侧栏标题允许折行，否则俄语「Обычные права」在 74 px 里只剩「Обычные пра…」；
+                       下面补一行短说明，让「普通权限 + 启用提权代理」这套状态一眼能看懂在干什么 -->
                   <TextBlock x:Name="AdminTitle" Grid.Column="1" Text="普通权限" FontSize="11.5" Foreground="{DynamicResource TextBrush}"
                              Margin="9,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                  <Button x:Name="AdminAction" Grid.Row="1" Grid.Column="1" Style="{StaticResource RowBtn}" Content="启用"
+                  <TextBlock x:Name="AdminHintMini" Grid.Row="1" Grid.Column="1" Text="启用后可管理 HKLM 与任务计划"
+                             FontSize="10.5" Foreground="{DynamicResource MutedBrush}" Margin="9,4,0,0" TextWrapping="Wrap"/>
+                  <Button x:Name="AdminAction" Grid.Row="2" Grid.Column="1" Style="{StaticResource RowBtn}" Content="启用提权代理"
                           HorizontalAlignment="Right" Padding="10,4" Margin="9,7,0,0" Visibility="Collapsed"/>
                 </Grid>
               </Border>
@@ -742,8 +745,10 @@
                   BorderBrush="{DynamicResource WarnBrush}" BorderThickness="1,1,1,1">
             <Grid>
               <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-              <TextBlock x:Name="WarningText" Foreground="{DynamicResource WarnBrush}" FontSize="12" TextWrapping="Wrap"/>
-              <Button x:Name="BtnWarningClose" Grid.Column="1" Style="{StaticResource RowBtn}" Content="知道了" Margin="10,0,0,0"/>
+              <TextBlock x:Name="WarningText" Foreground="{DynamicResource WarnBrush}" FontSize="12" TextWrapping="Wrap"
+                         VerticalAlignment="Center" Margin="0,1,0,0"/>
+              <Button x:Name="BtnWarningClose" Grid.Column="1" Style="{StaticResource RowBtn}" Content="知道了"
+                      Margin="10,0,0,0" VerticalAlignment="Center"/>
             </Grid>
           </Border>
 
@@ -1145,7 +1150,7 @@
                         <TextBlock x:Name="AdminTitle2" Text="普通权限" FontSize="13" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"/>
                         <TextBlock x:Name="AdminHint" Text="特权操作需要提权代理" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
                       </StackPanel>
-                      <Button x:Name="AdminAction2" Grid.Column="2" Style="{StaticResource RowBtn}" Content="启用" Padding="10,5" VerticalAlignment="Center" Visibility="Collapsed"/>
+                      <Button x:Name="AdminAction2" Grid.Column="2" Style="{StaticResource RowBtn}" Content="启用提权代理" Padding="10,5" VerticalAlignment="Center" Visibility="Collapsed"/>
                     </Grid>
                   </Border>
                   <Grid Margin="0,0,0,18">

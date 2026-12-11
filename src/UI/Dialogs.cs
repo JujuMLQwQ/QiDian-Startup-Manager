@@ -204,16 +204,16 @@ namespace QiDian
                 if (Settings.Current.Animate)
                 {
                     W.Opacity = 0;
-                    var sc = new ScaleTransform(0.97, 0.97);
+                    var sc = new ScaleTransform(0.96, 0.96);
                     _root.RenderTransformOrigin = new Point(0.5, 0.5);
                     _root.RenderTransform = sc;
                     W.Loaded += (s, e) =>
                     {
-                        var dur = TimeSpan.FromMilliseconds(180);
+                        var dur = TimeSpan.FromMilliseconds(220);
                         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
                         W.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, dur) { EasingFunction = ease });
-                        sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.97, 1, dur) { EasingFunction = ease });
-                        sc.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.97, 1, dur) { EasingFunction = ease });
+                        sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.96, 1, dur) { EasingFunction = ease });
+                        sc.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.96, 1, dur) { EasingFunction = ease });
                     };
                 }
                 W.ShowDialog();
