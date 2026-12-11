@@ -28,6 +28,8 @@ namespace QiDian
         public bool UpdOk;                   // 上次检查是否成功
         public bool UpdNewer;                // 上次结论是不是「有新版本」
         public string UpdError = "";         // 失败原因（中文词条键）
+        public int SortMode;                 // 0 来源+名称（默认）1 名称 2 启动影响 3 状态
+        public string GroupFilter = "";      // "" 全部；"\u0001" 未分组；其他为组名
         public string Language = "zh-CN";
         public double WindowW = 1300;
         public double WindowH = 860;

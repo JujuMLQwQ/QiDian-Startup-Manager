@@ -19,7 +19,7 @@
     <text x="140" y="112" font-size="13" fill="#c9d1d9">Windows 自启动统一管理：注册表 · 启动文件夹 · 任务计划 · 软件托管</text>
     <g font-size="12" fill="#8b949e">
       <rect x="140" y="126" width="76" height="20" rx="10" fill="#1f2632" stroke="#30363d"/>
-      <text x="152" y="140" fill="#9a7bff">v1.12.1</text>
+      <text x="152" y="140" fill="#9a7bff">v1.13.0</text>
       <rect x="224" y="126" width="132" height="20" rx="10" fill="#1f2632" stroke="#30363d"/>
       <text x="236" y="140">Windows 7 → 11</text>
       <rect x="364" y="126" width="62" height="20" rx="10" fill="#1f2632" stroke="#30363d"/>

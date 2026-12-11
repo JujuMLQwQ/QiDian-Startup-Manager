@@ -97,6 +97,8 @@ namespace QiDian
             // 托管来源单独抓一张：用户报过这一页的分类按钮和别处不一样
             _names.Add("hosted_list"); _acts.Add(() => { var navH = _win.FindName("NavHosted") as RadioButton; if (navH != null) navH.IsChecked = true; });
             _names.Add("hosted_end"); _acts.Add(() => { ScrollEnd(); var navA = _win.FindName("NavAll") as RadioButton; if (navA != null) navA.IsChecked = true; });
+            _names.Add("bulk"); _acts.Add(() => { var lb = _win.FindName("EntryList") as ListBox; if (lb != null) { lb.SelectedItems.Clear(); int n = Math.Min(3, lb.Items.Count); for (int i = 0; i < n; i++) lb.SelectedItems.Add(lb.Items[i]); } });
+            _names.Add("bulk_end"); _acts.Add(() => { var lb = _win.FindName("EntryList") as ListBox; if (lb != null) lb.SelectedItems.Clear(); });
             _names.Add("about"); _acts.Add(() => { _shell.ShowPage(2); Tab(0); });
             _names.Add("about_faq"); _acts.Add(() => { _shell.ShowPage(2); Tab(1); });
             _names.Add("about_log"); _acts.Add(() => { _shell.ShowPage(2); Tab(2); });

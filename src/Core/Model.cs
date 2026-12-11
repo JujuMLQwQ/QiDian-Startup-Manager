@@ -49,6 +49,41 @@ namespace QiDian
             get { return _locked; }
             set { if (_locked == value) return; _locked = value; Notify("Locked"); Notify("LockText"); Notify("DetailLine"); }
         }
+        string _group;
+        public string Group
+        {
+            get { return _group; }
+            set { if (_group == value) return; _group = value; Notify("Group"); Notify("GroupText"); Notify("GroupVisibility"); }
+        }
+        public string GroupText { get { return string.IsNullOrEmpty(_group) ? "" : _group; } }
+        public System.Windows.Visibility GroupVisibility { get { return string.IsNullOrEmpty(_group) ? System.Windows.Visibility.Collapsed : System.Windows.Visibility.Visible; } }
+        /// <summary>托管项的实测启动耗时（毫秒）；其他来源没有实测，靠文件体积估一个影响分。</summary>
+        public int ImpactMs { get; set; }
+        public string ImpactText
+        {
+            get
+            {
+                if (ImpactMs > 0) return ImpactMs + " ms";
+                if (!FileExists || FileSize <= 0) return "";
+                double mb = FileSize / 1024.0 / 1024.0;
+                if (mb < 1) return I18n.T("轻");
+                if (mb < 20) return I18n.T("中");
+                return I18n.T("重");
+            }
+        }
+        public int ImpactScore
+        {
+            get
+            {
+                if (ImpactMs > 0) return ImpactMs;
+                double mb = FileSize <= 0 ? 0 : FileSize / 1024.0 / 1024.0;
+                if (mb < 1) return 150;
+                if (mb < 5) return 400;
+                if (mb < 20) return 900;
+                if (mb < 80) return 1600;
+                return 2600;
+            }
+        }
         public string TagText { get { return string.IsNullOrEmpty(_tag) ? "" : "#" + _tag; } }
         public System.Windows.Visibility TagVisibility { get { return string.IsNullOrEmpty(_tag) ? System.Windows.Visibility.Collapsed : System.Windows.Visibility.Visible; } }
         public string LockText { get { return I18n.T("已保护"); } }
@@ -214,7 +249,9 @@ namespace QiDian
             get
             {
                 string s = PublisherText;
-                if (!string.IsNullOrEmpty(FileSize > 0 ? SizeText : "") && FileSize > 0) s += " · " + SizeText;
+                if (FileSize > 0) s += " · " + SizeText;
+                string impact = ImpactText;
+                if (impact.Length > 0) s += " · " + I18n.T("启动影响") + " " + impact;
                 return s;
             }
         }

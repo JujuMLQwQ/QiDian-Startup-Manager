@@ -11,6 +11,7 @@ namespace QiDian
         public string Note { get; set; }
         public string Tag { get; set; }
         public bool Locked { get; set; }
+        public string Group { get; set; }   // 用户自定义分组：工作 / 游戏 / 系统…
     }
 
     /// <summary>
@@ -44,11 +45,24 @@ namespace QiDian
         /// <summary>写入；备注、标签都空且没上锁时直接把这条从文件里抹掉，免得越攒越多。</summary>
         public static void Save(string id, string note, string tag, bool locked)
         {
+            SaveCore(id, note, tag, locked, null, false);
+        }
+
+        /// <summary>带分组的写入：setGroup 为 false 时保留文件里原有的分组。</summary>
+        public static void Save(string id, string note, string tag, bool locked, string group)
+        {
+            SaveCore(id, note, tag, locked, group, true);
+        }
+
+        static void SaveCore(string id, string note, string tag, bool locked, string group, bool setGroup)
+        {
             if (string.IsNullOrEmpty(id)) return;
             var list = Load();
             EntryMetaItem hit = null;
             foreach (var it in list) if (it != null && it.Id == id) { hit = it; break; }
-            bool empty = string.IsNullOrEmpty(note) && string.IsNullOrEmpty(tag) && !locked;
+            string keepGroup = hit == null ? null : hit.Group;
+            string finalGroup = setGroup ? group : keepGroup;
+            bool empty = string.IsNullOrEmpty(note) && string.IsNullOrEmpty(tag) && !locked && string.IsNullOrEmpty(finalGroup);
             if (empty)
             {
                 if (hit != null) list.Remove(hit);
@@ -59,6 +73,7 @@ namespace QiDian
                 hit.Note = note;
                 hit.Tag = tag;
                 hit.Locked = locked;
+                hit.Group = finalGroup;
             }
             try { Json.Save(AppPaths.MetaFile, list); }
             catch (Exception ex) { AppPaths.Log(ex, "写入 entries.json"); }

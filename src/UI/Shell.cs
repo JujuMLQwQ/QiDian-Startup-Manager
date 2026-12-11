@@ -29,6 +29,10 @@ namespace QiDian
         bool _scanning;
         int _kindFilter = -1;     // -1 全部 0 注册表 1 文件夹 2 任务 3 托管
         int _stateFilter;         // 0 全部 1 启用 2 禁用 3 风险 4 缺失
+        int _sortMode;            // 0 来源+名称 1 名称 2 启动影响 3 状态
+        string _groupFilter = ""; // "" 全部；"\u0001" 未分组；其他为组名
+        bool _syncingCombo;       // 重建下拉项时抑制 SelectionChanged 回环
+        ListBox _list;            // 主列表，多选与批量操作要用
         string _viewSig = "";     // 当前列表的成员签名：成员没变就不重建，免得整列表闪一次
         string _search = "";
         TextBlock _empty;
@@ -189,6 +193,41 @@ namespace QiDian
                 if (rb == null) continue;
                 rb.Checked += (s, e) => { _stateFilter = k; ApplyFilter(); };
             }
+
+            // 分组 / 排序 / 批量：选中行后批量启停，选某个分组时还能整组切
+            _sortMode = Settings.Current.SortMode;
+            _groupFilter = Settings.Current.GroupFilter ?? "";
+            _list = Find<ListBox>("EntryList");
+            if (_list != null) _list.SelectionChanged += (s, e) => UpdateBatchBar();
+            var groupBox = Find<ComboBox>("GroupBox");
+            if (groupBox != null)
+                groupBox.SelectionChanged += (s, e) =>
+                {
+                    if (_syncingCombo) return;
+                    var ci = groupBox.SelectedItem as ComboBoxItem;
+                    _groupFilter = ci == null || ci.Tag == null ? "" : (string)ci.Tag;
+                    Settings.Current.GroupFilter = _groupFilter;
+                    Settings.Current.Save();
+                    ApplyFilter();
+                    UpdateBatchBar();
+                };
+            var sortBox = Find<ComboBox>("SortBox");
+            SyncSortBox();
+            if (sortBox != null)
+                sortBox.SelectionChanged += (s, e) =>
+                {
+                    if (_syncingCombo) return;
+                    _sortMode = sortBox.SelectedIndex < 0 ? 0 : sortBox.SelectedIndex;
+                    Settings.Current.SortMode = _sortMode;
+                    Settings.Current.Save();
+                    ApplyFilter();
+                };
+            var bOn = Find<Button>("BtnBatchOn"); if (bOn != null) bOn.Click += (s, e) => BatchEnable(true);
+            var bOff = Find<Button>("BtnBatchOff"); if (bOff != null) bOff.Click += (s, e) => BatchEnable(false);
+            var bClear = Find<Button>("BtnBatchClear");
+            if (bClear != null) bClear.Click += (s, e) => { if (_list != null) _list.SelectedItems.Clear(); UpdateBatchBar(); };
+            var gOn = Find<Button>("BtnGroupOn"); if (gOn != null) gOn.Click += (s, e) => GroupEnable(true);
+            var gOff = Find<Button>("BtnGroupOff"); if (gOff != null) gOff.Click += (s, e) => GroupEnable(false);
 
             BindStat("StatReg", 0); BindStat("StatFolder", 1); BindStat("StatTask", 2); BindStat("StatHosted", 3);
 
@@ -550,7 +589,7 @@ namespace QiDian
                 {
                     AutoReverse = true,
                     RepeatBehavior = RepeatBehavior.Forever,
-                    EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseInOut }
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
                 };
                 tt.BeginAnimation(TranslateTransform.XProperty, anim);
             }
@@ -579,7 +618,7 @@ namespace QiDian
             AppPaths.Log("启动遮罩 " + _splashClock.ElapsedMilliseconds + " ms");
             if (!Settings.Current.Animate) { splash.Visibility = Visibility.Collapsed; return; }
             var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(260))
-            { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } };
+            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
             fade.Completed += (s, e) => splash.Visibility = Visibility.Collapsed;
             splash.BeginAnimation(UIElement.OpacityProperty, fade);
         }
@@ -657,7 +696,7 @@ namespace QiDian
                 From = 1,
                 To = 0,
                 Duration = TimeSpan.FromMilliseconds(380),
-                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseInOut }
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
             };
             fade.Completed += (s, e) =>
             {
@@ -921,6 +960,19 @@ namespace QiDian
             _all.AddRange(r.Items);
             foreach (var e in _all) WireCommands(e);
 
+            // 新建时填的分组：扫描拿到新条目后再按「名称 + 来源」认领回来
+            if (_pendingGroup.Length > 0)
+            {
+                var hit = _all.FirstOrDefault(x => x.Name == _pendingName && (int)x.Kind == _pendingKind);
+                if (hit != null)
+                {
+                    EntryMeta.Save(hit.Id, hit.Note, hit.Tag, hit.Locked, _pendingGroup);
+                    hit.Group = _pendingGroup;
+                    AppPaths.Log("启动项分组：" + _pendingName + " → " + _pendingGroup);
+                    _pendingGroup = "";
+                }
+            }
+
             long tAp = Prof.Now;
             AnimateNumber("StatRegN", Count(0));
             AnimateNumber("StatFolderN", Count(1));
@@ -939,6 +991,8 @@ namespace QiDian
             if (r.Warnings != null && r.Warnings.Count > 0) ShowWarnings(r.Warnings);
             tAp = Prof.Span("Apply·警告", tAp);
             ApplyFilter();
+            SyncGroupBox();
+            UpdateBatchBar();
             tAp = Prof.Span("Apply·过滤与列表", tAp);
             EnsureHostedAutostart();
             Prof.Span("Apply·托管自启同步", tAp);
@@ -1004,9 +1058,21 @@ namespace QiDian
                 e.Note = m.Note;
                 e.Tag = m.Tag;
                 e.Locked = m.Locked;
+                e.Group = m.Group;
+                // 托管项有实测耗时（拉起后到窗口可交互），其它来源只能用体积估
+                if (e.Kind == SourceKind.Hosted && e.ImpactMs == 0)
+                {
+                    var hi = HostedSource.Get(e.ItemPath);
+                    if (hi != null) e.ImpactMs = hi.LaunchMs;
+                }
             }
             var q = _all.AsEnumerable();
             if (_kindFilter >= 0) q = q.Where(x => (int)x.Kind == _kindFilter);
+            if (_groupFilter.Length > 0)
+            {
+                if (_groupFilter == "\u0001") q = q.Where(x => string.IsNullOrEmpty(x.Group));
+                else q = q.Where(x => x.Group == _groupFilter);
+            }
             switch (_stateFilter)
             {
                 case 1: q = q.Where(x => !x.Disabled && !x.Missing); break;
@@ -1022,7 +1088,15 @@ namespace QiDian
                     || (x.Publisher ?? "").ToLowerInvariant().Contains(s)
                     || (x.Location ?? "").ToLowerInvariant().Contains(s));
             }
-            var list = q.OrderBy(x => (int)x.Kind).ThenBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+            var filtered = q.ToList();
+            List<StartupEntry> list;
+            switch (_sortMode)
+            {
+                case 1: list = filtered.OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase).ToList(); break;
+                case 2: list = filtered.OrderByDescending(x => x.ImpactScore).ThenBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase).ToList(); break;
+                case 3: list = filtered.OrderBy(x => x.Disabled ? 1 : 0).ThenBy(x => (int)x.Kind).ThenBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase).ToList(); break;
+                default: list = filtered.OrderBy(x => (int)x.Kind).ThenBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase).ToList(); break;
+            }
 
             var hint = Find<TextBlock>("CountHint");
             if (hint != null) hint.Text = list.Count == 0 ? "" : (I18n.T("共") + " " + list.Count + " " + I18n.T("项"));
@@ -1037,6 +1111,132 @@ namespace QiDian
             _viewSig = sigText;
             _view.Clear();
             foreach (var x in list) _view.Add(x);
+        }
+
+        // ================= 分组 / 排序 / 批量 =================
+        void SyncSortBox()
+        {
+            var cb = Find<ComboBox>("SortBox");
+            if (cb == null) return;
+            _syncingCombo = true;
+            try
+            {
+                cb.Items.Clear();
+                cb.Items.Add(new ComboBoxItem { Content = I18n.T("来源 + 名称"), Tag = 0 });
+                cb.Items.Add(new ComboBoxItem { Content = I18n.T("名称"), Tag = 1 });
+                cb.Items.Add(new ComboBoxItem { Content = I18n.T("启动影响") + " ↓", Tag = 2 });
+                cb.Items.Add(new ComboBoxItem { Content = I18n.T("状态"), Tag = 3 });
+                cb.SelectedIndex = _sortMode >= 0 && _sortMode < cb.Items.Count ? _sortMode : 0;
+            }
+            finally { _syncingCombo = false; }
+        }
+
+        void SyncGroupBox()
+        {
+            var cb = Find<ComboBox>("GroupBox");
+            if (cb == null) return;
+            _syncingCombo = true;
+            try
+            {
+                var groups = _all.Select(x => x.Group ?? "").Where(s => s.Length > 0)
+                                 .Distinct().OrderBy(s => s, StringComparer.CurrentCultureIgnoreCase).ToList();
+                int ungrouped = _all.Count(x => string.IsNullOrEmpty(x.Group));
+                cb.Items.Clear();
+                cb.Items.Add(new ComboBoxItem { Content = I18n.T("全部分组"), Tag = "" });
+                if (ungrouped > 0) cb.Items.Add(new ComboBoxItem { Content = I18n.T("未分组") + " · " + ungrouped, Tag = "\u0001" });
+                foreach (var g in groups) cb.Items.Add(new ComboBoxItem { Content = g + " · " + _all.Count(x => x.Group == g), Tag = g });
+                int idx = 0;
+                for (int i = 1; i < cb.Items.Count; i++)
+                {
+                    var ci = cb.Items[i] as ComboBoxItem;
+                    if (ci != null && (string)ci.Tag == _groupFilter) { idx = i; break; }
+                }
+                cb.SelectedIndex = idx;
+            }
+            finally { _syncingCombo = false; }
+        }
+
+        void UpdateBatchBar()
+        {
+            var bar = Find<Border>("BatchBar");
+            var txt = Find<TextBlock>("BatchText");
+            if (bar == null) return;
+            int n = _list == null ? 0 : _list.SelectedItems.Count;
+            bool groupMode = _groupFilter.Length > 0 && _groupFilter != "\u0001";
+            if (n == 0 && !groupMode) { bar.Visibility = Visibility.Collapsed; return; }
+            bar.Visibility = Visibility.Visible;
+            // 组名是用户自己起的，不做翻译
+            if (txt != null) txt.Text = n > 0 ? I18n.T("已选") + " " + n + " " + I18n.T("项") : _groupFilter;
+            var gon = Find<Button>("BtnGroupOn");
+            var goff = Find<Button>("BtnGroupOff");
+            if (gon != null) gon.Visibility = groupMode ? Visibility.Visible : Visibility.Collapsed;
+            if (goff != null) goff.Visibility = groupMode ? Visibility.Visible : Visibility.Collapsed;
+            var bon = Find<Button>("BtnBatchOn"); if (bon != null) bon.IsEnabled = n > 0;
+            var boff = Find<Button>("BtnBatchOff"); if (boff != null) boff.IsEnabled = n > 0;
+            var bcl = Find<Button>("BtnBatchClear"); if (bcl != null) bcl.IsEnabled = n > 0;
+        }
+
+        void BatchEnable(bool enable)
+        {
+            if (_list == null) return;
+            var targets = new List<StartupEntry>();
+            foreach (var o in _list.SelectedItems) { var e = o as StartupEntry; if (e != null) targets.Add(e); }
+            ApplyBatch(targets, enable);
+        }
+
+        /// <summary>整组启停：分组筛选选中某个具体组时，一键把整组打开或关掉（相当于组级预设）。</summary>
+        void GroupEnable(bool enable)
+        {
+            if (_groupFilter.Length == 0 || _groupFilter == "\u0001") return;
+            var targets = _all.Where(x => x.Group == _groupFilter).ToList();
+            ApplyBatch(targets, enable);
+        }
+
+        void ApplyBatch(List<StartupEntry> targets, bool enable)
+        {
+            if (targets == null || targets.Count == 0) return;
+            // 只动需要变的：要启用时跳过已启用的，要禁用时跳过已禁用的；上锁的一律不碰
+            var work = targets.Where(x => !x.Locked && x.Disabled == enable).ToList();
+            int locked = targets.Count(x => x.Locked);
+            if (work.Count == 0)
+            {
+                SetStatus(locked > 0 ? I18n.T("选中的项都已被保护") : I18n.T("没有需要改的项"));
+                return;
+            }
+            var admin = work.FirstOrDefault(x => x.NeedsAdmin);
+            if (admin != null && !Priv.CanLocal && !NeedAdmin(admin, enable ? I18n.T("启用") : I18n.T("禁用"))) return;
+            foreach (var e in work) e.Busy = true;
+            SetStatus((enable ? I18n.T("正在启用") : I18n.T("正在禁用")) + " " + work.Count + " " + I18n.T("项") + "…");
+            Task.Run(delegate ()
+            {
+                int ok = 0;
+                var errs = new List<string>();
+                foreach (var e in work)
+                {
+                    try
+                    {
+                        switch (e.Kind)
+                        {
+                            case SourceKind.Registry: RegistrySource.SetEnabled(e, enable); break;
+                            case SourceKind.Folder: FolderSource.SetEnabled(e, enable); break;
+                            case SourceKind.Task: TaskSource.SetEnabled(e.ItemPath, enable); break;
+                            default: HostedSource.SetEnabled(e, enable); break;
+                        }
+                        ok++;
+                    }
+                    catch (Exception ex) { AppPaths.Log(ex, "批量切换 " + e.Name); errs.Add(e.Name); }
+                }
+                Ui(delegate ()
+                {
+                    foreach (var e in work) { e.Busy = false; if (!errs.Contains(e.Name)) e.Disabled = !enable; }
+                    ApplyFilter();
+                    UpdateBatchBar();
+                    string s = (enable ? I18n.T("已启用") : I18n.T("已禁用")) + " " + ok + " " + I18n.T("项");
+                    if (errs.Count > 0) s += " · " + I18n.T("失败") + " " + errs.Count;
+                    SetStatus(s);
+                    if (errs.Count > 0) ShowMessage(I18n.T("部分失败"), string.Join("\n", errs.ToArray()), true);
+                });
+            });
         }
 
         // ================= 操作 =================
@@ -1803,6 +2003,14 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.13.0", new string[]
+            {
+                I18n.T("启动项能分组了：编辑器和详情页都能填分组，列表上方按组筛选，选中一个具体组还能整组启用或禁用"),
+                I18n.T("列表新增「启动影响」排序：托管项按实测启动耗时，其它三类按程序体积估算，影响大的排前面"),
+                I18n.T("列表支持 Ctrl / Shift 多选，选中后可以批量启用或禁用；上了保护的条目会跳过"),
+                I18n.T("细节统一：按钮圆角一律 8 px，界面动画统一走 CubicEase，编译零警告"),
+                I18n.T("仓库接上 GitHub Actions：每次推送自动编译并跑纯函数自检，出问题红灯提醒")
+            });
             AddLog(host, "v1.12.1", new string[]
             {
                 I18n.T("筛选胶囊固定成 30 px 高：进「软件托管」页时不会再被拉高一截，五处筛选条现在一样高"),

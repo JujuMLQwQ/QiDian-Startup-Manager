@@ -28,6 +28,7 @@ namespace QiDian
         public int RetrySeconds { get; set; }
         /// <summary>仅在联网时启动：离线就跳过这一轮，等下次联网再试。</summary>
         public bool Network { get; set; }
+        public int LaunchMs { get; set; }   // 上次拉起到窗口可交互的实测毫秒数，用来给列表按启动影响排序
         public string Created { get; set; }
         public string LastRun { get; set; }
         public string Note { get; set; }
@@ -216,11 +217,19 @@ namespace QiDian
                 else if (it.Shell) psi.CreateNoWindow = true;
                 if (it.Hidden) psi.WindowStyle = ProcessWindowStyle.Hidden;
                 else if (it.Minimized) psi.WindowStyle = it.Shell && !it.RunAsAdmin ? ProcessWindowStyle.Hidden : ProcessWindowStyle.Minimized;
-                Process.Start(psi);
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                var proc = Process.Start(psi);
+                // 只等一小会儿：GUI 进程等到输入就绪就是真实启动耗时，控制台/脚本等不到就记已用时间
+                if (proc != null)
+                {
+                    try { proc.WaitForInputIdle(1200); } catch { }
+                    int spent = (int)watch.ElapsedMilliseconds;
+                    if (spent > 0 && spent < 120000) it.LaunchMs = spent;
+                }
 
                 it.LastRun = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
                 var list = Load();
-                for (int i = 0; i < list.Count; i++) if (list[i].Id == it.Id) list[i].LastRun = it.LastRun;
+                for (int i = 0; i < list.Count; i++) if (list[i].Id == it.Id) { list[i].LastRun = it.LastRun; list[i].LaunchMs = it.LaunchMs; }
                 Save(list);
                 AppPaths.Log("托管启动 " + it.Name + " => " + (it.Shell ? "cmd /c " + CommandLine(it) : it.Path));
                 return true;

@@ -17,7 +17,7 @@ namespace QiDian
 {
     public static class App
     {
-        public const string Version = "1.12.1";
+        public const string Version = "1.13.0";
         const string MutexName = "QiDianStartupManager.SingleInstance";
         const string WakeName = "QiDianStartupManager.Wake";
         const string QuitName = "QiDianStartupManager.Quit";
@@ -96,6 +96,13 @@ namespace QiDian
                 // 提权实例只是个“跑腿的”：建完任务就退出，主窗口留给原来那个普通权限实例。
                 // 旧版在这里接管主窗口（SignalQuitExisting 重启成管理员），用户看到的是窗口闪一下，
                 // 开关还会因为单实例竞态弹回去，所以被当成“没生效”。
+                return;
+            }
+            if (Has(args, "--selftest-pure"))
+            {
+                // CI 用：只跑纯函数用例，不碰注册表、任务计划与文件系统
+                try { Environment.ExitCode = SelfTest.RunPure(); }
+                catch (Exception ex) { AppPaths.Log(ex, "自检"); Environment.ExitCode = 2; }
                 return;
             }
             if (Has(args, "--selftest"))

@@ -4,6 +4,14 @@
 
 ---
 
+## v1.13.0 分组、启动影响排序、批量启停与 CI
+
+- **启动项分组**：`EntryMetaItem` 新增 `Group`，`Save(id, note, tag, locked, group)` 重载区分「写分组」与「保留原分组」；编辑器「基本信息」和详情页「自定义属性」都能填，列表上方多一个分组下拉，选中具体组之后批量条出现「启用本组 / 禁用本组」。新建项保存时还没有 Id，先把分组记进 `_pendingGroup`，等扫描出这条再按「名称 + 来源」认领。
+- **启动影响排序**：托管项用 `WaitForInputIdle` 实测启动耗时，另外三类按目标 exe 体积分档估算，合成 `ImpactScore` 后排进列表（来源 + 名称 / 启动影响 / 名称）。
+- **批量启停**：`EntryList` 改成 `SelectionMode="Extended"`，行卡选中态用 DataTrigger 改边框；批量执行逐条串行调用各来源的 `SetEnabled`，只动需要变的条目，`Locked` 的跳过并在状态栏回报数量。
+- **视觉细节**：`RowBtn` 模板圆角 6 → 8，与其它按钮一致；三处动画从 `QuadraticEase` 统一到 `CubicEase`。
+- **CI**：新增 `.github/workflows/build.yml`；`build.sh` 与 `_probe/build_probe.sh` 改成路径自适应（自动探测 SDK 的 csc.dll、WPF 引用程序集缺失时退回 Reference Assemblies、H 盘不可用时用 mktemp）；新增 `--selftest-pure` 只跑纯函数用例，Windows runner 上编译 + 自检，产物作为 artifact 上传。
+
 ## v1.12.1 胶囊定高、日志顺序与去掉折线
 
 - **筛选胶囊定高**：`Chip` 样式加 `Height="30"` 与 `VerticalAlignment="Center"`。它原本不设高度，`RadioButton` 默认 `Stretch`，进「软件托管」页时那一排被父容器拉到 49 px（其它页 29 px）。

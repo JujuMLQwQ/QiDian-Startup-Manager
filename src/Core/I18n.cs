@@ -851,6 +851,31 @@ namespace QiDian
             A("列表底部留白收紧，滚到最后一行不再拖着一段空白", "Tighter padding at the bottom of the list, so the last row no longer trails a band of empty space", "一覧の下端の余白を詰め、最後の行の下に空白が残らないようにしました", "목록 아래쪽 여백을 줄여 마지막 행 아래에 빈 공간이 남지 않습니다", "Нижний отступ списка уменьшен: под последней строкой больше не остаётся полоса пустоты");
             A("去掉统计卡上的启动耗时折线（数据与文件一并移除），改在 README 用 GitHub 徽章和仓库卡片展示项目状态", "Removed the startup-time sparkline from the stats card (data and file gone too); project status now shows as GitHub badges and a repo card in the README", "統計カードの起動時間グラフを削除しました（データとファイルも削除）。プロジェクトの状態は README の GitHub バッジとリポジトリカードで示します", "통계 카드의 시작 시간 그래프를 제거했습니다(데이터와 파일도 삭제). 프로젝트 상태는 README의 GitHub 배지와 저장소 카드로 보여 줍니다", "График времени запуска убран с карточки статистики (данные и файл тоже удалены); состояние проекта теперь показывают значки GitHub и карточка репозитория в README");
             A("README 的更新说明只保留最新两版，更早的变化统一留在 CHANGELOG", "The README changelog keeps only the two newest releases; older changes stay in CHANGELOG", "README の更新情報は最新 2 版のみに整理し、それ以前は CHANGELOG にまとめました", "README의 업데이트 안내는 최신 두 버전만 남기고 이전 변경은 CHANGELOG에 모았습니다", "В README оставлены только две последние версии, более ранние изменения — в CHANGELOG");
+            A("来源 + 名称", "Source + name", "種類 + 名前", "종류 + 이름", "Источник + имя");
+            A("全部分组", "All groups", "すべてのグループ", "모든 그룹", "Все группы");
+            A("未分组", "Ungrouped", "未分類", "그룹 없음", "Без группы");
+            A("已选", "Selected", "選択", "선택", "Выбрано");
+            A("全部启用", "Enable all", "すべて有効", "모두 사용", "Включить все");
+            A("全部禁用", "Disable all", "すべて無効", "모두 사용 안 함", "Отключить все");
+            A("取消选择", "Clear selection", "選択を解除", "선택 해제", "Снять выбор");
+            A("启用整组", "Enable group", "グループを有効", "그룹 사용", "Включить группу");
+            A("禁用整组", "Disable group", "グループを無効", "그룹 사용 안 함", "Отключить группу");
+            A("分组", "Group", "グループ", "그룹", "Группа");
+            A("启动影响", "Startup impact", "起動への影響", "시작 영향", "Влияние на запуск");
+            A("轻", "Light", "軽い", "가벼움", "Лёгкое");
+            A("中", "Medium", "普通", "보통", "Среднее");
+            A("重", "Heavy", "重い", "무거움", "Тяжёлое");
+            A("选中的项都已被保护", "Every selected entry is protected", "選択した項目はすべて保護されています", "선택한 항목이 모두 보호되어 있습니다", "Все выбранные записи защищены");
+            A("没有需要改的项", "Nothing to change", "変更する項目はありません", "변경할 항목이 없습니다", "Нечего менять");
+            A("部分失败", "Partly failed", "一部失敗", "일부 실패", "Частично не удалось");
+            A("失败", "Failed", "失敗", "실패", "Ошибка");
+            A("给启动项归个组，例如 工作、游戏、系统；列表上方可按组筛选，还能整组启停", "Put entries into a group such as Work, Games or System; filter by group above the list and switch the whole group at once", "項目をグループ分けできます（例：仕事・ゲーム・システム）。一覧上部でグループ絞り込みと一括切替ができます", "항목을 그룹으로 묶습니다(예: 업무, 게임, 시스템). 목록 위에서 그룹 필터와 일괄 전환을 쓸 수 있습니다", "Раскладывайте записи по группам (работа, игры, система); над списком можно фильтровать по группе и переключать её целиком");
+            A("列表里单独显示成分组徽章；按组筛选之后可以整组启停", "Shown as a group badge in the list; filter by the group to switch it all at once", "一覧にグループのバッジとして表示します。グループで絞り込むと一括で切り替えられます", "목록에 그룹 배지로 표시됩니다. 그룹으로 필터하면 한 번에 전환할 수 있습니다", "Показывается в списке значком группы; отфильтруйте по ней, чтобы переключить всю группу");
+            A("启动项能分组了：编辑器和详情页都能填分组，列表上方按组筛选，选中一个具体组还能整组启用或禁用", "Entries can now be grouped: set a group in the editor or the details page, filter by group above the list, and switch a whole group on or off", "項目をグループ化できます。編集画面と詳細画面でグループを設定し、一覧上部で絞り込み、グループ単位で一括切替もできます", "항목을 그룹으로 묶을 수 있습니다. 편집 화면과 상세 화면에서 그룹을 지정하고, 목록 위에서 필터하며 그룹 단위로 한 번에 전환합니다", "Записи можно группировать: группа задаётся в редакторе и на странице сведений, над списком есть фильтр по группе, а всю группу можно включить или выключить разом");
+            A("列表新增「启动影响」排序：托管项按实测启动耗时，其它三类按程序体积估算，影响大的排前面", "New Startup impact sort: hosted entries use the measured start time, the other three are estimated from program size, heaviest first", "「起動への影響」順を追加しました。ホスト項目は実測の起動時間、他はプログラムサイズから推定し、重い順に並べます", "'시작 영향' 정렬을 추가했습니다. 호스팅 항목은 실측 시작 시간, 나머지는 프로그램 크기로 추정해 무거운 순으로 정렬합니다", "Добавлена сортировка по влиянию на запуск: у управляемых записей берётся измеренное время, у остальных — оценка по размеру программы, тяжёлые сверху");
+            A("列表支持 Ctrl / Shift 多选，选中后可以批量启用或禁用；上了保护的条目会跳过", "The list supports Ctrl / Shift multi-select with batch enable or disable; protected entries are skipped", "一覧は Ctrl / Shift の複数選択に対応し、一括で有効化・無効化できます。保護中の項目はスキップします", "목록은 Ctrl / Shift 다중 선택과 일괄 사용/사용 안 함을 지원합니다. 보호된 항목은 건너뜁니다", "Список поддерживает множественный выбор (Ctrl / Shift) и массовое включение или отключение; защищённые записи пропускаются");
+            A("细节统一：按钮圆角一律 8 px，界面动画统一走 CubicEase，编译零警告", "Polish: every button now uses an 8 px radius, animations share one CubicEase curve, and the build is warning-free", "細部の統一：ボタンの角丸は 8 px、アニメーションは CubicEase に統一、ビルドは警告ゼロ", "세부 정리: 버튼 모서리는 8 px, 애니메이션은 CubicEase로 통일, 빌드 경고 0", "Единообразие: у кнопок радиус 8 px, анимации на одной кривой CubicEase, сборка без предупреждений");
+            A("仓库接上 GitHub Actions：每次推送自动编译并跑纯函数自检，出问题红灯提醒", "The repo now runs GitHub Actions: every push builds and runs the pure-function self-test, failing loudly", "GitHub Actions を導入しました。プッシュごとにビルドと純関数セルフテストを実行し、失敗すれば赤く表示されます", "GitHub Actions를 연결했습니다. 푸시할 때마다 빌드와 순수 함수 자체 점검을 실행하고 실패하면 빨간색으로 표시됩니다", "В репозитории подключён GitHub Actions: каждый пуш собирает проект и запускает самотест чистых функций, ошибка подсвечивается");
         }
 
         public static int Index { get { int i = Array.IndexOf(Codes, Lang); return i < 0 ? 0 : i; } }

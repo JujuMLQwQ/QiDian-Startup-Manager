@@ -1,14 +1,35 @@
 #!/usr/bin/env bash
+# 编译启点：本地与 GitHub Actions 共用这一份（路径自动探测，别再写死目录）
 set -e
-cd "H:/Core/自启动管理器"
-FW="C:/Windows/Microsoft.NET/Framework64/v4.0.30319"
-CSC="C:/Program Files/dotnet/sdk/8.0.421/Roslyn/bincore/csc.dll"
+cd "$(dirname "$0")"
+
+FW="${QI_FW:-C:/Windows/Microsoft.NET/Framework64/v4.0.30319}"
+# WPF 的引用程序集不一定跟运行时同目录，缺了就退到 Reference Assemblies
+if [ ! -d "$FW/WPF" ]; then
+  for d in "C:/Program Files (x86)/Reference Assemblies/Microsoft/Framework/.NETFramework"/v4.*; do
+    [ -d "$d/WPF" ] && FW="$d"
+  done
+fi
+
+# csc.dll 的父目录带上 SDK 版本号（8.0.421 / 9.0.latest…），按目录扫一遍取最新的
+CSC="${QI_CSC:-}"
+if [ -z "$CSC" ]; then
+  for c in "/c/Program Files/dotnet/sdk"/*/Roslyn/bincore/csc.dll \
+           "C:/Program Files/dotnet/sdk"/*/Roslyn/bincore/csc.dll; do
+    [ -f "$c" ] && CSC="$c"
+  done
+fi
+if [ -z "$CSC" ]; then
+  echo "找不到 Roslyn 的 csc.dll，请用 QI_CSC 指定，或装一份 .NET SDK" >&2
+  exit 1
+fi
+
 OUT="${1:-_probe/qidian.exe}"
 shift || true
 # 产物先落到工作区外的同盘目录，再 mv 进来。
 # 直接在工作区里生成的可执行文件会继承沙箱的 Low 完整性标签，启动后写不了 %APPDATA%，自检会假失败。
-STAGE="H:/Core/_out"
-mkdir -p "$STAGE"
+STAGE="${QI_STAGE:-H:/Core/_out}"
+if ! mkdir -p "$STAGE" 2>/dev/null; then STAGE="$(mktemp -d)"; fi
 TMPOUT="$STAGE/stage-$$-$(basename "$OUT")"
 dotnet "$CSC" -nologo -nostdlib+ -target:winexe -langversion:7.3 -codepage:65001 -platform:anycpu \
   -out:"$TMPOUT" \

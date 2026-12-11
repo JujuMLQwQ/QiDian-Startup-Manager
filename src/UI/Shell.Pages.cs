@@ -314,7 +314,10 @@ namespace QiDian
         StartupEntry _editEntry;
         int _editKind;
         int _editStep;                 // 0 = 先选启动方式，1 = 填这一类自己的字段
-        TextBox _edName, _edTarget, _edArgs, _edWorkdir, _edDelay;
+        TextBox _edName, _edTarget, _edArgs, _edWorkdir, _edDelay, _edGroup;
+        // 新建项保存时还没有 Id，先把分组记下来，等扫描出这条再按「名称 + 来源」认领
+        string _pendingGroup = "", _pendingName = "";
+        int _pendingKind = -1;
         CheckBox _edAdmin, _edMin, _edEnable, _edBoot, _edShell;
 
         // 扩展属性：任务计划的触发与条件、快捷方式图标与窗口状态、托管隐藏与失败重试
@@ -429,6 +432,7 @@ namespace QiDian
                 case "args": return _edArgs != null ? _edArgs.Text : "";
                 case "workdir": return _edWorkdir != null ? _edWorkdir.Text : "";
                 case "delay": return _edDelay != null ? _edDelay.Text : "0";
+                case "group": return _edGroup != null ? _edGroup.Text : "";
             }
             return "";
         }
@@ -548,6 +552,8 @@ namespace QiDian
             _edName = Field(name, false);
             _edName.MinWidth = 260;
             basic.Children.Add(FieldBlock("名称", _edName, "显示在列表里的名字；注册表项会用它作为值名"));
+            _edGroup = Field(_editEntry != null ? (_editEntry.Group ?? "") : "", false);
+            basic.Children.Add(FieldBlock("分组", _edGroup, "给启动项归个组，例如 工作、游戏、系统；列表上方可按组筛选，还能整组启停"));
             _edTarget = Field(target, false);
             _edTarget.MinWidth = 460;
             if (shell)
@@ -875,6 +881,7 @@ namespace QiDian
             int dl = 0; int.TryParse(EdText("delay").Trim(), out dl);
             if (dl < 0) dl = 0; if (dl > 3600) dl = 3600;
             bool admin = EdFlag("admin"), min = EdFlag("min"), enable = EdFlag("enable");
+            string group = EdText("group").Trim();
             bool shell = _editKind == 5 && EdFlag("shell");
             if (shell) args = "";
 
@@ -909,6 +916,14 @@ namespace QiDian
                 ShowMessage(I18n.T("保存失败"), ex.Message, true);
                 return;
             }
+
+            // 分组存在 entries.json：编辑就地写，新建等扫描认领
+            if (_editEntry != null)
+            {
+                EntryMeta.Save(_editEntry.Id, _editEntry.Note, _editEntry.Tag, _editEntry.Locked, group);
+                _editEntry.Group = group;
+            }
+            else if (group.Length > 0) { _pendingGroup = group; _pendingName = name; _pendingKind = _editKind; }
 
             AppPaths.Log((_editEntry == null ? "添加启动项 " : "修改启动项 ") + name
                 + " · " + KindName(_editKind) + " · " + target + (args.Length > 0 ? " " + args : ""));
@@ -1074,6 +1089,9 @@ namespace QiDian
             var tag = Field(e.Tag, false);
             tag.MinWidth = 200;
             card.Children.Add(FieldBlock("标签", tag, "显示在列表副行，例如 工作、游戏、可关"));
+            var grp = Field(e.Group, false);
+            grp.MinWidth = 200;
+            card.Children.Add(FieldBlock("分组", grp, "列表里单独显示成分组徽章；按组筛选之后可以整组启停"));
             var box = Switch();
             box.IsChecked = e.Locked;
             card.Children.Add(ToggleRow("保护这一项", "上锁后不能在这里启用、禁用或删除，防误操作", box, false));
@@ -1081,10 +1099,12 @@ namespace QiDian
             {
                 string n = (note.Text == null ? "" : note.Text).Trim();
                 string t = (tag.Text == null ? "" : tag.Text).Trim();
+                string gp = (grp.Text == null ? "" : grp.Text).Trim();
                 bool lk = box.IsChecked == true;
-                EntryMeta.Save(e.Id, n, t, lk);
+                EntryMeta.Save(e.Id, n, t, lk, gp);
                 e.Note = n;
                 e.Tag = t;
+                e.Group = gp;
                 e.Locked = lk;
                 SetStatus(I18n.T("属性已保存"));
                 ApplyFilter();

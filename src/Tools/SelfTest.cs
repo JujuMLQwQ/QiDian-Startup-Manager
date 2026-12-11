@@ -18,6 +18,25 @@ namespace QiDian
         static void Line(string s) { Lines.Add(s); }
         static void Check(bool cond, string what, string why) { if (cond) Ok(what); else Bad(what, why); }
 
+        /// <summary>CI 用：只跑不碰系统的纯函数用例（不写注册表、不建任务、不动文件）。</summary>
+        public static int RunPure()
+        {
+            Line("启点自检（纯函数）v" + App.Version + "  " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+            Line("系统: " + OsInfo.Name);
+            Line("");
+            try { PureCase(); } catch (Exception ex) { Bad("纯函数用例异常", ex.Message); }
+            Line("");
+            Line("结果: 通过 " + _pass + " / 失败 " + _fail + " / 跳过 " + _skip);
+            string body = string.Join("\r\n", Lines.ToArray());
+            foreach (string p in new string[] {
+                Path.Combine(AppPaths.DataDir, "selftest-pure.log"),
+                Path.Combine(AppPaths.ExeDir, "selftest-pure.log") })
+            {
+                try { File.WriteAllText(p, body, System.Text.Encoding.UTF8); } catch { }
+            }
+            return _fail == 0 ? 0 : 1;
+        }
+
         public static int Run()
         {
             Line("启点自检 v" + App.Version + "  " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
@@ -31,6 +50,7 @@ namespace QiDian
             try { EnricherCase(); } catch (Exception ex) { Bad("文件解析用例异常", ex.Message); }
             try { ScriptCase(); } catch (Exception ex) { Bad("脚本用例异常", ex.Message); }
             try { PureCase(); } catch (Exception ex) { Bad("纯函数用例异常", ex.Message); }
+            try { MetaCase(); } catch (Exception ex) { Bad("分组用例异常", ex.Message); }
 
             Line("");
             Line("结果: 通过 " + _pass + " / 失败 " + _fail + " / 跳过 " + _skip);
@@ -56,6 +76,19 @@ namespace QiDian
             Check(UpdateChecker.DueToday(DateTime.Now.ToString("yyyy-MM-dd")) == false, "今天已经查过就不再查", "DueToday 对今天返回 true");
             Check(UpdateChecker.DueToday("") == true, "从未查过时会查一次", "DueToday 对空值返回 false");
             Check(UpdateChecker.Due("", 6) == true, "按间隔判断时没查过也该查", "Due 对空值返回 false");
+        }
+
+        // ---------- 0.5 分组 ----------
+        static void MetaCase()
+        {
+            Line("[0.5] 自定义分组（entries.json 往返）");
+            string id = "__selftest_group_" + Guid.NewGuid().ToString("N");
+            EntryMeta.Save(id, "", "", false, "工作");
+            string g = EntryMeta.Get(id).Group;
+            Check(g == "工作", "分组写入后能读回", "读到的是 " + (g ?? "(空)"));
+            EntryMeta.Save(id, "", "", false, "");
+            string g2 = EntryMeta.Get(id).Group;
+            Check(string.IsNullOrEmpty(g2), "清空分组后条目自动抹掉", "清空后还剩分组 " + g2);
         }
 
         // ---------- 1. 注册表 ----------

@@ -445,7 +445,7 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ComboBoxItem">
-            <Border x:Name="bd" Background="Transparent" CornerRadius="6" Padding="{TemplateBinding Padding}">
+            <Border x:Name="bd" Background="Transparent" CornerRadius="8" Padding="{TemplateBinding Padding}">
               <ContentPresenter VerticalAlignment="Center"/>
             </Border>
             <ControlTemplate.Triggers>
@@ -782,20 +782,46 @@
           <!-- 列表区 -->
           <Border Grid.Row="3" Background="Transparent">
             <Grid>
-              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
 
-              <!-- 筛选胶囊 -->
-              <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,10" VerticalAlignment="Top">
-                <RadioButton x:Name="ChipAll" Style="{StaticResource Chip}" GroupName="chip" Content="全部状态" IsChecked="True"/>
-                <RadioButton x:Name="ChipOn" Style="{StaticResource Chip}" GroupName="chip" Content="已启用"/>
-                <RadioButton x:Name="ChipOff" Style="{StaticResource Chip}" GroupName="chip" Content="已禁用"/>
-                <RadioButton x:Name="ChipRisk" Style="{StaticResource Chip}" GroupName="chip" Content="有风险"/>
-                <RadioButton x:Name="ChipMissing" Style="{StaticResource Chip}" GroupName="chip" Content="文件缺失"/>
-                <TextBlock x:Name="CountHint" Foreground="{DynamicResource MutedBrush}" FontSize="12"
-                           VerticalAlignment="Center" Margin="8,0,0,0"/>
-              </StackPanel>
+              <!-- 筛选胶囊 + 分组 / 排序 / 批量条 -->
+              <Grid Grid.Row="0" Margin="0,0,0,10">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                  <RadioButton x:Name="ChipAll" Style="{StaticResource Chip}" GroupName="chip" Content="全部状态" IsChecked="True"/>
+                  <RadioButton x:Name="ChipOn" Style="{StaticResource Chip}" GroupName="chip" Content="已启用"/>
+                  <RadioButton x:Name="ChipOff" Style="{StaticResource Chip}" GroupName="chip" Content="已禁用"/>
+                  <RadioButton x:Name="ChipRisk" Style="{StaticResource Chip}" GroupName="chip" Content="有风险"/>
+                  <RadioButton x:Name="ChipMissing" Style="{StaticResource Chip}" GroupName="chip" Content="文件缺失"/>
+                  <TextBlock x:Name="CountHint" Foreground="{DynamicResource MutedBrush}" FontSize="12"
+                             VerticalAlignment="Center" Margin="8,0,0,0"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                  <ComboBox x:Name="GroupBox" Style="{StaticResource ComboStyle}" Width="152" Height="30"/>
+                  <ComboBox x:Name="SortBox" Style="{StaticResource ComboStyle}" Width="152" Height="30" Margin="8,0,0,0"/>
+                </StackPanel>
+              </Grid>
 
-              <ListBox x:Name="EntryList" Grid.Row="1" Background="Transparent" BorderThickness="0"
+              <!-- 批量条占独立一行：俄语 / 日语的长译文在筛选行里会被挤成「Сри」 -->
+              <Border x:Name="BatchBar" Grid.Row="1" Visibility="Collapsed" Background="{DynamicResource HoverBrush}"
+                      CornerRadius="8" Padding="10,4" Margin="0,0,0,10" HorizontalAlignment="Left"
+                      ToolTip="选中多行后可以批量启用或禁用；切到某个分组时还能整组切">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock x:Name="BatchText" FontSize="11.5" Foreground="{DynamicResource TextBrush}"
+                             VerticalAlignment="Center" MaxWidth="360" TextTrimming="CharacterEllipsis"/>
+                  <Button x:Name="BtnBatchOn" Style="{StaticResource RowBtn}" Content="全部启用" Margin="10,0,0,0" Padding="10,3" FontSize="11.5"/>
+                  <Button x:Name="BtnBatchOff" Style="{StaticResource RowBtn}" Content="全部禁用" Margin="6,0,0,0" Padding="10,3" FontSize="11.5"/>
+                  <Button x:Name="BtnBatchClear" Style="{StaticResource RowBtn}" Content="取消选择" Margin="6,0,0,0" Padding="10,3" FontSize="11.5"/>
+                  <Button x:Name="BtnGroupOn" Style="{StaticResource RowBtn}" Content="启用整组" Margin="10,0,0,0" Padding="10,3" FontSize="11.5" Visibility="Collapsed"/>
+                  <Button x:Name="BtnGroupOff" Style="{StaticResource RowBtn}" Content="禁用整组" Margin="6,0,0,0" Padding="10,3" FontSize="11.5" Visibility="Collapsed"/>
+                </StackPanel>
+              </Border>
+
+              <ListBox x:Name="EntryList" Grid.Row="2" Background="Transparent" BorderThickness="0"
+                       SelectionMode="Extended"
                        ItemContainerStyle="{StaticResource RowContainer}"
                        ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                        ScrollViewer.VerticalScrollBarVisibility="Auto"
@@ -879,6 +905,10 @@
                               <Border Background="{DynamicResource HoverBrush}" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
                                 <TextBlock Text="{Binding DetailLine}" FontSize="10" Foreground="{Binding KindBrush}"/>
                               </Border>
+                              <Border Background="{DynamicResource HoverBrush}" CornerRadius="4" Padding="5,1" VerticalAlignment="Center"
+                                      Margin="6,0,0,0" Visibility="{Binding GroupVisibility}" ToolTip="自定义分组">
+                                <TextBlock Text="{Binding GroupText}" FontSize="10" Foreground="{DynamicResource Accent2Brush}"/>
+                              </Border>
                             </StackPanel>
                           </Grid>
                           <TextBlock Text="{Binding RiskNote}" ToolTip="{Binding RiskNote}" FontSize="10" Foreground="{Binding RiskBrush}"
@@ -915,6 +945,11 @@
                         <Setter TargetName="card" Property="Background" Value="{DynamicResource HoverBrush}"/>
                         <Setter TargetName="card" Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
                       </Trigger>
+                      <!-- 多选：选中的行留一圈强调色边框，批量条在筛选行右侧亮起 -->
+                      <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=ListBoxItem}, Path=IsSelected}" Value="True">
+                        <Setter TargetName="card" Property="Background" Value="{DynamicResource HoverBrush}"/>
+                        <Setter TargetName="card" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                      </DataTrigger>
                     </DataTemplate.Triggers>
                   </DataTemplate>
                 </ListBox.ItemTemplate>
