@@ -11,7 +11,7 @@ Windows 自启动项目的统一管理器。系统自带的启动位置很分散
 [![Platform](https://img.shields.io/badge/platform-Windows%207%20%E2%86%92%2011-0078D4)](docs/%E5%85%BC%E5%AE%B9%E6%80%A7%E8%AF%B4%E6%98%8E.md)
 
 <a href="https://github.com/JujuMLQwQ/QiDian-Startup-Manager">
-  <img src="https://github-readme-stats.vercel.app/api/pin/?username=JujuMLQwQ&repo=QiDian-Startup-Manager&theme=tokyonight&hide_border=true&locale=cn" alt="QiDian Startup Manager" height="140"/>
+  <img src="docs/card.svg" alt="启点 · 启动管理器 QiDian Startup Manager" width="830"/>
 </a>
 
 ![主界面（深色 · 简体中文）](_probe/page_list.png)
@@ -111,3 +111,9 @@ MIT License，全文见 [LICENSE](LICENSE)。可以自由使用、修改、分�
 **设计与实现**：AI 助手（Little Code Sauce） · **测试与验收**：JujuMLQwQ
 
 项目主页：[GitHub](https://github.com/JujuMLQwQ) · jujuawa@qq.com · [B 站](https://space.bilibili.com/1756877573)
+
+## 星标趋势
+
+[![Star History Chart](https://api.star-history.com/svg?repos=JujuMLQwQ/QiDian-Startup-Manager&type=Date&theme=dark)](https://star-history.com/#JujuMLQwQ/QiDian-Startup-Manager&Date)
+
+图由 [star-history.com](https://star-history.com) 按天绘制；图慢或没加载出来时，点图打开交互版。
