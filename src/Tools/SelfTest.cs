@@ -150,6 +150,38 @@ namespace QiDian
                   && ServiceControl.ValidAction("restart"), "三种服务控制动作通过白名单", "合法动作被拒绝");
             Check(!ServiceControl.ValidAction("delete") && !ServiceControl.ValidAction("sc config")
                   && !ServiceControl.ValidAction(""), "任意命令被动作白名单拒绝", "白名单放进了非预期动作");
+
+            // —— v1.16.0 P1-5 重复 / 失效条目检测 ——
+            Check(Enricher.NormalizeTarget("\"C:\\Program Files\\A\\B.EXE\"") == @"c:\program files\a\b.exe",
+                "重复检测的目标路径规范化（引号 / 大小写 / 分隔符）", "NormalizeTarget 结果=" + Enricher.NormalizeTarget("\"C:\\Program Files\\A\\B.EXE\""));
+            var ra = new StartupEntry { Name = "A", Kind = SourceKind.Registry, Scope = "用户", FilePath = @"C:\Tools\same.exe", FileExists = true };
+            var rb = new StartupEntry { Name = "B", Kind = SourceKind.Registry, Scope = "用户", FilePath = @"C:\Tools\SAME.exe", FileExists = true };
+            var svcDup = new StartupEntry { Name = "S", Kind = SourceKind.Service, Scope = "系统", FilePath = @"C:\Tools\same.exe" };
+            Enricher.MarkDuplicates(new[] { ra, rb, svcDup });
+            Check(ra.IsDuplicate && rb.IsDuplicate, "同一作用域内指向同一程序被标重复", "重复标记没打上");
+            Check(!svcDup.IsDuplicate, "服务项不参与重复检测", "svchost 宿主会被大量误报");
+            Check(ra.DuplicateOf == "B" && rb.DuplicateOf == "A", "重复项记住对方名称", "DuplicateOf 回填不对");
+
+            var hkcu = new StartupEntry { Name = "HKCU", Kind = SourceKind.Registry, Scope = "用户", FilePath = @"C:\Tools\same.exe", FileExists = true };
+            var hklm = new StartupEntry { Name = "HKLM", Kind = SourceKind.Registry, Scope = "系统", FilePath = @"C:\Tools\same.exe", FileExists = true };
+            Enricher.MarkDuplicates(new[] { hkcu, hklm });
+            Check(!hkcu.IsDuplicate && !hklm.IsDuplicate, "HKCU / HKLM 双份不算重复", "用户与系统各一份被误报为重复");
+
+            var reg = new StartupEntry { Name = "R", Kind = SourceKind.Registry, Scope = "用户", FilePath = @"C:\Tools\same.exe", FileExists = true };
+            var folder = new StartupEntry { Name = "F", Kind = SourceKind.Folder, Scope = "用户", FilePath = @"C:\Tools\same.exe", FileExists = true };
+            Enricher.MarkDuplicates(new[] { reg, folder });
+            Check(reg.IsDuplicate && folder.IsDuplicate, "注册表与启动文件夹指向同一程序算重复", "跨来源重复没被识别");
+
+            // —— v1.16.0 P1-3 延迟启动阈值 ——
+            Check(HostedSource.ThresholdCpu(new HostedItem { CpuBelow = 45 }) == 45, "CPU 阈值按单项取值", "ThresholdCpu 没读单项值");
+            Check(HostedSource.ThresholdCpu(new HostedItem { CpuBelow = 500 }) == 99, "CPU 阈值钳到 99", "超范围阈值没被钳制");
+            Check(HostedSource.ThresholdMem(new HostedItem { MemAbove = 2048 }) == 2048, "内存阈值按单项取值", "ThresholdMem 没读单项值");
+            Check(HostedSource.HostedLocation(new HostedItem { DelayMode = 1, CpuBelow = 25 }).Contains("CPU<25%"),
+                "托管项位置显示 CPU 阈值", "HostedLocation 没反映阈值方式");
+            Check(HostedSource.WaitForThreshold(new HostedItem { DelayMode = 0 }), "固定秒数模式不做阈值等待", "固定模式被阈值逻辑拦住");
+            Check(HostedSource.AvailableMemoryMB() > 0, "能读到可用物理内存", "GlobalMemoryStatusEx 读不到内存");
+            Check(HostedSource.WaitForThreshold(new HostedItem { Name = "__selftest_threshold", DelayMode = 2, MemAbove = 16 }),
+                "内存阈值满足时立即放行", "内存阈值路径没有放行");
         }
 
         // ---------- 0.5 分组 ----------

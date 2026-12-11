@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 
@@ -74,6 +75,73 @@ namespace QiDian
             {
                 AppPaths.Log(ex, "Enricher.Enrich " + e.Name);
             }
+        }
+
+        /// <summary>
+        /// P1-5：规范化启动目标，用于重复检测分组。去引号、展开环境变量、统一分隔符与大小写。
+        /// 传入的是 Cmd.ResolveSubject 解析出来的目标路径（脚本会指向真正的批处理 / PowerShell 文件）。
+        /// </summary>
+        public static string NormalizeTarget(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return "";
+            try
+            {
+                string s = path.Trim().Trim('"').Trim();
+                s = Environment.ExpandEnvironmentVariables(s);
+                s = s.Replace('/', '\\');
+                try { s = Path.GetFullPath(s); } catch { }
+                return s.TrimEnd('\\').ToLowerInvariant();
+            }
+            catch { return (path ?? "").Trim().Trim('"').Replace('/', '\\').ToLowerInvariant(); }
+        }
+
+        /// <summary>只有像真实文件路径的目标才参与重复分组，坏掉的文字命令行不凑热闹。</summary>
+        static bool LooksLikeTarget(string norm)
+        {
+            if (norm.Length < 4) return false;
+            return norm.IndexOf(':') > 0 || norm.StartsWith("\\\\");
+        }
+
+        /// <summary>
+        /// P1-5：按规范化目标路径分组，标出指向同一个程序的启动项。
+        /// 两条豁免：服务由 SCM 加载（svchost 宿主天然重复）；同一程序在 HKCU / HKLM 的 Run 键各注册一份是常见且合理的做法。
+        /// 每次 ApplyFilter 前重算，返回被标记的条目数；重复标记只影响展示，不改任何启动项。
+        /// </summary>
+        public static int MarkDuplicates(IEnumerable<StartupEntry> entries)
+        {
+            var groups = new Dictionary<string, List<StartupEntry>>();
+            foreach (var e in entries)
+            {
+                e.IsDuplicate = false;
+                e.DuplicateOf = null;
+                if (e.Kind == SourceKind.Service) continue;
+                string key = NormalizeTarget(e.FilePath);
+                if (!LooksLikeTarget(key)) continue;
+                List<StartupEntry> g;
+                if (!groups.TryGetValue(key, out g)) { g = new List<StartupEntry>(); groups[key] = g; }
+                g.Add(e);
+            }
+
+            int marked = 0;
+            foreach (var g in groups.Values)
+            {
+                if (g.Count < 2) continue;
+                for (int i = 0; i < g.Count; i++)
+                {
+                    for (int j = i + 1; j < g.Count; j++)
+                    {
+                        var a = g[i]; var b = g[j];
+                        // HKCU / HKLM 双份：同一个程序在「用户」与「系统」各一份是合理的，不算重复
+                        if (a.Kind == SourceKind.Registry && b.Kind == SourceKind.Registry
+                            && !string.Equals(a.Scope, b.Scope, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (!a.IsDuplicate) { a.IsDuplicate = true; marked++; }
+                        if (!b.IsDuplicate) { b.IsDuplicate = true; marked++; }
+                        if (string.IsNullOrEmpty(a.DuplicateOf)) a.DuplicateOf = b.Name;
+                        if (string.IsNullOrEmpty(b.DuplicateOf)) b.DuplicateOf = a.Name;
+                    }
+                }
+            }
+            return marked;
         }
 
         /// <summary>快捷方式自己写了图标位置就用它，其次才按类型找宿主（bat→cmd、vbs→wscript、ps1→powershell…）。</summary>

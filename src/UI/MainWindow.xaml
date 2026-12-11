@@ -805,6 +805,7 @@
                   <RadioButton x:Name="ChipOff" Style="{StaticResource Chip}" GroupName="chip" Content="已禁用"/>
                   <RadioButton x:Name="ChipRisk" Style="{StaticResource Chip}" GroupName="chip" Content="有风险"/>
                   <RadioButton x:Name="ChipMissing" Style="{StaticResource Chip}" GroupName="chip" Content="文件缺失"/>
+                  <RadioButton x:Name="ChipDuplicate" Style="{StaticResource Chip}" GroupName="chip" Content="有重复"/>
                   <TextBlock x:Name="CountHint" Foreground="{DynamicResource MutedBrush}" FontSize="12"
                              VerticalAlignment="Center" Margin="8,0,0,0"/>
                 </StackPanel>
@@ -917,6 +918,10 @@
                               <Border Background="{DynamicResource HoverBrush}" CornerRadius="4" Padding="5,1" VerticalAlignment="Center"
                                       Margin="6,0,0,0" Visibility="{Binding GroupVisibility}" ToolTip="自定义分组">
                                 <TextBlock Text="{Binding GroupText}" FontSize="10" Foreground="{DynamicResource Accent2Brush}"/>
+                              </Border>
+                              <Border Background="{DynamicResource HoverBrush}" CornerRadius="4" Padding="5,1" VerticalAlignment="Center"
+                                      Margin="6,0,0,0" Visibility="{Binding DuplicateVisibility}" ToolTip="{Binding DuplicateTip}">
+                                <TextBlock Text="{Binding DuplicateText}" FontSize="10" Foreground="{DynamicResource WarnBrush}"/>
                               </Border>
                             </StackPanel>
                           </Grid>

@@ -142,6 +142,41 @@ namespace QiDian
         private bool _busy;
         public bool Busy { get { return _busy; } set { if (_busy == value) return; _busy = value; Notify("Busy"); } }
 
+        // ---- P1-5 重复检测（纯展示标记，不改任何启动项） ----
+        private bool _isDuplicate;
+        public bool IsDuplicate
+        {
+            get { return _isDuplicate; }
+            set
+            {
+                if (_isDuplicate == value) return;
+                _isDuplicate = value;
+                Notify("IsDuplicate"); Notify("DuplicateVisibility"); Notify("DuplicateText"); Notify("DuplicateTip");
+            }
+        }
+        string _duplicateOf;
+        /// <summary>与之指向同一程序的另一条启动项名称，用于行内徽章的 ToolTip。</summary>
+        public string DuplicateOf
+        {
+            get { return _duplicateOf; }
+            set { if (_duplicateOf == value) return; _duplicateOf = value; Notify("DuplicateTip"); }
+        }
+        public System.Windows.Visibility DuplicateVisibility
+        {
+            get { return _isDuplicate ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed; }
+        }
+        public string DuplicateText { get { return _isDuplicate ? I18n.T("重复") : ""; } }
+        public string DuplicateTip
+        {
+            get
+            {
+                if (!_isDuplicate) return "";
+                if (string.IsNullOrEmpty(_duplicateOf)) return I18n.T("重复");
+                try { return string.Format(I18n.T("与 {0} 指向同一程序"), _duplicateOf); }
+                catch { return I18n.T("重复"); }
+            }
+        }
+
         // ---- 文件元信息 ----
         private string _publisher;
         public string Publisher

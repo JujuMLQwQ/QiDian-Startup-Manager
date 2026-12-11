@@ -483,6 +483,9 @@ namespace QiDian
             public int RetryCount;              // 托管：失败重试次数
             public int RetrySeconds = 30;       // 托管：重试间隔
             public bool Network;                // 托管：仅在联网时启动
+            public int DelayMode;               // P1-3 托管：0 固定秒数 / 1 CPU 阈值 / 2 内存阈值
+            public int CpuBelow;                // P1-3 托管：CPU 低于该百分比才拉起（0 用默认值）
+            public int MemAbove;                // P1-3 托管：可用内存大于该 MB 才拉起（0 用默认值）
             public string Icon = "";            // 启动文件夹：图标位置
             public int WindowStyle = 1;         // 启动文件夹：1 正常 / 3 最大化 / 7 最小化
             public TaskSource.TaskOptions Task = new TaskSource.TaskOptions();
@@ -533,7 +536,7 @@ namespace QiDian
                     if (r == null || r.ExitCode != 0) throw new Exception("创建任务计划失败：" + (r == null ? "无返回" : r.Err));
                     break;
                 default:
-                    HostedSource.Add(name, target, args, workdir, sp.Delay, sp.Admin, sp.Minimized, sp.Enabled, sp.Shell, sp.Hidden, sp.RetryCount, sp.RetrySeconds, sp.Network);
+                    HostedSource.Add(name, target, args, workdir, sp.Delay, sp.Admin, sp.Minimized, sp.Enabled, sp.Shell, sp.Hidden, sp.RetryCount, sp.RetrySeconds, sp.Network, sp.DelayMode, sp.CpuBelow, sp.MemAbove);
                     break;
             }
         }
@@ -611,6 +614,7 @@ namespace QiDian
                     it.Delay = sp.Delay; it.RunAsAdmin = sp.Admin; it.Minimized = sp.Minimized; it.Shell = sp.Shell;
                     it.Hidden = sp.Hidden; it.RetryCount = sp.RetryCount; it.RetrySeconds = sp.RetrySeconds > 0 ? sp.RetrySeconds : 30;
                     it.Network = sp.Network;
+                    it.DelayMode = sp.DelayMode; it.CpuBelow = sp.CpuBelow; it.MemAbove = sp.MemAbove;
                     HostedSource.Update(e.ItemPath, it);
                     break;
             }

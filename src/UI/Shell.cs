@@ -28,7 +28,7 @@ namespace QiDian
         ScanResult _last;
         bool _scanning;
         int _kindFilter = -1;     // -1 全部 0 注册表 1 文件夹 2 任务 3 托管 4 服务
-        int _stateFilter;         // 0 全部 1 启用 2 禁用 3 风险 4 缺失
+        int _stateFilter;         // 0 全部 1 启用 2 禁用 3 风险 4 缺失 5 重复
         int _sortMode;            // 0 来源+名称 1 名称 2 启动影响 3 状态
         string _groupFilter = ""; // "" 全部；"\u0001" 未分组；其他为组名
         bool _syncingCombo;       // 重建下拉项时抑制 SelectionChanged 回环
@@ -189,6 +189,7 @@ namespace QiDian
             chips[Find<RadioButton>("ChipOff")] = 2;
             chips[Find<RadioButton>("ChipRisk")] = 3;
             chips[Find<RadioButton>("ChipMissing")] = 4;
+            chips[Find<RadioButton>("ChipDuplicate")] = 5;
             foreach (var kv in chips)
             {
                 var rb = kv.Key; int k = kv.Value;
@@ -1063,6 +1064,8 @@ namespace QiDian
         // ================= 过滤 =================
         void ApplyFilter()
         {
+            // P1-5：列表每次合并后重算重复标记（纯展示，不写任何启动项）
+            try { Enricher.MarkDuplicates(_all); } catch (Exception ex) { AppPaths.Log(ex, "重复检测"); }
             // 备注 / 标签 / 保护锁存在 entries.json，扫描出来的每条都按 Id 认领一次
             foreach (var e in _all)
             {
@@ -1092,6 +1095,7 @@ namespace QiDian
                 case 2: q = q.Where(x => x.Disabled); break;
                 case 3: q = q.Where(x => x.RiskLevel == "high" || x.RiskLevel == "medium" || x.RiskLevel == "low"); break;
                 case 4: q = q.Where(x => x.Missing || !x.FileExists); break;
+                case 5: q = q.Where(x => x.IsDuplicate); break;
             }
             if (_search.Length > 0)
             {

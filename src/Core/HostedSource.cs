@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace QiDian
@@ -28,6 +29,12 @@ namespace QiDian
         public int RetrySeconds { get; set; }
         /// <summary>仅在联网时启动：离线就跳过这一轮，等下次联网再试。</summary>
         public bool Network { get; set; }
+        /// <summary>P1-3：延迟方式 0 固定秒数 / 1 CPU 低于阈值 / 2 可用内存高于阈值。</summary>
+        public int DelayMode { get; set; }
+        /// <summary>CPU 阈值：整机 CPU 占用低于这个百分比才拉起（0 表示用设置里的默认值）。</summary>
+        public int CpuBelow { get; set; }
+        /// <summary>内存阈值：可用物理内存大于这个 MB 数才拉起（0 表示用设置里的默认值）。</summary>
+        public int MemAbove { get; set; }
         public int LaunchMs { get; set; }   // 最近几次拉起耗时的平均值（毫秒），用来给列表按启动影响排序
         public string Created { get; set; }
         public string LastRun { get; set; }
@@ -118,7 +125,7 @@ namespace QiDian
                     Id = "hosted|" + it.Id,
                     Name = it.Name,
                     Command = it.Shell ? "cmd /c " + CommandLine(it) : Cmd.Build(it.Path, it.Args),
-                    Location = it.Delay > 0 ? "启点托管 · 延迟 " + it.Delay + " 秒" : "启点托管 · 立即",
+                    Location = HostedLocation(it),
                     Kind = SourceKind.Hosted,
                     Scope = "用户",
                     NeedsAdmin = false,
@@ -168,7 +175,128 @@ namespace QiDian
             catch { return true; }
         }
 
-        public static HostedItem Add(string name, string path, string args, string workDir, int delay, bool admin, bool minimized, bool enabled, bool shell = false, bool hidden = false, int retryCount = 0, int retrySeconds = 30, bool network = false)
+        // ---------------- P1-3 延迟启动阈值 ----------------
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MemoryStatusEx
+        {
+            public uint dwLength;
+            public uint dwMemoryLoad;
+            public ulong ullTotalPhys;
+            public ulong ullAvailPhys;
+            public ulong ullTotalPageFile;
+            public ulong ullAvailPageFile;
+            public ulong ullTotalVirtual;
+            public ulong ullAvailVirtual;
+            public ulong ullAvailExtendedVirtual;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool GlobalMemoryStatusEx(ref MemoryStatusEx lpBuffer);
+
+        /// <summary>可用物理内存（MB）；读不到返回 -1。GlobalMemoryStatusEx 自 XP 起可用，不抬高兼容底线。</summary>
+        public static int AvailableMemoryMB()
+        {
+            try
+            {
+                var st = new MemoryStatusEx();
+                st.dwLength = (uint)Marshal.SizeOf(typeof(MemoryStatusEx));
+                if (!GlobalMemoryStatusEx(ref st)) return -1;
+                return (int)(st.ullAvailPhys / 1024 / 1024);
+            }
+            catch { return -1; }
+        }
+
+        /// <summary>CPU 阈值默认值兜底并钳到 1–99；0 表示用设置里的默认值。</summary>
+        public static int ThresholdCpu(HostedItem it)
+        {
+            int v = it != null && it.CpuBelow > 0 ? it.CpuBelow : Settings.Current.ThresholdCpuBelow;
+            if (v <= 0) v = 30;
+            return v < 1 ? 1 : (v > 99 ? 99 : v);
+        }
+
+        /// <summary>内存阈值默认值兜底并钳到 16–65536 MB；0 表示用设置里的默认值。</summary>
+        public static int ThresholdMem(HostedItem it)
+        {
+            int v = it != null && it.MemAbove > 0 ? it.MemAbove : Settings.Current.ThresholdMemAbove;
+            if (v <= 0) v = 500;
+            return v < 16 ? 16 : (v > 65536 ? 65536 : v);
+        }
+
+        /// <summary>列表里那句「启点托管 · …」按延迟方式变化。</summary>
+        public static string HostedLocation(HostedItem it)
+        {
+            if (it == null) return "启点托管 · 立即";
+            switch (it.DelayMode)
+            {
+                case 1: return "启点托管 · CPU<" + ThresholdCpu(it) + "%";
+                case 2: return "启点托管 · 内存>" + ThresholdMem(it) + " MB";
+                default: return it.Delay > 0 ? "启点托管 · 延迟 " + it.Delay + " 秒" : "启点托管 · 立即";
+            }
+        }
+
+        /// <summary>
+        /// 固定延迟之后、拉起之前再等一次系统负载条件：CPU 低于阈值 / 可用内存大于阈值。
+        /// 每秒采样一次，最多等 ThresholdTimeout 秒；超时或计数器不可用都放行（绝不因为读不到指标就不启动）。
+        /// 只在守护进程（开机自动拉起）路径调用，手动「立即运行」不受影响。
+        /// </summary>
+        public static bool WaitForThreshold(HostedItem it)
+        {
+            if (it == null || it.DelayMode == 0) return true;
+            int mode = it.DelayMode;
+            int cpu = ThresholdCpu(it), mem = ThresholdMem(it);
+            int timeout = Settings.Current.ThresholdTimeout;
+            if (timeout <= 0) timeout = 60;
+            if (timeout > 600) timeout = 600;
+            var sw = Stopwatch.StartNew();
+            PerformanceCounter pc = null;
+            try
+            {
+                if (mode == 1)
+                {
+                    try
+                    {
+                        pc = new PerformanceCounter("Processor", "% Processor Time", "_Total");
+                        pc.NextValue();     // 速率型计数器第一次采样恒为 0，先预热
+                    }
+                    catch (Exception ex)
+                    {
+                        // 精简系统 / 计数器被禁用时退回固定延迟，不弹错、不阻塞开机
+                        AppPaths.Log("CPU 计数器不可用，退回固定延迟：" + ex.Message);
+                        return false;
+                    }
+                }
+                while (sw.ElapsedMilliseconds < (long)timeout * 1000L)
+                {
+                    bool ok;
+                    if (mode == 1)
+                    {
+                        double v;
+                        try { v = pc.NextValue(); } catch { v = -1; }
+                        ok = v >= 0 && v < cpu;
+                    }
+                    else
+                    {
+                        int avail = AvailableMemoryMB();
+                        ok = avail < 0 || avail > mem;
+                    }
+                    if (ok)
+                    {
+                        AppPaths.Log("阈值满足，拉起 " + it.Name + "（等待 " + sw.ElapsedMilliseconds + " ms）");
+                        return true;
+                    }
+                    Thread.Sleep(1000);
+                }
+                AppPaths.Log("阈值等待超时，仍按计划拉起 " + it.Name);
+                return false;
+            }
+            finally
+            {
+                if (pc != null) { try { pc.Dispose(); } catch { } }
+            }
+        }
+
+        public static HostedItem Add(string name, string path, string args, string workDir, int delay, bool admin, bool minimized, bool enabled, bool shell = false, bool hidden = false, int retryCount = 0, int retrySeconds = 30, bool network = false, int delayMode = 0, int cpuBelow = 0, int memAbove = 0)
         {
             var list = Load();
             var it = new HostedItem
@@ -186,6 +314,9 @@ namespace QiDian
                 RetryCount = retryCount,
                 RetrySeconds = retrySeconds > 0 ? retrySeconds : 30,
                 Network = network,
+                DelayMode = delayMode,
+                CpuBelow = cpuBelow,
+                MemAbove = memAbove,
                 Enabled = enabled,
                 Created = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")
             };
@@ -386,6 +517,8 @@ namespace QiDian
                 long target = (long)it.Delay * 1000L;
                 long wait = target - sw.ElapsedMilliseconds;
                 if (wait > 0) Thread.Sleep((int)wait);
+                // P1-3：固定延迟之后再等一次负载阈值；超时或计数器不可用都会放行
+                try { WaitForThreshold(it); } catch (Exception ex) { AppPaths.Log(ex, "阈值等待 " + it.Name); }
                 LaunchWithRetry(it, false);
             }
             AppPaths.Log("守护进程完成，共拉起 " + todo.Count + " 项，耗时 " + sw.ElapsedMilliseconds + "ms");

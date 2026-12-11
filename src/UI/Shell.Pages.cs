@@ -323,8 +323,10 @@ namespace QiDian
 
         // 扩展属性：任务计划的触发与条件、快捷方式图标与窗口状态、托管隐藏与失败重试
         TaskSource.TaskOptions _opt = new TaskSource.TaskOptions();
-        ComboBox _edTrig, _edWinStyle, _edInst;
-        TextBox _edTime, _edDays, _edLimit, _edIcon, _edRestartMin, _edRestartCnt, _edRetryCnt, _edRetrySec;
+        ComboBox _edTrig, _edWinStyle, _edInst, _edDelayMode;
+        TextBox _edTime, _edDays, _edLimit, _edIcon, _edRestartMin, _edRestartCnt, _edRetryCnt, _edRetrySec, _edCpuBelow, _edMemAbove;
+        // P1-3：阈值方式在 SwapEditorBody 重建页面时要保住，跟 _opt 一样靠 CaptureExtra 往返
+        int _editDelayMode, _editCpuBelow, _editMemAbove;
         CheckBox _edNet, _edBatt, _edWake, _edHidden, _edRestartOn, _edRetryOn, _edIdle, _edSwa;
         string _iconVal = "";
         int _winStyleVal = 1;
@@ -390,6 +392,8 @@ namespace QiDian
             _iconVal = existing != null ? (existing.IconPath ?? "") : "";
             _winStyleVal = existing != null && existing.WindowStyle > 0 ? existing.WindowStyle : 1;
             _retrySeconds = 30;
+            _editDelayMode = 0; _editCpuBelow = 0; _editMemAbove = 0;
+            _edDelayMode = null; _edCpuBelow = null; _edMemAbove = null;
             if (existing != null && existing.Kind == SourceKind.Hosted)
             {
                 var hi = HostedSource.Get(existing.ItemPath);
@@ -397,6 +401,9 @@ namespace QiDian
                 {
                     _opt.Hidden = hi.Hidden;
                     _opt.Network = hi.Network;
+                    _editDelayMode = hi.DelayMode;
+                    _editCpuBelow = hi.CpuBelow;
+                    _editMemAbove = hi.MemAbove;
                     if (hi.RetryCount > 0)
                     {
                         _opt.RestartMinutes = 1;
@@ -500,6 +507,8 @@ namespace QiDian
         {
             // 先把已经输入的内容存下来，重建时不丢
             CaptureExtra();
+            // 阈值控件只在托管页创建；重建后先清引用，免得读到上一页的旧控件
+            _edDelayMode = null; _edCpuBelow = null; _edMemAbove = null;
             string name = EdText("name"), target = EdText("target"), args = EdText("args"),
                    workdir = EdText("workdir"), delay = EdText("delay");
             string iconVal = _iconVal;
@@ -735,6 +744,34 @@ namespace QiDian
                     _edDelay = Field(delay, true);
                     more.Children.Add(FieldBlock("延迟启动（秒）", _edDelay, "登录后按延迟依次拉起，0 表示立即"));
 
+                    // P1-3：固定秒数之外还能等系统负载降下来再拉起。两个数值框按当前方式启用，不重建页面。
+                    more.Children.Add(FieldLabel("延迟方式"));
+                    _edDelayMode = new ComboBox();
+                    _edDelayMode.Style = _win.TryFindResource("ComboStyle") as Style;
+                    _edDelayMode.Items.Add(I18n.T("固定秒数"));
+                    _edDelayMode.Items.Add(I18n.T("CPU 低于阈值"));
+                    _edDelayMode.Items.Add(I18n.T("可用内存高于阈值"));
+                    _edDelayMode.SelectedIndex = _editDelayMode >= 0 && _editDelayMode <= 2 ? _editDelayMode : 0;
+                    _edDelayMode.MinWidth = 220;
+                    _edDelayMode.HorizontalAlignment = HorizontalAlignment.Left;
+                    _edDelayMode.Margin = new Thickness(0, 0, 0, 12);
+                    _edDelayMode.SelectionChanged += (s2, e2) => SyncThresholdInputs();
+                    more.Children.Add(_edDelayMode);
+
+                    var thr = new WrapPanel { Margin = new Thickness(0, -8, 0, 12) };
+                    _edCpuBelow = Field((_editCpuBelow > 0 ? _editCpuBelow : Settings.Current.ThresholdCpuBelow).ToString(), true);
+                    _edCpuBelow.Width = 70;
+                    _edMemAbove = Field((_editMemAbove > 0 ? _editMemAbove : Settings.Current.ThresholdMemAbove).ToString(), true);
+                    _edMemAbove.Width = 70;
+                    thr.Children.Add(new TextBlock { Text = I18n.T("CPU 低于"), Margin = new Thickness(0, 6, 8, 0), Foreground = Theme.TextSub, FontSize = 12 });
+                    thr.Children.Add(_edCpuBelow);
+                    thr.Children.Add(new TextBlock { Text = I18n.T("% · 可用内存大于"), Margin = new Thickness(8, 6, 8, 0), Foreground = Theme.TextSub, FontSize = 12 });
+                    thr.Children.Add(_edMemAbove);
+                    thr.Children.Add(new TextBlock { Text = "MB", Margin = new Thickness(8, 6, 0, 0), Foreground = Theme.TextSub, FontSize = 12 });
+                    more.Children.Add(thr);
+                    more.Children.Add(Hint(I18n.T("等系统空闲后再拉起，缓解开机高峰；超过设定秒数仍会放行，不会一直不启动。")));
+                    SyncThresholdInputs();
+
                     var hidH = Switch(); hidH.HorizontalAlignment = HorizontalAlignment.Right;
                     _edHidden = hidH; hidH.IsChecked = _opt.Hidden;
                     more.Children.Add(ToggleRow("完全隐藏窗口", "拉起时连任务栏按钮都不出现，适合后台工具", hidH, false));
@@ -822,6 +859,14 @@ namespace QiDian
         }
 
         /// <summary>把扩展控件里的当前值收回来；重建表单前先调用，输入才不会丢。</summary>
+        /// <summary>P1-3：只启用当前延迟方式用到的那个数值框，另一个置灰，避免填了却被忽略。</summary>
+        void SyncThresholdInputs()
+        {
+            int m = _edDelayMode != null ? _edDelayMode.SelectedIndex : _editDelayMode;
+            if (_edCpuBelow != null) _edCpuBelow.IsEnabled = m == 1;
+            if (_edMemAbove != null) _edMemAbove.IsEnabled = m == 2;
+        }
+
         void CaptureExtra()
         {
             if (_edTrig != null && _edTrig.SelectedIndex >= 0 && _edTrig.SelectedIndex < TrigKeys.Length)
@@ -856,6 +901,10 @@ namespace QiDian
                 }
                 else { _opt.RestartMinutes = 0; _retrySeconds = 30; }
             }
+            if (_edDelayMode != null && _edDelayMode.SelectedIndex >= 0 && _edDelayMode.SelectedIndex <= 2)
+                _editDelayMode = _edDelayMode.SelectedIndex;
+            if (_edCpuBelow != null) _editCpuBelow = Math.Max(1, Math.Min(99, Num(_edCpuBelow.Text, Settings.Current.ThresholdCpuBelow)));
+            if (_edMemAbove != null) _editMemAbove = Math.Max(16, Math.Min(65536, Num(_edMemAbove.Text, Settings.Current.ThresholdMemAbove)));
             if (_edIcon != null) _iconVal = (_edIcon.Text ?? "").Trim();
             if (_edWinStyle != null && _edWinStyle.SelectedIndex >= 0 && _edWinStyle.SelectedIndex < WinStyles.Length)
                 _winStyleVal = WinStyles[_edWinStyle.SelectedIndex];
@@ -912,6 +961,9 @@ namespace QiDian
                 spec.Network = _opt.Network;
                 spec.RetryCount = _opt.RestartMinutes > 0 ? _opt.RestartCount : 0;
                 spec.RetrySeconds = _retrySeconds;
+                spec.DelayMode = _editDelayMode;
+                spec.CpuBelow = _editCpuBelow;
+                spec.MemAbove = _editMemAbove;
             }
             try
             {
@@ -1033,7 +1085,15 @@ namespace QiDian
                 file.Children.Add(DetailRow("签名", I18n.T(e.Signed ? "已签名，来源可校验" : "未签名或无法校验")));
                 file.Children.Add(DetailRow("文件大小", e.SizeText));
                 file.Children.Add(DetailRow("修改时间", e.TimeText));
-                if (e.Kind == SourceKind.Hosted) file.Children.Add(DetailRow("延迟", e.Delay + " 秒"));
+                if (e.Kind == SourceKind.Hosted)
+                {
+                    var hi = HostedSource.Get(e.ItemPath);
+                    string mode;
+                    if (hi == null || hi.DelayMode == 0) mode = e.Delay + " " + I18n.T("秒");
+                    else if (hi.DelayMode == 1) mode = I18n.T("CPU 低于阈值") + " " + HostedSource.ThresholdCpu(hi) + "%";
+                    else mode = I18n.T("可用内存高于阈值") + " " + HostedSource.ThresholdMem(hi) + " MB";
+                    file.Children.Add(DetailRow("延迟", mode));
+                }
                 body.Children.Add(Card(file));
 
                 body.Children.Add(MetaCard(e));
