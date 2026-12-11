@@ -18,6 +18,8 @@
     <SolidColorBrush x:Key="MutedBrush" Color="#5F6B80"/>
     <SolidColorBrush x:Key="AccentBrush" Color="#7C6BFF"/>
     <SolidColorBrush x:Key="Accent2Brush" Color="#4F9CFF"/>
+    <SolidColorBrush x:Key="Accent3Brush" Color="#C77BFF"/>
+    <SolidColorBrush x:Key="Accent4Brush" Color="#34D8C0"/>
     <SolidColorBrush x:Key="OkBrush" Color="#2ED47A"/>
     <SolidColorBrush x:Key="WarnBrush" Color="#FFB020"/>
     <SolidColorBrush x:Key="RiskBrush" Color="#FF5C5C"/>
@@ -641,6 +643,7 @@
               <RadioButton x:Name="NavFolder" Style="{StaticResource NavItem}" GroupName="nav" Tag="{StaticResource IcoFolder}" Content="启动文件夹"/>
               <RadioButton x:Name="NavTask" Style="{StaticResource NavItem}" GroupName="nav" Tag="{StaticResource IcoRingSmall}" Content="任务计划"/>
               <RadioButton x:Name="NavHosted" Style="{StaticResource NavItem}" GroupName="nav" Tag="{StaticResource IcoDiamond}" Content="软件托管"/>
+              <RadioButton x:Name="NavService" Style="{StaticResource NavItem}" GroupName="nav" Tag="{StaticResource IcoSliders}" Content="服务"/>
               <!-- 状态筛选只在列表上方的胶囊里做一次：以前侧栏与胶囊各有一套，两边不同步 -->
             </StackPanel>
 
@@ -745,7 +748,7 @@
           </Border>
 
           <!-- 统计卡 -->
-          <UniformGrid Grid.Row="2" Rows="1" Columns="5" Margin="0,0,0,12">
+          <UniformGrid Grid.Row="2" Rows="1" Columns="6" Margin="0,0,0,12">
             <Border x:Name="StatReg" Background="{DynamicResource CardBrush}" CornerRadius="10" Padding="14,10" Margin="0,0,10,0" Cursor="Hand">
               <StackPanel>
                 <TextBlock Text="注册表" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
@@ -768,6 +771,12 @@
               <StackPanel>
                 <TextBlock Text="软件托管" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
                 <TextBlock x:Name="StatHostedN" Text="0" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource Accent3Brush}" Margin="0,2,0,0"/>
+              </StackPanel>
+            </Border>
+            <Border x:Name="StatService" Background="{DynamicResource CardBrush}" CornerRadius="10" Padding="14,10" Margin="0,0,10,0" Cursor="Hand">
+              <StackPanel>
+                <TextBlock Text="服务" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
+                <TextBlock x:Name="StatServiceN" Text="0" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource Accent4Brush}" Margin="0,2,0,0"/>
               </StackPanel>
             </Border>
             <Border x:Name="StatBoot" Background="{DynamicResource CardBrush}" CornerRadius="10" Padding="14,10" Cursor="Hand">

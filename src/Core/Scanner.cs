@@ -48,6 +48,10 @@ namespace QiDian
             try { res.Items.AddRange(HostedSource.Scan()); }
             catch (Exception ex) { res.Warnings.Add("托管：" + ex.Message); AppPaths.Log(ex, "扫描托管"); }
 
+            if (status != null) status("正在读取系统服务…");
+            try { res.Items.AddRange(ServiceSource.Scan()); }
+            catch (Exception ex) { res.Warnings.Add("服务：" + ex.Message); AppPaths.Log(ex, "扫描服务"); }
+
             if (status != null) status("正在解析文件信息…");
             EnrichAll(res.Items, status, true);
 
@@ -62,7 +66,8 @@ namespace QiDian
                     case SourceKind.Registry: res.Summary.Registry++; break;
                     case SourceKind.Folder: res.Summary.Folder++; break;
                     case SourceKind.Task: res.Summary.Task++; break;
-                    default: res.Summary.Hosted++; break;
+                    case SourceKind.Service: res.Summary.Service++; break;
+                    case SourceKind.Hosted: res.Summary.Hosted++; break;
                 }
             }
             res.ElapsedMs = sw.ElapsedMilliseconds;
@@ -91,6 +96,11 @@ namespace QiDian
             if (status != null) status("正在读取软件托管…");
             try { res.Items.AddRange(HostedSource.Scan()); }
             catch (Exception ex) { res.Warnings.Add("托管：" + ex.Message); AppPaths.Log(ex, "扫描托管"); }
+
+            // 服务是纯注册表读取，几十毫秒，放进首屏第一阶段
+            if (status != null) status("正在读取系统服务…");
+            try { res.Items.AddRange(ServiceSource.Scan()); }
+            catch (Exception ex) { res.Warnings.Add("服务：" + ex.Message); AppPaths.Log(ex, "扫描服务"); }
 
             if (status != null) status("正在解析文件信息…");
             EnrichAll(res.Items, status, false);

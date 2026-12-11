@@ -20,6 +20,8 @@ namespace QiDian
         public static SolidColorBrush Accent2 = new SolidColorBrush();
         /// <summary>第四种来源（软件托管）的分类色：以前借的是警示橙，看起来像在报错。</summary>
         public static SolidColorBrush Accent3 = new SolidColorBrush();
+        /// <summary>第五种来源（系统服务）的分类色，青绿，与紫 / 蓝 / 绿 / 粉紫都拉开距离。</summary>
+        public static SolidColorBrush Accent4 = new SolidColorBrush();
         public static SolidColorBrush Success = new SolidColorBrush();
         public static SolidColorBrush Warning = new SolidColorBrush();
         public static SolidColorBrush RiskHigh = new SolidColorBrush();
@@ -68,7 +70,7 @@ namespace QiDian
             {
                 Bg = B("#0E1015"); Panel = B("#14171E"); Card = B("#1A1E27"); CardHover = B("#232837");
                 Border = B("#262C3A"); TextMain = B("#EDF1F8"); TextSub = B("#98A4B8"); TextMuted = B("#5F6B80");
-                Accent = B("#7C6BFF"); Accent2 = B("#4F9CFF"); Accent3 = B("#C77BFF"); Success = B("#2ED47A"); Warning = B("#FFB020");
+                Accent = B("#7C6BFF"); Accent2 = B("#4F9CFF"); Accent3 = B("#C77BFF"); Accent4 = B("#34D8C0"); Success = B("#2ED47A"); Warning = B("#FFB020");
                 RiskHigh = B("#FF5C5C"); RiskMed = B("#FFA726"); RiskLow = B("#64B5F6"); Track = B("#1F2431");
                 ConsoleBg = B("#0A0C12"); ConsoleHead = B("#12151E");
             }
@@ -76,7 +78,7 @@ namespace QiDian
             {
                 Bg = B("#ECEEF4"); Panel = B("#F7F8FB"); Card = B("#FBFCFE"); CardHover = B("#E9EDF5");
                 Border = B("#DFE4ED"); TextMain = B("#2C3444"); TextSub = B("#626D7F"); TextMuted = B("#97A1B0");
-                Accent = B("#6A5AE0"); Accent2 = B("#4A87E8"); Accent3 = B("#9B51D6"); Success = B("#1F9C68"); Warning = B("#C08033");
+                Accent = B("#6A5AE0"); Accent2 = B("#4A87E8"); Accent3 = B("#9B51D6"); Accent4 = B("#1E9E90"); Success = B("#1F9C68"); Warning = B("#C08033");
                 RiskHigh = B("#D05750"); RiskMed = B("#C08033"); RiskLow = B("#4A87E8"); Track = B("#DCE1EA");
                 ConsoleBg = B("#FFFFFF"); ConsoleHead = B("#E8EDF5");
             }

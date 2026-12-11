@@ -27,7 +27,7 @@ namespace QiDian
         readonly ObservableCollection<StartupEntry> _view = new ObservableCollection<StartupEntry>();
         ScanResult _last;
         bool _scanning;
-        int _kindFilter = -1;     // -1 全部 0 注册表 1 文件夹 2 任务 3 托管
+        int _kindFilter = -1;     // -1 全部 0 注册表 1 文件夹 2 任务 3 托管 4 服务
         int _stateFilter;         // 0 全部 1 启用 2 禁用 3 风险 4 缺失
         int _sortMode;            // 0 来源+名称 1 名称 2 启动影响 3 状态
         string _groupFilter = ""; // "" 全部；"\u0001" 未分组；其他为组名
@@ -76,6 +76,7 @@ namespace QiDian
             d["HoverBrush"] = Theme.CardHover; d["LineBrush"] = Theme.Border;
             d["TextBrush"] = Theme.TextMain; d["SubBrush"] = Theme.TextSub; d["MutedBrush"] = Theme.TextMuted;
             d["AccentBrush"] = Theme.Accent; d["Accent2Brush"] = Theme.Accent2; d["Accent3Brush"] = Theme.Accent3;
+            d["Accent4Brush"] = Theme.Accent4;
             d["OkBrush"] = Theme.Success; d["WarnBrush"] = Theme.Warning; d["RiskBrush"] = Theme.RiskHigh;
             d["TrackBrush"] = Theme.Track;
             d["ConsoleBgBrush"] = Theme.ConsoleBg; d["ConsoleHeadBrush"] = Theme.ConsoleHead;
@@ -89,7 +90,7 @@ namespace QiDian
                 foreach (string key in new string[] {
                     "BgBrush", "PanelBrush", "CardBrush", "HoverBrush", "LineBrush",
                     "TextBrush", "SubBrush", "MutedBrush", "AccentBrush", "Accent2Brush",
-                    "OkBrush", "WarnBrush", "RiskBrush", "TrackBrush", "ConsoleBgBrush", "ConsoleHeadBrush", "Accent3Brush" })
+                    "OkBrush", "WarnBrush", "RiskBrush", "TrackBrush", "ConsoleBgBrush", "ConsoleHeadBrush", "Accent3Brush", "Accent4Brush" })
                     app[key] = d[key];
             }
         }
@@ -174,6 +175,7 @@ namespace QiDian
             navs[Find<RadioButton>("NavFolder")] = 1;
             navs[Find<RadioButton>("NavTask")] = 2;
             navs[Find<RadioButton>("NavHosted")] = 3;
+            navs[Find<RadioButton>("NavService")] = 4;
             foreach (var kv in navs)
             {
                 var rb = kv.Key; int k = kv.Value;
@@ -230,6 +232,7 @@ namespace QiDian
             var gOff = Find<Button>("BtnGroupOff"); if (gOff != null) gOff.Click += (s, e) => GroupEnable(false);
 
             BindStat("StatReg", 0); BindStat("StatFolder", 1); BindStat("StatTask", 2); BindStat("StatHosted", 3);
+            BindStat("StatService", 4);
 
             // 第五张卡：上次开机耗时。启动时后台向提权代理要一次，点一下可以重新要。
             var bootCard = Find<Border>("StatBoot");
@@ -742,9 +745,9 @@ namespace QiDian
 
         void SwapTheme()
         {
-            var olds = new Brush[] { Theme.Bg, Theme.Panel, Theme.Card, Theme.CardHover, Theme.Border, Theme.TextMain, Theme.TextSub, Theme.TextMuted, Theme.Accent, Theme.Accent2, Theme.Accent3, Theme.Success, Theme.Warning, Theme.RiskHigh, Theme.RiskMed, Theme.RiskLow, Theme.Track };
+            var olds = new Brush[] { Theme.Bg, Theme.Panel, Theme.Card, Theme.CardHover, Theme.Border, Theme.TextMain, Theme.TextSub, Theme.TextMuted, Theme.Accent, Theme.Accent2, Theme.Accent3, Theme.Accent4, Theme.Success, Theme.Warning, Theme.RiskHigh, Theme.RiskMed, Theme.RiskLow, Theme.Track };
             Theme.Apply(Settings.Current.Dark);
-            var news = new Brush[] { Theme.Bg, Theme.Panel, Theme.Card, Theme.CardHover, Theme.Border, Theme.TextMain, Theme.TextSub, Theme.TextMuted, Theme.Accent, Theme.Accent2, Theme.Accent3, Theme.Success, Theme.Warning, Theme.RiskHigh, Theme.RiskMed, Theme.RiskLow, Theme.Track };
+            var news = new Brush[] { Theme.Bg, Theme.Panel, Theme.Card, Theme.CardHover, Theme.Border, Theme.TextMain, Theme.TextSub, Theme.TextMuted, Theme.Accent, Theme.Accent2, Theme.Accent3, Theme.Accent4, Theme.Success, Theme.Warning, Theme.RiskHigh, Theme.RiskMed, Theme.RiskLow, Theme.Track };
             var map = new Dictionary<Brush, Brush>();
             for (int i = 0; i < olds.Length; i++) if (olds[i] != null && !map.ContainsKey(olds[i])) map[olds[i]] = news[i];
             BindThemeResources();
@@ -984,6 +987,7 @@ namespace QiDian
             AnimateNumber("StatFolderN", Count(1));
             AnimateNumber("StatTaskN", Count(2));
             AnimateNumber("StatHostedN", Count(3));
+            AnimateNumber("StatServiceN", Count(4));
             tAp = Prof.Span("Apply·统计卡数字", tAp);
             UpdateBootCard();
             tAp = Prof.Span("Apply·开机耗时卡", tAp);
@@ -1047,9 +1051,11 @@ namespace QiDian
         void WireCommands(StartupEntry e)
         {
             var en = e;
+            bool svc = en.Kind == SourceKind.Service;
             en.CmdToggle = new RelayCommand(o => Toggle(en), o => !en.Busy);
-            en.CmdRun = new RelayCommand(o => Run(en), o => !en.Busy);
-            en.CmdDelete = new RelayCommand(o => Delete(en), null);
+            // 服务不是普通可执行文件：不提供「运行」与「删除」，只留启用/禁用（改启动类型）
+            en.CmdRun = new RelayCommand(o => Run(en), o => !en.Busy && !svc);
+            en.CmdDelete = new RelayCommand(o => Delete(en), o => !svc);
             en.CmdLocate = new RelayCommand(o => Locate(en), null);
             en.CmdDetails = new RelayCommand(o => ShowDetails(en), null);
         }
@@ -1063,7 +1069,8 @@ namespace QiDian
                 var m = EntryMeta.Get(e.Id);
                 e.Note = m.Note;
                 e.Tag = m.Tag;
-                e.Locked = m.Locked;
+                // 关键系统服务的白名单锁不能被 entries.json 覆盖，否则用户在详情页一解锁就能停掉 RpcSs
+                e.Locked = m.Locked || (e.Kind == SourceKind.Service && ServiceSource.IsCritical(e.ItemPath));
                 e.Group = m.Group;
                 // 托管项有实测耗时（拉起后到窗口可交互），其它来源只能用体积估
                 if (e.Kind == SourceKind.Hosted && e.ImpactMs == 0)
@@ -1201,9 +1208,12 @@ namespace QiDian
         void ApplyBatch(List<StartupEntry> targets, bool enable)
         {
             if (targets == null || targets.Count == 0) return;
+            // 系统服务不参与批量：批量没有逐项二次确认，误停服务代价太大，请在列表里单独操作
+            int svc = targets.Count(x => x.Kind == SourceKind.Service);
+            if (svc > 0) SetStatus(I18n.T("系统服务请逐项操作，批量启停不会改动服务"));
             // 只动需要变的：要启用时跳过已启用的，要禁用时跳过已禁用的；上锁的一律不碰
-            var work = targets.Where(x => !x.Locked && x.Disabled == enable).ToList();
-            int locked = targets.Count(x => x.Locked);
+            var work = targets.Where(x => !x.Locked && x.Disabled == enable && x.Kind != SourceKind.Service).ToList();
+            int locked = targets.Count(x => x.Locked && x.Kind != SourceKind.Service);
             if (work.Count == 0)
             {
                 SetStatus(locked > 0 ? I18n.T("选中的项都已被保护") : I18n.T("没有需要改的项"));
@@ -1226,7 +1236,8 @@ namespace QiDian
                             case SourceKind.Registry: RegistrySource.SetEnabled(e, enable); break;
                             case SourceKind.Folder: FolderSource.SetEnabled(e, enable); break;
                             case SourceKind.Task: TaskSource.SetEnabled(e.ItemPath, enable); break;
-                            default: HostedSource.SetEnabled(e, enable); break;
+                            case SourceKind.Service: ServiceSource.SetEnabled(e, enable); break;
+                            case SourceKind.Hosted: HostedSource.SetEnabled(e, enable); break;
                         }
                         ok++;
                     }
@@ -1249,8 +1260,28 @@ namespace QiDian
         void Toggle(StartupEntry e)
         {
             if (e.Busy) return;
-            if (e.Locked) { SetStatus(I18n.T("这一项已被保护")); ShowMessage(I18n.T("这一项已被保护"), I18n.T("先在详情页的自定义属性里解除保护，再来启用或禁用。"), false); return; }
+            if (e.Locked)
+            {
+                // 关键系统服务的锁由白名单强制，详情页的保护开关对服务项是禁用的，
+                // 不能再引导用户去「解除保护」。
+                if (e.Kind == SourceKind.Service)
+                {
+                    SetStatus(I18n.T("关键系统服务已锁定"));
+                    ShowMessage(I18n.T("关键系统服务已锁定"), I18n.T("关键系统服务已锁定，无法停用"), false);
+                    return;
+                }
+                SetStatus(I18n.T("这一项已被保护"));
+                ShowMessage(I18n.T("这一项已被保护"), I18n.T("先在详情页的自定义属性里解除保护，再来启用或禁用。"), false);
+                return;
+            }
             bool enable = e.Disabled;
+            // 系统服务停用是系统级操作：白名单之外也必须二次确认，且明确告知只是改启动类型、不会删除服务
+            if (e.Kind == SourceKind.Service && !enable)
+            {
+                string warn = I18n.T("停用系统服务") + "\n\n" + e.Name + "\n\n"
+                            + I18n.T("这会把服务的启动类型从「自动」改为「手动」：服务不会被删除，系统仍可在需要时启动它，但下次开机不再自动运行。关键系统服务已被锁定，无法停用。");
+                if (!Confirm(I18n.T("停用系统服务"), warn)) return;
+            }
             if (!NeedAdmin(e, enable ? I18n.T("启用") : I18n.T("禁用"))) return;
             e.Busy = true;
             SetStatus((enable ? I18n.T("正在启用") : I18n.T("正在禁用")) + " " + e.Name + "…");
@@ -1264,7 +1295,8 @@ namespace QiDian
                         case SourceKind.Registry: RegistrySource.SetEnabled(e, enable); break;
                         case SourceKind.Folder: FolderSource.SetEnabled(e, enable); break;
                         case SourceKind.Task: TaskSource.SetEnabled(e.ItemPath, enable); break;
-                        default: HostedSource.SetEnabled(e, enable); break;
+                        case SourceKind.Service: ServiceSource.SetEnabled(e, enable); break;
+                        case SourceKind.Hosted: HostedSource.SetEnabled(e, enable); break;
                     }
                 }
                 catch (Exception ex) { err = ex.Message; AppPaths.Log(ex, "切换"); }
@@ -1281,6 +1313,9 @@ namespace QiDian
 
         void Run(StartupEntry e)
         {
+            // 纵深防御：服务没有 UI 入口可调用这里，但万一被间接触发，
+            // 也不能按普通启动项把 ImagePath 的 exe 手工拉起来（会绕过服务控制管理器）。
+            if (e.Kind == SourceKind.Service) return;
             Task.Run(() =>
             {
                 string err = null;
@@ -1309,6 +1344,12 @@ namespace QiDian
 
         void Delete(StartupEntry e, Action done = null)
         {
+            // 系统服务不允许删除：启点只调整启动类型，删服务会把系统组件一起拆掉
+            if (e.Kind == SourceKind.Service)
+            {
+                ShowMessage(I18n.T("系统服务不能删除"), I18n.T("启点只调整服务的启动类型，不会删除系统服务；需要卸载服务请用系统自带的服务管理器或厂商卸载程序。"), false);
+                return;
+            }
             if (e.Locked) { SetStatus(I18n.T("这一项已被保护")); ShowMessage(I18n.T("这一项已被保护"), I18n.T("先在详情页的自定义属性里解除保护，再来删除。"), false); return; }
             if (!NeedAdmin(e, I18n.T("删除"))) return;
             if (Settings.Current.ConfirmDelete)
@@ -1326,7 +1367,7 @@ namespace QiDian
                         case SourceKind.Registry: RegistrySource.Delete(e); break;
                         case SourceKind.Folder: FolderSource.Delete(e); break;
                         case SourceKind.Task: TaskSource.Delete(e.ItemPath); break;
-                        default: HostedSource.Delete(e); break;
+                        case SourceKind.Hosted: HostedSource.Delete(e); break;
                     }
                 }
                 catch (Exception ex) { err = ex.Message; }
@@ -1586,6 +1627,7 @@ namespace QiDian
                     : _kindFilter == 1 ? "NavFolder"
                     : _kindFilter == 2 ? "NavTask"
                     : _kindFilter == 3 ? "NavHosted"
+                    : _kindFilter == 4 ? "NavService"
                     : "NavAll";
                 var rb = Find<RadioButton>(target);
                 if (rb != null && rb.IsChecked != true) rb.IsChecked = true;

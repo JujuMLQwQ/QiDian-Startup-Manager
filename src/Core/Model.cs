@@ -6,7 +6,7 @@ using System.Windows.Media;
 
 namespace QiDian
 {
-    public enum SourceKind { Registry = 0, Folder = 1, Task = 2, Hosted = 3 }
+    public enum SourceKind { Registry = 0, Folder = 1, Task = 2, Hosted = 3, Service = 4 }
 
     public class RelayCommand : ICommand
     {
@@ -221,6 +221,8 @@ namespace QiDian
                     case SourceKind.Registry: return I18n.T("注册表");
                     case SourceKind.Folder: return I18n.T("启动文件夹");
                     case SourceKind.Task: return I18n.T("任务计划");
+                    case SourceKind.Service: return I18n.T("服务");
+                    case SourceKind.Hosted: return I18n.T("软件托管");
                     default: return I18n.T("软件托管");
                 }
             }
@@ -287,6 +289,7 @@ namespace QiDian
                     case SourceKind.Folder: return Theme.Accent2;
                     case SourceKind.Task: return Theme.Success;
                     case SourceKind.Hosted: return Theme.Accent3;
+                    case SourceKind.Service: return Theme.Accent4;
                     default: return Theme.Warning;
                 }
             }
@@ -357,6 +360,6 @@ namespace QiDian
     public class ScanSummary
     {
         public int Total, Enabled, Disabled, Missing, Risk;
-        public int Registry, Folder, Task, Hosted;
+        public int Registry, Folder, Task, Hosted, Service;
     }
 }

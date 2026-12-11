@@ -368,6 +368,13 @@ namespace QiDian
         /// <summary>打开内嵌编辑页；existing 为 null 表示新建。</summary>
         public void ShowEditorPage(StartupEntry existing)
         {
+            // 服务不属于「可编辑的启动项」：命令来自 ImagePath，改它等于改系统服务配置，
+            // 只允许在列表里逐项调整启动类型（自动 / 手动），不进编辑器。
+            if (existing != null && existing.Kind == SourceKind.Service)
+            {
+                ShowMessage(I18n.T("系统服务不支持编辑"), I18n.T("系统服务不支持编辑，只能调整启动类型"), false);
+                return;
+            }
             _editEntry = existing;
             _editStep = existing == null ? 0 : 1;   // 新建先选启动方式，编辑直接进字段页
             _edShell = null;
@@ -980,6 +987,16 @@ namespace QiDian
             var sub = Find<TextBlock>("DetailSub");
             if (sub != null) sub.Text = e.KindText + " · " + ScopeText(e.Scope) + " · " + e.StateText;
 
+            // 服务不提供「立即运行 / 编辑 / 删除」：这里同步按钮可用性，
+            // 与 WireCommands 里 CmdRun / CmdDelete 的 CanExecute 保持一致。
+            bool svc = e.Kind == SourceKind.Service;
+            var runBtn = Find<Button>("BtnDetailRun");
+            if (runBtn != null) runBtn.IsEnabled = !svc;
+            var editBtn = Find<Button>("BtnDetailEdit");
+            if (editBtn != null) editBtn.IsEnabled = !svc;
+            var delBtn = Find<Button>("BtnDetailDelete");
+            if (delBtn != null) delBtn.IsEnabled = !svc;
+
             var body = Find<StackPanel>("DetailBody");
             if (body != null)
             {
@@ -995,6 +1012,15 @@ namespace QiDian
                 // 命令行里包着脚本时说明一句：真正跑的是解释器，不是命令行第一个 exe
                 if (!string.IsNullOrEmpty(e.LaunchLine)) head.Children.Add(DetailRow("启动方式", e.LaunchLine));
                 head.Children.Add(DetailRow("位置", string.IsNullOrEmpty(e.Location) ? e.ItemPath : e.Location));
+                if (svc)
+                {
+                    head.Children.Add(DetailRow("服务名称", e.ItemPath));
+                    head.Children.Add(DetailRow("启动类型", e.Disabled ? I18n.T("手动")
+                        : e.TaskTrigger == "延迟自动启动" ? I18n.T("延迟自动启动") : I18n.T("自动")));
+                    head.Children.Add(DetailRow("保护原因", e.Locked
+                        ? I18n.T("关键系统服务已锁定，无法停用")
+                        : I18n.T("可在列表中逐项调整启动类型")));
+                }
                 body.Children.Add(Card(head));
 
                 var file = new StackPanel();
@@ -1039,15 +1065,16 @@ namespace QiDian
             var sp = new StackPanel();
             sp.Children.Add(CardTitle("更多操作"));
             var wrap = new WrapPanel();
-            var items = new Button[]
-            {
-                SmallButton("以管理员身份运行", delegate { RunAs(e); }, false),
-                SmallButton("复制命令", delegate { Copy(e.Command); }, false),
-                SmallButton("复制文件路径", delegate { Copy(string.IsNullOrEmpty(e.FilePath) ? e.ItemPath : e.FilePath); }, false),
-                SmallButton("计算文件哈希", delegate { HashFile(e); }, false),
-                SmallButton("导出备份", delegate { ExportEntry(e); }, false),
-                SmallButton("文件属性", delegate { ShowProps(e); }, false)
-            };
+            var items = new List<Button>();
+            // 服务的可执行文件由服务控制管理器拉起，手工 runas 一个 ImagePath 并不等于启动服务，
+            // 反而可能绕过服务配置，因此不提供「以管理员身份运行」。
+            if (e.Kind != SourceKind.Service)
+                items.Add(SmallButton("以管理员身份运行", delegate { RunAs(e); }, false));
+            items.Add(SmallButton("复制命令", delegate { Copy(e.Command); }, false));
+            items.Add(SmallButton("复制文件路径", delegate { Copy(string.IsNullOrEmpty(e.FilePath) ? e.ItemPath : e.FilePath); }, false));
+            items.Add(SmallButton("计算文件哈希", delegate { HashFile(e); }, false));
+            items.Add(SmallButton("导出备份", delegate { ExportEntry(e); }, false));
+            items.Add(SmallButton("文件属性", delegate { ShowProps(e); }, false));
             foreach (var b in items) { b.Margin = new Thickness(0, 0, 8, 8); wrap.Children.Add(b); }
             sp.Children.Add(wrap);
             return Card(sp);
@@ -1094,7 +1121,13 @@ namespace QiDian
             card.Children.Add(FieldBlock("分组", grp, "列表里单独显示成分组徽章；按组筛选之后可以整组启停"));
             var box = Switch();
             box.IsChecked = e.Locked;
-            card.Children.Add(ToggleRow("保护这一项", "上锁后不能在这里启用、禁用或删除，防误操作", box, false));
+            bool svc = e.Kind == SourceKind.Service;
+            // 服务项的锁由关键服务白名单强制，ApplyFilter() 会把 entries.json 的值覆盖回去；
+            // 这里禁用开关，避免给用户一个「点了却没生效」的假操作。
+            box.IsEnabled = !svc;
+            card.Children.Add(ToggleRow("保护这一项", svc
+                ? "系统服务的保护状态由启点按关键服务白名单判定，不在这里修改"
+                : "上锁后不能在这里启用、禁用或删除，防误操作", box, false));
             card.Children.Add(SmallButton("保存属性", delegate
             {
                 string n = (note.Text == null ? "" : note.Text).Trim();

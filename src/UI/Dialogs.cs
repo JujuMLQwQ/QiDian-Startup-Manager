@@ -602,7 +602,9 @@ namespace QiDian
                     var r = TaskSource.Create(name, target, args, workdir, o);
                     if (r == null || r.ExitCode != 0) throw new Exception("改写任务计划失败：" + (r == null ? "无返回" : r.Err));
                     break;
-                default:
+                case SourceKind.Service:
+                    throw new Exception(I18n.T("系统服务不支持编辑，只能调整启动类型"));
+                case SourceKind.Hosted:
                     var it = HostedSource.Get(e.ItemPath);
                     if (it == null) throw new Exception("托管项不存在");
                     it.Name = name; it.Path = target; it.Args = args; it.WorkDir = workdir;
@@ -632,7 +634,9 @@ namespace QiDian
                     var r = TaskSource.Create(name, target, args, workdir, atStartup, admin);
                     if (r == null || r.ExitCode != 0) throw new Exception("改写任务计划失败：" + (r == null ? "无返回" : r.Err));
                     break;
-                default:
+                case SourceKind.Service:
+                    throw new Exception(I18n.T("系统服务不支持编辑，只能调整启动类型"));
+                case SourceKind.Hosted:
                     var it = HostedSource.Get(e.ItemPath);
                     if (it == null) throw new Exception("托管项不存在");
                     it.Name = name; it.Path = target; it.Args = args; it.WorkDir = workdir;

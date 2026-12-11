@@ -880,6 +880,25 @@ namespace QiDian
             A("仓库接上 GitHub Actions：每次推送自动编译并跑纯函数自检，出问题红灯提醒", "The repo now runs GitHub Actions: every push builds and runs the pure-function self-test, failing loudly", "GitHub Actions を導入しました。プッシュごとにビルドと純関数セルフテストを実行し、失敗すれば赤く表示されます", "GitHub Actions를 연결했습니다. 푸시할 때마다 빌드와 순수 함수 자체 점검을 실행하고 실패하면 빨간색으로 표시됩니다", "В репозитории подключён GitHub Actions: каждый пуш собирает проект и запускает самотест чистых функций, ошибка подсвечивается");
             A("关于页与 README 的署名改成具体模型名：DeepSeek（Little Code Sauce）", "The About page and README now credit the specific model name: DeepSeek (Little Code Sauce)", "About ページと README のクレジットを具体的なモデル名に変更：DeepSeek（Little Code Sauce）", "About 페이지와 README의 제작 정보를 구체적인 모델 이름으로 변경: DeepSeek (Little Code Sauce)", "В разделе «О программе» и README теперь указано конкретное имя модели: DeepSeek (Little Code Sauce)");
             A("README 顶部新增构建状态徽章，CI 红绿一眼可见", "A build-status badge on top of the README makes the CI result visible at a glance", "README の先頭にビルド状態バッジを追加し、CI の成否がひと目で分かります", "README 상단에 빌드 상태 배지를 추가해 CI 성공 여부를 한눈에 볼 수 있습니다", "В начале README добавлен бейдж состояния сборки — результат CI виден сразу");
+
+            // —— P0-2 系统服务分类 ——
+            A("服务", "Services", "サービス", "서비스", "Службы");
+            A("服务名称", "Service name", "サービス名", "서비스 이름", "Имя службы");
+            A("启动类型", "Startup type", "開始の種類", "시작 유형", "Тип запуска");
+            A("自动", "Automatic", "自動", "자동", "Авто");
+            A("手动", "Manual", "手動", "수동", "Вручную");
+            A("延迟自动启动", "Automatic (delayed start)", "自動（遅延開始）", "자동(지연 시작)", "Авто (отложенный запуск)");
+            A("关键系统服务已锁定", "Critical system service is locked", "重要なシステム サービスはロックされています", "중요한 시스템 서비스가 잠겨 있습니다", "Критическая системная служба заблокирована");
+            A("关键系统服务已锁定，无法停用", "Locked: critical system service, cannot be disabled", "重要なシステム サービスのためロックされており、無効にできません", "중요한 시스템 서비스로 잠겨 있어 사용 안 함으로 설정할 수 없습니다", "Заблокировано: критическая системная служба, отключение невозможно");
+            A("可在列表中逐项调整启动类型", "Its startup type can be changed one at a time from the list", "一覧から個別に開始の種類を変更できます", "목록에서 하나씩 시작 유형을 변경할 수 있습니다", "Тип запуска можно менять по одной записи из списка");
+            A("系统服务不支持编辑", "System services cannot be edited", "システム サービスは編集できません", "시스템 서비스는 편집할 수 없습니다", "Системные службы нельзя редактировать");
+            A("系统服务不支持编辑，只能调整启动类型", "System services cannot be edited; only their startup type can be changed", "システム サービスは編集できません。変更できるのは開始の種類だけです", "시스템 서비스는 편집할 수 없으며 시작 유형만 변경할 수 있습니다", "Системные службы нельзя редактировать — можно менять только тип запуска");
+            A("系统服务的保护状态由启点按关键服务白名单判定，不在这里修改", "Protection of system services is decided by QiDian's critical-service allowlist; it cannot be changed here", "システム サービスの保護状態は启点の重要サービス ホワイトリストで判定され、ここでは変更できません", "시스템 서비스 보호 상태는 치디안의 중요 서비스 허용 목록으로 결정되며 여기서 변경할 수 없습니다", "Защита системных служб определяется белым списком критических служб QiDian; здесь она не меняется");
+            A("系统服务请逐项操作，批量启停不会改动服务", "Change system services one by one; batch operations leave services untouched", "システム サービスは個別に操作してください。一括操作ではサービスは変更されません", "시스템 서비스는 하나씩 조작하세요. 일괄 작업은 서비스를 변경하지 않습니다", "Изменяйте системные службы по одной; пакетные операции не затрагивают службы");
+            A("停用系统服务", "Disable system service", "システム サービスを無効にする", "시스템 서비스 사용 안 함", "Отключить системную службу");
+            A("这会把服务的启动类型从「自动」改为「手动」：服务不会被删除，系统仍可在需要时启动它，但下次开机不再自动运行。关键系统服务已被锁定，无法停用。", "This changes the service startup type from Automatic to Manual: the service is not deleted and Windows can still start it on demand, but it will no longer start at boot. Critical system services are locked and cannot be disabled.", "サービスの開始の種類を「自動」から「手動」に変更します。サービスは削除されず、必要時に Windows が起動できますが、次回の起動時には自動実行されません。重要なシステム サービスはロックされており、無効にできません。", "서비스 시작 유형을 '자동'에서 '수동'으로 변경합니다. 서비스는 삭제되지 않으며 필요할 때 Windows가 시작할 수 있지만, 다음 부팅 시 자동으로 실행되지 않습니다. 중요한 시스템 서비스는 잠겨 있어 사용 안 함으로 설정할 수 없습니다.", "Тип запуска службы изменится с «Авто» на «Вручную»: служба не удаляется, система по-прежнему сможет запустить её при необходимости, но при следующей загрузке она не стартует автоматически. Критические системные службы заблокированы и не могут быть отключены.");
+            A("系统服务不能删除", "System services cannot be deleted", "システム サービスは削除できません", "시스템 서비스는 삭제할 수 없습니다", "Системные службы нельзя удалять");
+            A("启点只调整服务的启动类型，不会删除系统服务；需要卸载服务请用系统自带的服务管理器或厂商卸载程序。", "QiDian only changes the startup type of a service; it never deletes system services. To uninstall a service, use Windows Services or the vendor's uninstaller.", "启点はサービスの開始の種類だけを変更し、システム サービスを削除することはありません。アンインストールには Windows のサービス管理ツールまたはメーカーのアンインストーラーを使ってください。", "치디안은 서비스의 시작 유형만 변경하며 시스템 서비스를 삭제하지 않습니다. 서비스를 제거하려면 Windows 서비스 관리자 또는 제조사의 제거 프로그램을 사용하세요.", "QiDian меняет только тип запуска службы и никогда не удаляет системные службы. Для удаления службы используйте оснастку «Службы» Windows или uninstaller производителя.");
         }
 
         public static int Index { get { int i = Array.IndexOf(Codes, Lang); return i < 0 ? 0 : i; } }

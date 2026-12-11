@@ -87,6 +87,17 @@ namespace QiDian
             var slow = new StartupEntry { FileExists = true, FileSize = 2L * 1024 * 1024,
                                          FilePath = @"C:\Users\x\Downloads\a.exe" };
             Check(slow.ImpactScore > plain, "下载目录抬高启动影响估算", "慢启动目录判定没生效");
+
+            // P0-2：服务名校验与关键服务白名单（纯内存，不读注册表、不碰真实服务）
+            Check(ServiceSource.ValidName("RpcSs"), "合法服务名通过校验", "ValidName 误拒合法服务名");
+            Check(!ServiceSource.ValidName(@"svc\sub"), "服务名含反斜杠被拒绝", "路径分隔符未拦截，可能拼出非预期的注册表键");
+            Check(!ServiceSource.ValidName(""), "空服务名被拒绝", "ValidName 接受空串");
+            Check(!ServiceSource.ValidName(new string('a', 257)), "超长服务名被拒绝", "ValidName 未限制长度");
+            Check(ServiceSource.IsCritical("RpcSs") && ServiceSource.IsCritical("rpcss"), "关键服务白名单大小写不敏感", "白名单比较区分大小写");
+            Check(!ServiceSource.IsCritical("QiDianNotAService"), "普通服务不在关键白名单", "非关键服务被误锁");
+            var svcEntry = new StartupEntry { Kind = SourceKind.Service };
+            Check(svcEntry.KindText == I18n.T("服务"), "服务分类有独立类型文本", "KindText 未分流 Service");
+            Check(object.ReferenceEquals(svcEntry.KindBrush, Theme.Accent4), "服务分类使用第五种分类色", "KindBrush 未指向 Accent4");
         }
 
         // ---------- 0.5 分组 ----------

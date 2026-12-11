@@ -64,6 +64,10 @@ namespace QiDian
 
                 try { e.IconFlat = FileMeta.IsOpaqueTile(e.Icon); } catch { }
 
+                // 系统服务由服务控制管理器加载，ImagePath 可能为空或不是普通可执行路径，
+                // 这属于正常形态，不该在列表上标「文件缺失」。
+                if (e.Kind == SourceKind.Service) e.Missing = false;
+
                 EvaluateRisk(e);
             }
             catch (Exception ex)
@@ -113,6 +117,15 @@ namespace QiDian
             bool pathLike = lower.IndexOf(':') > 0 || lower.StartsWith("\\\\") || lower.IndexOf('\\') > 0 || lower.EndsWith(".exe");
             if (!pathLike)
             {
+                // 服务的 ImagePath 为空时由 SCM 以其它方式加载，不是损坏的启动项，
+                // 更不能给出「建议删除」这种对系统服务有害的误导。
+                if (e.Kind == SourceKind.Service)
+                {
+                    e.Missing = false;
+                    e.RiskLevel = "none";
+                    e.RiskNote = "";
+                    return;
+                }
                 // 少数第三方更新器会把任务定义写坏，Command 里塞进一段文字而不是路径
                 e.Missing = false;
                 e.RiskLevel = "medium";
