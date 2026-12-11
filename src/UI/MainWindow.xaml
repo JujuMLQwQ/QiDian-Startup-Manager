@@ -509,7 +509,7 @@
       <!-- ===== 主体 ===== -->
       <Grid Grid.Row="1">
         <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="212"/>
+          <ColumnDefinition Width="232"/>
           <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
 
@@ -544,32 +544,28 @@
                   </Grid.ColumnDefinitions>
                   <Ellipse x:Name="AdminDot" Width="7" Height="7" Fill="{DynamicResource WarnBrush}" VerticalAlignment="Center"/>
                   <StackPanel Grid.Column="1" Margin="9,0,6,0" VerticalAlignment="Center">
-                    <TextBlock x:Name="AdminTitle" Text="普通权限" FontSize="11.5" Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="AdminTitle" Text="普通权限" FontSize="11.5" Foreground="{DynamicResource TextBrush}"
+                               TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
                     <TextBlock x:Name="AdminHint" Text="特权操作需要提权代理" FontSize="10" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
                   </StackPanel>
                   <Button x:Name="AdminAction" Grid.Column="2" Style="{StaticResource RowBtn}" Content="启用"
                           Padding="8,4" Margin="6,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"/>
                 </Grid>
               </Border>
-              <Grid>
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="*"/>
-                  <ColumnDefinition Width="8"/>
-                  <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <Button x:Name="BtnSettings" Grid.Column="0" Style="{StaticResource RowBtn}" HorizontalAlignment="Stretch" Padding="8,7">
-                  <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                    <Path Style="{StaticResource IcoFill}" Data="{StaticResource IcoSliders}"/>
-                    <TextBlock Style="{StaticResource IcoLabel}" Text="设置"/>
-                  </StackPanel>
-                </Button>
-                <Button x:Name="BtnAbout" Grid.Column="2" Style="{StaticResource RowBtn}" HorizontalAlignment="Stretch" Padding="8,7">
-                  <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                    <Path Style="{StaticResource IcoFill}" Data="{StaticResource IcoInfoFill}"/>
-                    <TextBlock Style="{StaticResource IcoLabel}" Text="关于"/>
-                  </StackPanel>
-                </Button>
-              </Grid>
+              <!-- 三个按钮各占一整行：「Настройки / О программе / Журнал действий」这类长词
+                   放在半宽格子里会被省略号吃掉，纵向排就不必为了挪语言去缩字号 -->
+              <Button x:Name="BtnSettings" Style="{StaticResource RowBtn}" HorizontalAlignment="Stretch" Padding="8,7">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                  <Path Style="{StaticResource IcoFill}" Data="{StaticResource IcoSliders}"/>
+                  <TextBlock Style="{StaticResource IcoLabel}" Text="设置"/>
+                </StackPanel>
+              </Button>
+              <Button x:Name="BtnAbout" Style="{StaticResource RowBtn}" HorizontalAlignment="Stretch" Padding="8,7" Margin="0,8,0,0">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                  <Path Style="{StaticResource IcoFill}" Data="{StaticResource IcoInfoFill}"/>
+                  <TextBlock Style="{StaticResource IcoLabel}" Text="关于"/>
+                </StackPanel>
+              </Button>
               <Button x:Name="BtnLogs" Style="{StaticResource RowBtn}" HorizontalAlignment="Stretch" Padding="8,7" Margin="0,8,0,0">
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                   <Path Style="{StaticResource IcoFill}" Data="{StaticResource IcoList}"/>

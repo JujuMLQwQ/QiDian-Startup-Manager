@@ -11,12 +11,13 @@ using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using System.Runtime.InteropServices;
 
 namespace QiDian
 {
     public static class App
     {
-        public const string Version = "1.9.0";
+        public const string Version = "1.9.1";
         const string MutexName = "QiDianStartupManager.SingleInstance";
         const string WakeName = "QiDianStartupManager.Wake";
         const string QuitName = "QiDianStartupManager.Quit";
@@ -114,6 +115,7 @@ namespace QiDian
                 AppPaths.Log(e.ExceptionObject as Exception, "域未处理");
 
             Window win = null;
+            long tBuild = Prof.Now;
             try
             {
                 win = (Window)XamlReader.Parse(I18n.TranslateXaml(LoadXaml()));
@@ -173,8 +175,11 @@ namespace QiDian
             win.Closing += OnClosing;
             win.StateChanged += OnStateChanged;
 
+            Prof.Span("窗口解析与构造", tBuild);
+            Prof.Mark("渲染层 tier=" + System.Windows.Media.RenderCapability.Tier);
             Shell.ApplyCorner(win);   // 先设圆角再显示，首帧就是圆角
             _shell.InitSplash();      // logo 在显示之前挂上，首帧里图标与文字一起出现
+            long tShow = Prof.Now;
             if (minimized)
             {
                 // 后台驻留：不显示主窗口，只留托盘图标并完成一次静默扫描
@@ -188,10 +193,15 @@ namespace QiDian
                 // 表现就是「点开没反应 → 加载动画一动不动 → 一下子进主界面」
                 Shell.PumpFirstFrame(win);
             }
+            Prof.Span("Show 到首帧提交", tShow);
+            long tInit = Prof.Now;
             _shell.Init();
+            Prof.Span("Shell.Init", tInit);
             if (st.Maximized && !minimized) win.WindowState = WindowState.Maximized;
 
+            long tTray = Prof.Now;
             Tray = new TrayHost(ShowWindow, ShowSettingsPage, ShowLogPage, () => { _shell.StartScan(); }, ToggleSelfStart, Quit);
+            Prof.Span("托盘图标", tTray);
             // 窗口在前台时也把托盘图标钉住：切换最小化/最大化、重新激活都补一次
             win.Activated += (s, e) => { if (Tray != null) Tray.EnsureVisible(); };
             win.StateChanged += (s, e) => { if (Tray != null) Tray.EnsureVisible(); };
@@ -272,6 +282,9 @@ namespace QiDian
             t.Start();
         }
 
+        [DllImport("user32.dll")] static extern bool ShowWindowNative(IntPtr hWnd, int nCmdShow);
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hWnd);
+
         public static void ShowWindow()
         {
             if (_win == null) return;
@@ -280,6 +293,15 @@ namespace QiDian
                 if (!_win.IsVisible) _win.Show();
                 if (_win.WindowState == WindowState.Minimized) _win.WindowState = WindowState.Normal;
                 _win.Activate();
+                // 有些场景（前台锁、窗口在别的虚拟桌面）Activate 拿不到焦点：
+                // 直接把窗口还原并置前，双击图标就一定看得见。
+                try
+                {
+                    IntPtr h = new System.Windows.Interop.WindowInteropHelper(_win).Handle;
+                    ShowWindowNative(h, 9 /* SW_RESTORE */);
+                    SetForegroundWindow(h);
+                }
+                catch { }
                 _win.Topmost = true;
                 _win.Topmost = false;
             }

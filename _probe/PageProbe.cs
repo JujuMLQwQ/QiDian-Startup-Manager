@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Windows;
@@ -861,8 +862,54 @@ namespace QiDian
             t.Start();
         }
 
+        /// <summary>
+        /// 文字溢出体检：把界面里每个可见文本按它的字号量一遍自然宽度，
+        /// 和实际占位比，超出来的就是「穿模」的那一处（换了语言最容易出现）。
+        /// </summary>
+        static void ScanClipped(string tag)
+        {
+            try
+            {
+                var root = _win.Content as DependencyObject;
+                if (root == null) return;
+                int bad = 0, seen = 0;
+                var stack = new Stack<DependencyObject>();
+                stack.Push(root);
+                while (stack.Count > 0)
+                {
+                    var d = stack.Pop();
+                    var tb = d as TextBlock;
+                    if (tb != null && tb.Visibility == Visibility.Visible && !string.IsNullOrEmpty(tb.Text) && tb.ActualWidth > 1)
+                    {
+                        seen++;
+                        var tf = new Typeface(tb.FontFamily, tb.FontStyle, tb.FontWeight, tb.FontStretch);
+                        var ft = new FormattedText(tb.Text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, tf,
+                            tb.FontSize, System.Windows.Media.Brushes.Black, VisualTreeHelper.GetDpi(tb).PixelsPerDip);
+                        double have = tb.ActualWidth - tb.Padding.Left - tb.Padding.Right;
+                        bool clipW = tb.TextTrimming == TextTrimming.None && tb.TextWrapping == TextWrapping.NoWrap && ft.Width > have + 2.5;
+                        bool clipH = tb.TextWrapping == TextWrapping.NoWrap && ft.Height > tb.ActualHeight + 2.5;
+                        if (clipW || clipH)
+                        {
+                            bad++;
+                            if (bad <= 12)
+                                Console.WriteLine("  CLIP " + tag + " need=" + (int)ft.Width + "/" + (int)ft.Height +
+                                    " have=" + (int)have + "/" + (int)tb.ActualHeight +
+                                    " des=" + (int)tb.DesiredSize.Width + " rs=" + (int)tb.RenderSize.Width +
+                                    " par=" + (tb.Parent == null ? "null" : tb.Parent.GetType().Name) +
+                                    " text=" + tb.Text.Replace("\n", " "));
+                        }
+                    }
+                    int n = VisualTreeHelper.GetChildrenCount(d);
+                    for (int i = 0; i < n; i++) stack.Push(VisualTreeHelper.GetChild(d, i));
+                }
+                Console.WriteLine("  CLIPSUM " + tag + " checked=" + seen + " clipped=" + bad);
+            }
+            catch (Exception ex) { Console.WriteLine("  CLIPFAIL " + tag + " :: " + ex.Message); }
+        }
+
         static void Grab(string name)
         {
+            ScanClipped(name);
             try
             {
                 if (name == "trayreal") { GrabScreen(name); return; }

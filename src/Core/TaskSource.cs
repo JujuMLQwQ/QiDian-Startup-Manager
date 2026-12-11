@@ -109,6 +109,37 @@ namespace QiDian
             return false;
         }
 
+        /// <summary>一次导出全部任务的 XML（单个进程，实测 ~170 ms）。失败返回 null。</summary>
+        public static string QueryAllXml()
+        {
+            var r = Run("/query /xml ONE", 60000);
+            if (r.Ok && !string.IsNullOrEmpty(r.Out) && r.Out.IndexOf("<Task", StringComparison.Ordinal) >= 0) return r.Out;
+            if (LooksLikeAccessDenied(r.Err) || LooksLikeAccessDenied(r.Out))
+            {
+                NeedsElevation = true;
+                LastError = "读取任务计划需要管理员权限（当前为普通权限）";
+            }
+            return null;
+        }
+
+        /// <summary>把整体导出的 XML 切成「任务路径 + 单个任务 XML」；路径由 schtasks 写在 Task 前面的注释里。</summary>
+        public static List<KeyValuePair<string, string>> SplitTasks(string dump)
+        {
+            var list = new List<KeyValuePair<string, string>>();
+            if (string.IsNullOrEmpty(dump)) return list;
+            var re = new System.Text.RegularExpressions.Regex(
+                @"<!--\s*(?<p>\\[^>]*?)\s*-->\s*(?<x><Task\b.*?</Task>)",
+                System.Text.RegularExpressions.RegexOptions.Singleline);
+            foreach (System.Text.RegularExpressions.Match m in re.Matches(dump))
+            {
+                string path = m.Groups["p"].Value.Trim();
+                if (path.Length < 2) continue;
+                if (path.StartsWith("\\Microsoft\\", StringComparison.OrdinalIgnoreCase)) continue;
+                list.Add(new KeyValuePair<string, string>(path, m.Groups["x"].Value));
+            }
+            return list;
+        }
+
         /// <summary>列出所有非 Microsoft 内置任务的完整路径名。</summary>
         public static List<string> ListTaskNames()
         {
@@ -264,14 +295,31 @@ namespace QiDian
             LastError = "";
             NeedsElevation = false;
             var result = new List<StartupEntry>();
-            var names = ListTaskNames();
-            if (names.Count == 0) return result;
-
             var parsed = new List<KeyValuePair<string, TaskInfo>>();
             var locker = new object();
             int done = 0;
-            // 以前是 8 个并发，等于同时拉起 8 个 schtasks.exe：杀软要逐个扫进程，首启肉眼可见地卡。
-            // 3 个足够快（每个任务 20~40ms），进程风暴小得多。
+            // 快路径：一次 schtasks 导出全部任务 XML，在内存里逐个解析。
+            // 以前是「每个任务起一次 schtasks.exe」，13 个任务要 900 ms；一次导出实测 170 ms。
+            var dump = SplitTasks(QueryAllXml());
+            if (dump.Count > 0)
+            {
+                int total = dump.Count;
+                foreach (var kv in dump)
+                {
+                    var info = ParseXml(kv.Value);
+                    if (info != null)
+                    {
+                        info.Name = kv.Key;
+                        parsed.Add(new KeyValuePair<string, TaskInfo>(kv.Key, info));
+                    }
+                    if (progress != null) { try { progress(++done, total); } catch { } }
+                }
+            }
+            else
+            {
+            // 兜底：导出不可用（老系统 / 被策略限制）时退回逐任务查询
+            var names = ListTaskNames();
+            if (names.Count == 0) return result;
             int threads = Math.Max(2, Math.Min(3, Environment.ProcessorCount));
             int cursor = -1;
 
@@ -301,6 +349,7 @@ namespace QiDian
             }
             foreach (var t in workers) t.Start();
             foreach (var t in workers) t.Join(60000);
+            }
 
             foreach (var kv in parsed)
             {

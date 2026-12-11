@@ -4,6 +4,15 @@
 
 ---
 
+## v1.9.1 启动提速、重复打开前置与侧栏放宽
+
+- **启动遮罩 1585 ms → 390 ms**：干净启动实测，窗口解析 171 ms、Show 到首帧提交 123 ms、`Shell.Init` 18 ms、扫描一阶段 128 ms、二阶段 136 ms、三阶段 8 ms。改动集中在两处历史包袱，详见下两条。
+- **权限探测挪出 UI 线程**：原来 `Init` 里同步跑 `Priv.BrokerUp()`（命名管道 Ping 最多 400 ms）+ `SelfStart.EnsureTaskTarget()`（schtasks /create）+ `RefreshAdminCard`（再查一次任务），这一段独占 357 ms。现在 `Init` 只写不碰磁盘的轻量文案，新增 `InitPrivilegeAsync()` 在后台线程探测并修任务，回到 UI 线程再刷新卡片与设置页，这一段落回 1 ms。
+- **任务计划单次导出**：以前 13 个任务各起一次 `schtasks.exe`，整段 900 ms。现在 `TaskSource.QueryAllXml()` 一次 `/query /xml ONE`（实测 170 ms、31 万字符、203 个 Task 节点）由 `SplitTasks()` 按注释里的任务路径切分后统一解析，13 个任务降到 136 ms；导出失败仍回退原来的逐项查询。扫描的注册表/文件夹/托管一段与任务一段改并行，申到后合并。
+- **重复打开只前置**：`Program.ShowWindow()` 在唤醒单实例事件后补 `ShowWindowNative(h, SW_RESTORE)` 与 `SetForegroundWindow(h)`，已经在跑的启点直接回到前台，不再需要用户自己找任务栏。
+- **侧栏放宽**：宽度 212 → 232，设置、关于、操作日志从两列小格子改成各占一整行；权限卡标题允许换行。日语「バージョン情報」、俄语「О программе」「Журнал действий」「Обычные права」不再被省略号截断。
+- **观测设施**：新增 `src/Core/Prof.cs`（`Prof.Mark` / `Prof.Span`，日志写 `[T] tag ΔN ms`），`Init` 里挂 120 ms 看门狗，只有 UI 线程卡顿超过 450 ms 才记一行；探针新增 `ScanClipped`，逐控件比对 DesiredSize 与实际宽度找裁剪。
+
 ## v1.9.0 托盘菜单、通知开关与启动遮罩
 
 - **托盘菜单文字偏下**：`MenuItemStyle` 原来靠 `Padding="14,7"` 把行撑高，中文行盒与西文不同，视觉上落到行中心之下。现在固定 `Height="30"`、`Padding="12,0"`，`ContentPresenter` 用整行高度垂直居中，与字体度量无关；分隔线外边距由 `8,5` 改为 `12,5`，与条目左侧内容对齐。

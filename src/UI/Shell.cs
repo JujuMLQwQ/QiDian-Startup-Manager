@@ -90,6 +90,18 @@ namespace QiDian
 
         public void Init()
         {
+            long t0 = Prof.Now;
+            // UI 停顿看门狗：正常一帧十几毫秒，超过 450 ms 就说明界面线程被什么压住了，
+            // 记下时间点，配合 [T] 前缀的各段耗时能直接定位是谁。
+            var wd = new DispatcherTimer(DispatcherPriority.Send) { Interval = TimeSpan.FromMilliseconds(120) };
+            long last = Prof.Now;
+            wd.Tick += (s, e) =>
+            {
+                long now = Prof.Now, gap = now - last;
+                last = now;
+                if (gap > 450) AppPaths.Log("[T] UI 停顿 " + gap + " ms (到 @" + now + ")");
+            };
+            wd.Start();
             if (Settings.Current.FollowSystemTheme) Settings.Current.Dark = Theme.SystemDark();
             Theme.Apply(Settings.Current.Dark);
             BindThemeResources();
@@ -130,11 +142,13 @@ namespace QiDian
             if (aboutBtn != null) aboutBtn.Click += (s, e) => ShowPage(2);
             var logBtn = Find<Button>("BtnLogs");
             if (logBtn != null) logBtn.Click += (s, e) => ShowPage(3);
+            t0 = Prof.Span("Init 绑定主界面", t0);
             InitEditorPage();
             InitDetailsPage();
             InitLogPage();
             StartSplash();
             InitSettingsPage();
+            t0 = Prof.Span("Init 子页面", t0);
             Find<Button>("BtnWarningClose").Click += (s, e) => { var b = Find<Border>("WarningBar"); if (b != null) b.Visibility = Visibility.Collapsed; };
 
             var sb = Find<TextBox>("SearchBox");
@@ -178,20 +192,25 @@ namespace QiDian
             var bootCard = Find<Border>("StatBoot");
             if (bootCard != null) bootCard.MouseLeftButtonUp += (s, e) => { BootStats.Refresh(); UpdateBootCard(); };
             UpdateBootCard();
+            t0 = Prof.Span("Init 统计卡与导航", t0);
 
-            // CanLocal 表示本进程就能提权（管理员身份或代理进程）；否则看代理是否已常驻
-            bool privReady = Priv.CanLocal || Priv.BrokerUp();
+            // 这一段以前全在 UI 线程上跑：Priv.BrokerUp() 等命名管道最多 400 ms，
+            // SelfStart.EnsureTaskTarget() 还要起 schtasks —— 实测 357 ms，正好压住刚出现的加载动画，
+            // 看起来就是「遮罩卡住不动，然后一下跳进主界面」。现在这里只做零成本的 UI 绑定。
             // 侧栏这张卡只当状态显示：不再整块当按钮、也不再挂一个假的箭头；
             // 真的需要动手时右下角露出一个货真价实的「启用」小按钮。
             var adminAction = Find<Button>("AdminAction");
             if (adminAction != null) adminAction.Click += (s, e) => EnableBroker();
-            RefreshAdminCard();
+            // 这里不能直接 RefreshAdminCard：它要问 SelfStart（schtasks /query）才知道登录任务状态，
+            // 又是 100 ms 起步。先摆一句不看磁盘的文案，后台探完再补细节。
+            var titleQ = Find<TextBlock>("AdminTitle");
+            if (titleQ != null) titleQ.Text = I18n.T(Priv.CanLocal ? "管理员权限" : "普通权限");
+            var hintQ = Find<TextBlock>("AdminHint");
+            if (hintQ != null) hintQ.Text = I18n.T(Priv.CanLocal ? "全部来源均可读写" : "特权操作需要提权代理");
+            var dotQ = Find<Ellipse>("AdminDot");
+            if (dotQ != null) dotQ.Fill = Priv.CanLocal ? Theme.Success : Theme.Warning;
             SyncTitleIcons();
-            // 任务可能还指向旧位置（换过安装目录、装版与便携版互换）：管理员身份下自动改指向
-            try { if (Settings.Current.AdminAutostart && SelfStart.EnsureTaskTarget()) RefreshAdminCard(); } catch { }
-
-            // 提权入口全局只留侧栏这一张卡片，设置页不再放第二个「管理员开关」。
-            if (!privReady) AutoBroker();
+            Task.Run(delegate () { InitPrivilegeAsync(); });
 
             var tabInfo = Find<RadioButton>("TabInfo");
             if (tabInfo != null) tabInfo.Checked += (s, e) => ShowAboutTab(0);
@@ -210,6 +229,7 @@ namespace QiDian
             var vb = Find<TextBlock>("VersionBadge");
             if (vb != null) vb.Text = "v" + App.Version + (AppPaths.Portable ? " · " + I18n.T("便携") : "");
 
+            t0 = Prof.Span("Init 管理员与托盘状态", t0);
             SetStatus(I18n.T("就绪") + " · " + I18n.T("正在扫描启动项…"));
             // 启动必定扫描一次，但要等首帧画完：splash 的滑动动画先跑起来，别跟加载抢 CPU
             _win.Dispatcher.BeginInvoke(new Action(StartScan), DispatcherPriority.ApplicationIdle);
@@ -312,6 +332,26 @@ namespace QiDian
 
         /// <summary>默认自己想办法提权：登记过登录任务就让计划任务把代理静默拉起来，不打扰用户。</summary>
         /// <summary>
+        /// 初始化提权状态的后台部分：探测代理、修正登录任务指向，再把结果推回界面。
+        /// 这些都要等慢 IO（命名管道 Ping、schtasks），放在 UI 线程上就是一次 350 ms 的硬停顿。
+        /// </summary>
+        void InitPrivilegeAsync()
+        {
+            bool broker = false, changed = false;
+            try { broker = Priv.CanLocal || Priv.BrokerUp(); } catch { }
+            try { changed = Settings.Current.AdminAutostart && SelfStart.EnsureTaskTarget(); } catch { }
+            Ui(delegate
+            {
+                _brokerUp = broker;
+                RefreshAdminCard(broker);
+                SyncSettingsPage();
+                if (changed) SetStatus(I18n.T("已把登录任务指向当前程序"));
+            });
+            // 提权入口全局只留侧栏这一张卡片，设置页不再放第二个「管理员开关」。
+            if (!broker) AutoBroker();
+        }
+
+        /// <summary>
         /// 全自动提权：登录任务已经指向本程序且参数是 --broker，就让计划任务把代理静默拉起来，
         /// 连 UAC 都不出现；只有便携版第一次运行（还没建过任务）才弹一次。代理起来后自己会补好任务。
         /// </summary>
@@ -400,9 +440,10 @@ namespace QiDian
 
         readonly System.Diagnostics.Stopwatch _splashClock = new System.Diagnostics.Stopwatch();
         bool _splashDone, _splashWaiting;
+        bool _brokerUp;   // 后台探测到的提权代理状态：UI 线程上不再 Ping 那 400 ms
 
         /// <summary>遮罩至少露这么久：扫描再快也不至于一闪而过，动画要看得见。</summary>
-        int MinSplashMs { get { return Settings.Current.Animate ? 1100 : 280; } }
+        int MinSplashMs { get { return Settings.Current.Animate ? 620 : 220; } }
 
         /// <summary>启动遮罩：logo 进度条来回滑动，扫描结束（且露够最短时间）后淡出。</summary>
         void StartSplash()
@@ -413,7 +454,7 @@ namespace QiDian
             {
                 var tt = bar.RenderTransform as TranslateTransform;
                 if (tt == null) { tt = new TranslateTransform(); bar.RenderTransform = tt; }
-                var anim = new DoubleAnimation(0, 150, TimeSpan.FromMilliseconds(1100))
+                var anim = new DoubleAnimation(0, 150, TimeSpan.FromMilliseconds(700))
                 {
                     AutoReverse = true,
                     RepeatBehavior = RepeatBehavior.Forever,
@@ -645,6 +686,15 @@ namespace QiDian
             SetStatus(I18n.T("正在扫描启动项…"));
             Task.Run(() =>
             {
+                long tScan = Prof.Now;
+                // 第二阶段（任务计划）不依赖第一阶段：一起开跑，别串在后面当尾巴。
+                // 任务计划现在是一次 schtasks 导出全部 XML（~170 ms），不再是 13 次进程启动的 900 ms。
+                ScanResult taskRes = null;
+                var taskJob = Task.Run(delegate ()
+                {
+                    try { taskRes = Scanner.ScanTasks(s => Ui(() => SetStatus(s))); }
+                    catch (Exception ex) { AppPaths.Log(ex, "扫描任务计划"); }
+                });
                 // 第一阶段：注册表 + 文件夹 + 托管（不校验签名），先让界面亮出来
                 ScanResult fast = null; string err = null;
                 try { fast = Scanner.ScanFast(s => Ui(() => SetStatus(s))); }
@@ -661,13 +711,13 @@ namespace QiDian
                     return;
                 }
 
+                tScan = Prof.Span("扫描·第一阶段(注册表+文件夹+托管)", tScan);
                 var all = new List<StartupEntry>(fast.Items);
                 Ui(() => Apply(fast));
 
-                // 第二阶段：任务计划（每个任务一个 schtasks.exe，最慢），扫完并进现有列表
-                ScanResult tasks = null;
-                try { tasks = Scanner.ScanTasks(s => Ui(() => SetStatus(s))); }
-                catch (Exception ex) { AppPaths.Log(ex, "扫描任务计划"); }
+                // 第二阶段：等任务计划那一路回来，并进现有列表
+                try { taskJob.Wait(); } catch { }
+                var tasks = taskRes;
                 if (tasks != null)
                 {
                     all.AddRange(tasks.Items);
@@ -675,9 +725,11 @@ namespace QiDian
                     Ui(() => Merge(done));
                 }
 
+                tScan = Prof.Span("扫描·第二阶段(任务计划)", tScan);
                 // 第三阶段：只补签名（有磁盘缓存），属性通知让行自己刷新，不重建列表
                 try { Scanner.EnrichSignatures(all); }
                 catch (Exception ex) { AppPaths.Log(ex, "补签名"); }
+                Prof.Span("扫描·第三阶段(签名)", tScan);
 
                 Ui(() =>
                 {
@@ -1371,6 +1423,12 @@ namespace QiDian
 
         void RefreshAdminCard()
         {
+            RefreshAdminCard(Priv.BrokerUp());
+        }
+
+        void RefreshAdminCard(bool broker)
+        {
+            _brokerUp = broker;
             var title = Find<TextBlock>("AdminTitle");
             var hint = Find<TextBlock>("AdminHint");
             var dot = Find<Ellipse>("AdminDot");
@@ -1380,7 +1438,6 @@ namespace QiDian
             string taskCmd = task ? SelfStart.TaskCommand() : null;
             bool staleArgs = task && !SelfStart.TaskMatchesArgs();
             bool stale = task && (!SelfStart.TaskMatchesExe(taskCmd) || staleArgs);
-            bool broker = Priv.BrokerUp();
             bool ready = Priv.CanLocal || broker;
             if (action != null) action.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
             if (Priv.CanLocal)
@@ -1590,6 +1647,13 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.9.1", new string[]
+            {
+                I18n.T("启动遮罩从 1.6 秒压到 0.4 秒：任务计划改成一次导出后统一解析，权限探测挪到后台线程，UI 线程不再被 schtasks 卡住"),
+                I18n.T("任务计划扫描从「每项起一个 schtasks 进程」改为一次 /query /xml 全量解析，13 项任务的这一阶段由 900 ms 降到 136 ms"),
+                I18n.T("启点已经开着时再双击一次，只把窗口恢复到前台，不再重复拉起第二个实例"),
+                I18n.T("侧栏加宽并把设置、关于、操作日志改成各占一整行，日语与俄语的长按钮名不再被省略号截断")
+            });
             AddLog(host, "v1.9.0", new string[]
             {
                 I18n.T("托盘菜单改为固定行高并真正垂直居中，分隔线跟着条目内边距对齐，文字不再看着偏"),
