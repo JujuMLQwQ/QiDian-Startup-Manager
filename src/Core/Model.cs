@@ -267,6 +267,7 @@ namespace QiDian
         public ICommand CmdDelete { get; set; }
         public ICommand CmdLocate { get; set; }
         public ICommand CmdEdit { get; set; }
+        public ICommand CmdDetails { get; set; }   // 行内「详情」按钮：打开详情页（右键菜单已移除）
     }
 
     /// <summary>一次扫描的汇总。</summary>

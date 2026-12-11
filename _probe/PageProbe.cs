@@ -122,6 +122,7 @@ namespace QiDian
             // 两步回退：字段页点返回应该只退到「选择启动方式」，再点一次才回列表
             _names.Add("back2"); _acts.Add(BackTwoStep);
             _names.Add("detail"); _acts.Add(ShowDetail);
+            _names.Add("detailend"); _acts.Add(ShowDetailEnd);
             _names.Add("log"); _acts.Add(() => { SeedLog(); _shell.ShowPage(3); });
             _names.Add("log_cmd"); _acts.Add(() => { var rb = _win.FindName("LogChipCmd") as RadioButton; if (rb != null) rb.IsChecked = true; });
             _names.Add("log_err"); _acts.Add(() => { var rb = _win.FindName("LogChipErr") as RadioButton; if (rb != null) rb.IsChecked = true; });
@@ -274,6 +275,20 @@ namespace QiDian
             if (pick == null) { Console.WriteLine("  NO-ENTRY"); return; }
             Console.WriteLine("  detail " + pick.Name);
             _shell.ShowDetailsPage(pick);
+        }
+
+        /// <summary>详情页滚到底，确认「更多操作」卡确实生成。</summary>
+        static void ShowDetailEnd()
+        {
+            ShowDetail();
+            var page = _win.FindName("PageDetails") as FrameworkElement;
+            if (page == null) { Console.WriteLine("  NO-DETAILS"); return; }
+            var sv = Find<ScrollViewer>(page);
+            if (sv == null) { Console.WriteLine("  NO-SCROLLVIEWER"); return; }
+            var t = new DispatcherTimer();
+            t.Interval = TimeSpan.FromMilliseconds(300);
+            t.Tick += (s, e) => { t.Stop(); sv.ScrollToEnd(); Console.WriteLine("  detailend extent=" + sv.ExtentHeight + " port=" + sv.ViewportHeight + " off=" + sv.VerticalOffset); };
+            t.Start();
         }
 
         /// <summary>读 Shell 的私有字段：当前页索引 / 编辑页步数。</summary>

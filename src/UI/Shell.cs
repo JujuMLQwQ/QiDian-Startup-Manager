@@ -64,6 +64,7 @@ namespace QiDian
             d["TrackBrush"] = Theme.Track;
             d["ConsoleBgBrush"] = Theme.ConsoleBg; d["ConsoleHeadBrush"] = Theme.ConsoleHead;
             d["TipMore"] = I18n.T("更多操作");
+            d["TipDetail"] = I18n.T("查看详情");
             // 托盘菜单这类不在窗口可视树里的弹层，DynamicResource 一路向上找不到窗口资源，
             // 会退到 Application 资源里找；这里同步一份，否则菜单只剩文字、没有底色和边框。
             var app = System.Windows.Application.Current != null ? System.Windows.Application.Current.Resources : null;
@@ -181,18 +182,16 @@ namespace QiDian
 
             // CanLocal 表示本进程就能提权（管理员身份或代理进程）；否则看代理是否已常驻
             bool privReady = Priv.CanLocal || Priv.BrokerUp();
-            var adminCard = Find<Border>("AdminCard");
-            if (adminCard != null)
-            {
-                adminCard.Cursor = privReady ? Cursors.Arrow : Cursors.Hand;
-                if (!privReady) adminCard.MouseLeftButtonUp += (s, e) => EnableBroker();
-            }
+            // 侧栏这张卡只当状态显示：不再整块当按钮、也不再挂一个假的箭头；
+            // 真的需要动手时右下角露出一个货真价实的「启用」小按钮。
+            var adminAction = Find<Button>("AdminAction");
+            if (adminAction != null) adminAction.Click += (s, e) => EnableBroker();
             RefreshAdminCard();
+            SyncTitleIcons();
             // 任务可能还指向旧位置（换过安装目录、装版与便携版互换）：管理员身份下自动改指向
             try { if (Settings.Current.AdminAutostart && SelfStart.EnsureTaskTarget()) RefreshAdminCard(); } catch { }
 
             // 提权入口全局只留侧栏这一张卡片，设置页不再放第二个「管理员开关」。
-            // 代理没在线时卡片自己会变成可点的一次性 UAC 入口（文案与箭头由 RefreshAdminCard 管）。
             if (!privReady) AutoBroker();
 
             var tabInfo = Find<RadioButton>("TabInfo");
@@ -206,7 +205,7 @@ namespace QiDian
             var gh = Find<Button>("BtnOpenGithub");
             if (gh != null) gh.Click += (s, e) => OpenUrl(RepoUrl);
 
-            _win.StateChanged += (s, e) => { UpdateChromeMargin(); };
+            _win.StateChanged += (s, e) => { UpdateChromeMargin(); SyncTitleIcons(); };
             _win.Closing += (s, e) => { SaveWindowState(); };
 
             var vb = Find<TextBlock>("VersionBadge");
@@ -419,6 +418,27 @@ namespace QiDian
             ApplyTheme();
         }
 
+        /// <summary>标题栏按钮跟着状态走：深色显示太阳（点了切浅色），浅色显示月亮；最大化后换成「还原」图标。</summary>
+        void SyncTitleIcons()
+        {
+            var sun = Find<System.Windows.Shapes.Path>("ThemeSunIcon");
+            var moon = Find<System.Windows.Shapes.Path>("ThemeMoonIcon");
+            bool dark = Settings.Current.Dark;
+            if (sun != null) sun.Visibility = dark ? Visibility.Visible : Visibility.Collapsed;
+            if (moon != null) moon.Visibility = dark ? Visibility.Collapsed : Visibility.Visible;
+            var themeBtn = Find<Button>("BtnTheme");
+            if (themeBtn != null) themeBtn.ToolTip = I18n.T(dark ? "切换到浅色" : "切换到深色");
+            bool maxed = _win.WindowState == WindowState.Maximized;
+            var maxIcon = Find<System.Windows.Shapes.Path>("MaxIcon");
+            if (maxIcon != null)
+            {
+                var geo = _win.TryFindResource(maxed ? "IcoRestore" : "IcoMax") as Geometry;
+                if (geo != null) maxIcon.Data = geo;
+            }
+            var maxBtn = Find<Button>("BtnMax");
+            if (maxBtn != null) maxBtn.ToolTip = I18n.T(maxed ? "还原" : "最大化");
+        }
+
         Image _snap;
 
         /// <summary>主题切换：先把旧画面抓成快照，换肤后让快照淡出，形成一次真正的交叉溶解，减轻深浅色硬切带来的刺眼感。</summary>
@@ -512,6 +532,7 @@ namespace QiDian
             if (_page == 2) BuildAbout();
             if (_page == 1) SyncSettingsPage();
             if (_page == 3) BuildLogPage();
+            SyncTitleIcons();
         }
 
         /// <summary>
@@ -677,13 +698,14 @@ namespace QiDian
             if (tb == null) return;
             bool hasBoot = BootStats.HasBootTime;
             var label = Find<TextBlock>("StatBootLabel");
-            if (label != null) label.Text = I18n.T(hasBoot ? "上次开机" : "已运行");
+            // 兜底值取的是系统自本次开机以来的时长（GetTickCount64），不是启点自己的运行时长，标签要写清楚
+            if (label != null) label.Text = I18n.T(hasBoot ? "上次开机" : "系统已运行");
             tb.Text = hasBoot ? BootStats.Text : BootStats.UptimeText;
             var card = Find<Border>("StatBoot");
             if (card == null) return;
             string tip = hasBoot
                 ? I18n.T("上次开机耗时，来自系统「诊断-性能」日志；点一下重新读取")
-                : I18n.T("系统没有记录开机耗时（诊断-性能日志未启用），这里显示本次已运行时长；点一下重新读取");
+                : I18n.T("系统没有记录开机耗时（诊断-性能日志未启用），这里显示的是系统自本次开机以来的运行时长，不是启点自身的运行时长；点一下重新读取");
             var at = BootStats.LastBootAt;
             if (at.HasValue) tip = tip + "\n" + at.Value.ToString("yyyy-MM-dd HH:mm:ss");
             card.ToolTip = tip;
@@ -758,7 +780,7 @@ namespace QiDian
             en.CmdRun = new RelayCommand(o => Run(en), o => !en.Busy);
             en.CmdDelete = new RelayCommand(o => Delete(en), null);
             en.CmdLocate = new RelayCommand(o => Locate(en), null);
-            en.CmdEdit = new RelayCommand(o => OpenMenu(en, o as FrameworkElement), null);
+            en.CmdDetails = new RelayCommand(o => ShowDetails(en), null);
         }
 
         // ================= 过滤 =================
@@ -860,7 +882,7 @@ namespace QiDian
             });
         }
 
-        void Delete(StartupEntry e)
+        void Delete(StartupEntry e, Action done = null)
         {
             if (e.Locked) { SetStatus(I18n.T("这一项已被保护")); ShowMessage(I18n.T("这一项已被保护"), I18n.T("先在详情页的自定义属性里解除保护，再来删除。"), false); return; }
             if (!NeedAdmin(e, I18n.T("删除"))) return;
@@ -888,6 +910,7 @@ namespace QiDian
                     if (err != null) { ShowMessage(I18n.T("删除失败"), err, true); return; }
                     _all.Remove(e); _view.Remove(e); ApplyFilter();
                     SetStatus(I18n.T("已删除") + " " + e.Name);
+                    if (done != null) done();
                 });
             });
         }
@@ -1024,67 +1047,10 @@ namespace QiDian
             catch (Exception ex) { ShowMessage(I18n.T("打不开位置"), ex.Message, true); }
         }
 
-        ContextMenu OpenMenu(StartupEntry e, FrameworkElement anchor)
-        {
-            var cm = new ContextMenu();
-            var mstyle = _win.TryFindResource("MenuStyle") as Style;
-            if (mstyle != null) cm.Style = mstyle;
-            cm.Background = Theme.Card;
-            cm.Foreground = Theme.TextMain;
-            cm.BorderBrush = Theme.Border;
-            cm.FontFamily = Theme.FontUI;
-            // 锚点就是那一行的「⋯」按钮：菜单落在按钮正下方 4px，右边缘与按钮右边缘对齐
-            var tgt = anchor != null ? (UIElement)anchor : (UIElement)_win;
-            cm.PlacementTarget = tgt;
-            cm.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
-            cm.VerticalOffset = 4;
-            cm.Opened += delegate
-            {
-                double dx = tgt.RenderSize.Width - cm.ActualWidth;
-                if (dx > 0) dx = 0;
-                cm.HorizontalOffset = dx;
-            };
-            AddMenu(cm, I18n.T("立即运行"), () => Run(e));
-            AddMenu(cm, I18n.T("打开所在位置"), () => Locate(e));
-            AddMenu(cm, I18n.T("复制命令"), () => Copy(e.Command));
-            if (e.Kind == SourceKind.Hosted) AddMenu(cm, I18n.T("编辑"), () => ShowAdd(e));
-            AddMenu(cm, I18n.T("详情"), () => ShowDetails(e));
-            if (Settings.Current.AdvancedMenu)
-            {
-                var sepAdv = new Separator();
-                var sstyleAdv = _win.TryFindResource("MenuSeparatorStyle") as Style;
-                if (sstyleAdv != null) sepAdv.Style = sstyleAdv;
-                cm.Items.Add(sepAdv);
-                AddMenu(cm, I18n.T("以管理员身份运行"), () => RunAs(e));
-                AddMenu(cm, I18n.T("复制文件路径"), () => Copy(string.IsNullOrEmpty(e.FilePath) ? e.ItemPath : e.FilePath));
-                AddMenu(cm, I18n.T("计算文件哈希"), () => HashFile(e));
-                AddMenu(cm, I18n.T("导出备份"), () => ExportEntry(e));
-                AddMenu(cm, I18n.T("文件属性"), () => ShowProps(e));
-            }
-            var sep = new Separator();
-            var sstyle = _win.TryFindResource("MenuSeparatorStyle") as Style;
-            if (sstyle != null) sep.Style = sstyle;
-            cm.Items.Add(sep);
-            AddMenu(cm, I18n.T("删除"), () => Delete(e));
-            cm.IsOpen = true;
-            return cm;
-        }
-
-        void AddMenu(ContextMenu cm, string text, Action act)
-        {
-            var mi = new MenuItem();
-            mi.Header = text;
-            var ist = _win.TryFindResource("MenuItemStyle") as Style;
-            if (ist != null) mi.Style = ist;
-            mi.Foreground = Theme.TextMain;
-            mi.Background = Theme.Card;
-            mi.FontSize = 12.5;
-            mi.Click += (s, e) => { try { act(); } catch (Exception ex) { AppPaths.Log(ex, "菜单"); } };
-            cm.Items.Add(mi);
-        }
-
+        // 右键/「⋯」下拉菜单已移除：行内第三个按钮直接进详情页，运行/定位/编辑/删除都在详情页里。
         // ================= 页面（列表 / 设置 / 关于） =================
         int _page;
+        bool _syncNav;   // 程序化勾选侧栏筛选项时，别让 Checked 里的 ShowPage 再绕回来
 
         public void ShowPage(int p)
         {
@@ -1105,6 +1071,8 @@ namespace QiDian
             StyleNav(Find<Button>("BtnSettings"), p == 1);
             StyleNav(Find<Button>("BtnAbout"), p == 2);
             StyleNav(Find<Button>("BtnLogs"), p == 3);
+            // 设置/关于/日志是独立页面，侧栏的「全部项目」等筛选项不该继续亮着。
+            SyncNavHighlight(p);
             if (p == 0)
             {
                 var search = Find<TextBox>("SearchBox");
@@ -1164,6 +1132,39 @@ namespace QiDian
             b.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
         }
 
+        /// <summary>
+        /// 侧栏高亮跟着页面走：设置/关于/日志/编辑/详情都是独立页面，这时的筛选项一个都不该亮；
+        /// 回到列表再按当前的来源/状态筛选恢复对应那一条。
+        /// </summary>
+        void SyncNavHighlight(int p)
+        {
+            if (_syncNav) return;
+            _syncNav = true;
+            try
+            {
+                if (p != 0)
+                {
+                    foreach (var n in new string[] { "NavAll", "NavReg", "NavFolder", "NavTask", "NavHosted", "NavDisabled", "NavRisk", "NavMissing" })
+                    {
+                        var b = Find<RadioButton>(n);
+                        if (b != null && b.IsChecked != false) b.IsChecked = false;
+                    }
+                    return;
+                }
+                string target = _stateFilter == 2 ? "NavDisabled"
+                    : _stateFilter == 3 ? "NavRisk"
+                    : _stateFilter == 4 ? "NavMissing"
+                    : _kindFilter == 0 ? "NavReg"
+                    : _kindFilter == 1 ? "NavFolder"
+                    : _kindFilter == 2 ? "NavTask"
+                    : _kindFilter == 3 ? "NavHosted"
+                    : "NavAll";
+                var rb = Find<RadioButton>(target);
+                if (rb != null && rb.IsChecked != true) rb.IsChecked = true;
+            }
+            finally { _syncNav = false; }
+        }
+
         // ================= 设置页 =================
         void InitSettingsPage()
         {
@@ -1189,7 +1190,17 @@ namespace QiDian
                 if (SelfStart.IsEnabled()) SelfStart.SetEnabled(true);   // 重写自启命令里的启动参数
                 SetStatus(I18n.T("开机自启参数已更新"));
             });
-            Chk("SetAdvMenu", st.AdvancedMenu, v => { st.AdvancedMenu = v; st.Save(); });
+            Chk("SetAnimate", st.Animate, v =>
+            {
+                st.Animate = v; st.Save();
+                SetStatus(I18n.T(v ? "已开启窗口与页面动画" : "已关闭窗口与页面动画"));
+            });
+            Chk("SetAutoBroker", st.AutoBroker, v =>
+            {
+                st.AutoBroker = v; st.Save();
+                if (v && !Priv.CanLocal && !Priv.BrokerUp()) AutoBroker();
+                SetStatus(I18n.T(v ? "已开启自动启用提权代理" : "已关闭自动启用提权代理"));
+            });
 
             for (int i = 0; i < I18n.Codes.Length; i++)
             {
@@ -1209,6 +1220,8 @@ namespace QiDian
                 SetStatus(I18n.T("已恢复默认设置"));
                 App.Restart();
             };
+            var setBack = Find<Button>("BtnSettingsBack");
+            if (setBack != null) setBack.Click += (s, e) => ShowPage(0);
 
             SyncSettingsPage();
         }
@@ -1232,7 +1245,8 @@ namespace QiDian
             SetChk("SetFollowSystem", st.FollowSystemTheme);
             SetChk("SetSelfStart", SelfStart.IsEnabled());
             SetChk("SetStartHidden", st.AutoStartHidden);
-            SetChk("SetAdvMenu", st.AdvancedMenu);
+            SetChk("SetAnimate", st.Animate);
+            SetChk("SetAutoBroker", st.AutoBroker);
             // 跟随系统时手动主题开关无意义；未开自启时“隐藏到托盘”也没有落点
             DimRow(Find<CheckBox>("SetDark"), !st.FollowSystemTheme);
             // 提权统一交给侧栏那张卡片，设置页不再有「管理员常驻」开关；
@@ -1294,14 +1308,14 @@ namespace QiDian
             var hint = Find<TextBlock>("AdminHint");
             var dot = Find<Ellipse>("AdminDot");
             if (title == null) return;
-            var arrow = Find<TextBlock>("AdminArrow");
+            var action = Find<Button>("AdminAction");
             bool task = SelfStart.IsTaskInstalled();
             string taskCmd = task ? SelfStart.TaskCommand() : null;
             bool staleArgs = task && !SelfStart.TaskMatchesArgs();
             bool stale = task && (!SelfStart.TaskMatchesExe(taskCmd) || staleArgs);
             bool broker = Priv.BrokerUp();
             bool ready = Priv.CanLocal || broker;
-            if (arrow != null) arrow.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
+            if (action != null) action.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
             if (Priv.CanLocal)
             {
                 title.Text = I18n.T("管理员权限");
@@ -1320,7 +1334,7 @@ namespace QiDian
             {
                 title.Text = I18n.T("普通权限");
                 if (hint != null) hint.Text = stale ? I18n.T("登录任务还是旧参数或旧路径，启用代理时自动重建")
-                    : task ? I18n.T("管理员常驻已启用，重启后提权代理才在线") : I18n.T("点击启用提权代理");
+                    : task ? I18n.T("管理员常驻已启用，重启后提权代理才在线") : I18n.T("提权代理未启用，点右侧启用");
                 if (dot != null) dot.Fill = Theme.Warning;
             }
         }
@@ -1509,6 +1523,15 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.6.0", new string[]
+            {
+                I18n.T("侧栏权限卡不再装成按钮：拿掉假箭头和整块点击，没就绪时右下角只露出一个真正的「启用」按钮"),
+                I18n.T("右键菜单整块移除：行内「⋯」直接进详情页；管理员运行、复制命令与路径、文件哈希、导出备份、文件属性集中到详情页的「更多操作」卡"),
+                I18n.T("设置页重新分类为外观、界面语言、窗口与托盘、交互、启动与提权、数据与日志，行距统一；补上动画与自动提权代理开关，右上角加「返回列表」"),
+                I18n.T("打开设置、关于、日志或详情页时侧栏的筛选项不再继续高亮，回到列表会按当前筛选恢复"),
+                I18n.T("标题栏图标跟着状态走：深色显示太阳、浅色显示月亮，最大化后换成还原图标，关闭按钮悬停变红"),
+                I18n.T("第五张卡改叫「系统已运行」并说明统计口径：那是系统自本次开机的时长，不是启点自己的运行时长")
+            });
             AddLog(host, "v1.5.0", new string[]
             {
                 I18n.T("最大化与还原改用系统自带的窗口动画，双击标题栏也回来了；不再手绘帧，长按拖动标题栏也不掉帧"),

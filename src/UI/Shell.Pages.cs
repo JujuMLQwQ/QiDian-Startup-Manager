@@ -645,6 +645,13 @@ namespace QiDian
             if (loc != null) loc.Click += (s, e) => { if (_detailEntry != null) Locate(_detailEntry); };
             var edit = Find<Button>("BtnDetailEdit");
             if (edit != null) edit.Click += (s, e) => { if (_detailEntry != null) ShowEditorPage(_detailEntry); };
+            var del = Find<Button>("BtnDetailDelete");
+            if (del != null) del.Click += (s, e) =>
+            {
+                if (_detailEntry == null) return;
+                var ent = _detailEntry;
+                Delete(ent, delegate { ShowPage(0); });
+            };
         }
 
         public void ShowDetailsPage(StartupEntry e)
@@ -683,6 +690,7 @@ namespace QiDian
 
                 body.Children.Add(MetaCard(e));
                 if (e.Kind == SourceKind.Registry || e.Kind == SourceKind.Folder) body.Children.Add(ConvertCard(e));
+                body.Children.Add(ActionsCard(e));
 
                 if (!string.IsNullOrEmpty(e.RiskNote) && e.RiskLevel != "none")
                 {
@@ -704,6 +712,26 @@ namespace QiDian
             ShowPage(5);
             var page = Find<Grid>("PageDetails");
             if (page != null) { page.Visibility = Visibility.Visible; AnimateIn(page); }
+        }
+
+        /// <summary>右键菜单去掉以后，管理员运行/复制/哈希/导出/属性这些零散动作集中放到详情页，一处就能找齐。</summary>
+        UIElement ActionsCard(StartupEntry e)
+        {
+            var sp = new StackPanel();
+            sp.Children.Add(CardTitle("更多操作"));
+            var wrap = new WrapPanel();
+            var items = new Button[]
+            {
+                SmallButton("以管理员身份运行", delegate { RunAs(e); }, false),
+                SmallButton("复制命令", delegate { Copy(e.Command); }, false),
+                SmallButton("复制文件路径", delegate { Copy(string.IsNullOrEmpty(e.FilePath) ? e.ItemPath : e.FilePath); }, false),
+                SmallButton("计算文件哈希", delegate { HashFile(e); }, false),
+                SmallButton("导出备份", delegate { ExportEntry(e); }, false),
+                SmallButton("文件属性", delegate { ShowProps(e); }, false)
+            };
+            foreach (var b in items) { b.Margin = new Thickness(0, 0, 8, 8); wrap.Children.Add(b); }
+            sp.Children.Add(wrap);
+            return Card(sp);
         }
 
         string ScopeText(string scope)
