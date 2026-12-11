@@ -10,8 +10,7 @@ QiDianData/
 *.log
 
 # 探针截图只保留 README 引用到的五张
-_probe/*.png
-_probe/en/*.png
+_probe/**/*.png
 !_probe/page_list.png
 !_probe/page_settings.png
 !_probe/page_about.png
