@@ -1878,7 +1878,7 @@ namespace QiDian
                 AddInfo(info, I18n.T("运行环境"), OsInfo.FullName + "  ·  CLR " + Environment.Version);
                 AddInfo(info, I18n.T("安装形态"), I18n.T(AppPaths.Portable ? "便携版" : "安装版"));
                 AddInfo(info, I18n.T("数据目录"), AppPaths.DataDir);
-                AddInfo(info, I18n.T("设计与实现"), I18n.T("AI 助手（Little Code Sauce）"));
+                AddInfo(info, I18n.T("设计与实现"), I18n.T("DeepSeek（Little Code Sauce）"));
                 AddInfo(info, I18n.T("测试与验收"), "JujuMLQwQ");
             }
 
@@ -1902,7 +1902,7 @@ namespace QiDian
                 }
             }
             var aTag = Find<TextBlock>("AboutAuthorTag");
-            if (aTag != null) aTag.Text = I18n.T("设计与实现 · AI 助手");
+            if (aTag != null) aTag.Text = I18n.T("设计与实现 · DeepSeek");
             var aName = Find<TextBlock>("AboutAuthorName");
             if (aName != null) aName.Text = "Little Code Sauce";
 
@@ -2003,6 +2003,11 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.13.1", new string[]
+            {
+                I18n.T("关于页与 README 的署名改成具体模型名：DeepSeek（Little Code Sauce）"),
+                I18n.T("README 顶部新增构建状态徽章，CI 红绿一眼可见")
+            });
             AddLog(host, "v1.13.0", new string[]
             {
                 I18n.T("启动项能分组了：编辑器和详情页都能填分组，列表上方按组筛选，选中一个具体组还能整组启用或禁用"),
@@ -2130,7 +2135,7 @@ namespace QiDian
                 I18n.T("管理员常驻改为拉起提权代理，登录后即刻在线，不再靠第二个实例抢窗口"),
                 I18n.T("禁用启动项改用系统软禁用标记：值留在原地，任务管理器看到的开关状态一致，随时能一键开回"),
                 I18n.T("顶部新增第五张卡「上次开机」：读系统诊断日志算出的开机耗时，没有记录就显示本次已运行时长"),
-                I18n.T("关于页与 README 署名改为：设计与实现由 AI 助手完成，JujuMLQwQ 负责测试与验收")
+                I18n.T("关于页与 README 署名改为：设计与实现由 DeepSeek 完成，JujuMLQwQ 负责测试与验收")
             });
             AddLog(host, "v1.3.7", new string[]
             {

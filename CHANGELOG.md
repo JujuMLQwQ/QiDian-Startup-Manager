@@ -4,6 +4,12 @@
 
 ---
 
+## v1.13.1 署名写具体模型名
+
+- **署名**：关于页作者卡、详情字段与 README 落款原来写的是「AI 助手」，换成 **DeepSeek（Little Code Sauce）**；对应五语词条一并更新，历史更新日志里同一句也同步成 DeepSeek。
+- **README 徽章**：顶部徽章组加一枚 `build` 状态徽章，指向 Actions 工作流，CI 红绿一眼可见。
+- **打包脚本**：`pack.ps1` 的产物名跟到 1.13.1，`docs/card.svg` 的版本胶囊同步。
+
 ## v1.13.0 分组、启动影响排序、批量启停与 CI
 
 - **启动项分组**：`EntryMetaItem` 新增 `Group`，`Save(id, note, tag, locked, group)` 重载区分「写分组」与「保留原分组」；编辑器「基本信息」和详情页「自定义属性」都能填，列表上方多一个分组下拉，选中具体组之后批量条出现「启用本组 / 禁用本组」。新建项保存时还没有 Id，先把分组记进 `_pendingGroup`，等扫描出这条再按「名称 + 来源」认领。
@@ -156,7 +162,7 @@
 - **管理员常驻改为拉起代理**：计划任务的 `/tr` 变成 `--broker`，登录后代理即刻在线；开关按真实任务状态回填，不弹阻塞对话框。
 - **软禁用（StartupApproved）**：禁用启动项不再把值搬进隔离区，而是写 `HKCU/HKLM\...\Explorer\StartupApproved\Run`（启动文件夹写 `\StartupFolder`）里的二进制标记，首字节 2=启用、3=禁用。值留在原地，任务管理器显示的开关状态与启点一致，随时一键开回；写标记失败时自动退回原来的隔离式禁用。
 - **第五张统计卡**：读 `Microsoft-Windows-Diagnostics-Performance/Operational` 事件 100 的 BootTime，显示上次开机耗时；系统没有这条记录（该日志未启用）时改显示本次已运行时长，卡片标签随之在「上次开机 / 已运行」之间切换。
-- **署名调整**：关于页与 README 写明设计与实现由 AI 助手（Little Code Sauce）完成，JujuMLQwQ 负责测试与验收。
+- **署名调整**：关于页与 README 写明设计与实现由 DeepSeek（Little Code Sauce）完成，JujuMLQwQ 负责测试与验收。
 
 ## v1.3.7 新增
 

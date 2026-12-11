@@ -2,7 +2,7 @@
 
 Windows 自启动项目的统一管理器。系统自带的启动位置很分散——注册表 Run 键、启动文件夹、任务计划的登录/开机触发——本程序把这三类全部收进同一个列表，并在其上增加**第四类起点：软件托管**（由启点自己的守护进程按你设定的延迟顺序拉起程序）。
 
-> 版本 1.13.0 · 单文件 exe · 无第三方依赖 · 支持 Windows 7 SP1 / 8 / 8.1 / 10 / 11 · 内置简体中文 / English / 日本語 / 한국어 / Русский
+> 版本 1.13.1 · 单文件 exe · 无第三方依赖 · 支持 Windows 7 SP1 / 8 / 8.1 / 10 / 11 · 内置简体中文 / English / 日本語 / 한국어 / Русский
 
 [![Release](https://img.shields.io/github/v/release/JujuMLQwQ/QiDian-Startup-Manager?color=7C5CFF&label=release)](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/JujuMLQwQ/QiDian-Startup-Manager/total?color=3BA55D&label=downloads)](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/releases)
@@ -51,14 +51,14 @@ WPF 自绘无边框窗口，深浅双主题运行时切换（不重启）：自�
 
 ## 更新
 
-当前 **v1.13.0**：三项能力加一轮体检——启动项可以填分组并在列表上方按组筛选，选中一个具体组还能整组启用 / 禁用；列表多出「启动影响」排序（托管项按实测启动耗时，其它三类按程序体积估算）；列表支持 Ctrl / Shift 多选与批量启用、禁用，上了保护的条目自动跳过。细节上统一了按钮圆角（一律 8 px）与动画曲线（CubicEase），编译零警告；仓库接上 GitHub Actions，每次推送自动编译并跑纯函数自检。
+当前 **v1.13.1**：署名写具体模型名——关于页与 README 里原来那句「AI 助手」换成 **DeepSeek（Little Code Sauce）**；README 顶部补一枚构建状态徽章，CI 红绿一眼可见。
 
-上一版 **v1.12.1**：筛选胶囊定成 30 px 高，「软件托管」页那一排不再被拉高；日志页改成旧在上、新在下，打开就停在最新一行；列表底部留白收紧；统计卡上的启动耗时折线按反馈去掉（数据文件一并移除），项目状态改在顶部用 GitHub 徽章与仓库卡片展示。
+上一版 **v1.13.0**：三项能力加一轮体检——启动项可以填分组并在列表上方按组筛选，选中一个具体组还能整组启用 / 禁用；列表多出「启动影响」排序（托管项按实测启动耗时，其它三类按程序体积估算）；列表支持 Ctrl / Shift 多选与批量启用、禁用，上了保护的条目自动跳过。细节上统一了按钮圆角（一律 8 px）与动画曲线（CubicEase），编译零警告；仓库接上 GitHub Actions，每次推送自动编译并跑纯函数自检。
 
 | 版本 | 主要变化 |
 | --- | --- |
+| v1.13.1 | 署名改为具体模型名 DeepSeek（Little Code Sauce）；README 加构建状态徽章 |
 | v1.13.0 | 启动项分组与整组启停；启动影响排序；Ctrl / Shift 多选批量启停；圆角与缓动统一；GitHub Actions 自动构建 + 自检 |
-| v1.12.1 | 筛选胶囊定高 30 px；日志页旧在上新在下并停在最新；列表底部留白收紧；去掉统计卡折线，改 README 徽章 |
 
 更早的版本变化见 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -109,7 +109,7 @@ _probe/       开发期探针与渲染截图
 
 MIT License，全文见 [LICENSE](LICENSE)。可以自由使用、修改、分发，也可以用于商业项目，只需保留版权声明与许可证原文。
 
-**设计与实现**：AI 助手（Little Code Sauce） · **测试与验收**：JujuMLQwQ
+**设计与实现**：DeepSeek（Little Code Sauce） · **测试与验收**：JujuMLQwQ
 
 项目主页：[GitHub](https://github.com/JujuMLQwQ) · jujuawa@qq.com · [B 站](https://space.bilibili.com/1756877573)
 

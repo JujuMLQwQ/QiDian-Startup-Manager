@@ -342,10 +342,10 @@ namespace QiDian
             A("分钟", "min", "分", "분", "мин");
             A("小时", "h", "時間", "시간", "ч");
             A("天", "d", "日", "일", "д");
-            A("设计与实现 · AI 助手", "Design & implementation · AI assistant", "設計と実装 · AI アシスタント", "설계 및 구현 · AI 어시스턴트", "Дизайн и реализация · AI-ассистент");
+            A("设计与实现 · DeepSeek", "Design & implementation · DeepSeek", "設計と実装 · DeepSeek", "설계 및 구현 · DeepSeek", "Дизайн и реализация · DeepSeek");
             A("设计与实现", "Design & implementation", "設計と実装", "설계 및 구현", "Дизайн и реализация");
             A("B站", "Bilibili", "Bilibili", "Bilibili", "Bilibili");
-            A("AI 助手（Little Code Sauce）", "AI assistant (Little Code Sauce)", "AI アシスタント（Little Code Sauce）", "AI 어시스턴트 (Little Code Sauce)", "AI-ассистент (Little Code Sauce)");
+            A("DeepSeek（Little Code Sauce）", "DeepSeek (Little Code Sauce)", "DeepSeek（Little Code Sauce）", "DeepSeek (Little Code Sauce)", "DeepSeek (Little Code Sauce)");
             A("测试与验收", "Testing & acceptance", "テストと検証", "테스트 및 검수", "Тестирование и приёмка");
             A("首屏不再等全部扫描：注册表、启动文件夹与托管先出结果，计划任务与数字签名随后并入，列表不重建也不跳滚动位置", "The first screen no longer waits for the whole scan: registry, startup folders and hosted entries show up first, scheduled tasks and signatures merge in afterwards without rebuilding the list or moving the scroll position", "起動直後は全走査を待たず、レジストリ・スタートアップフォルダ・ホスト項目を先に表示し、タスクと署名は後から合流します（一覧は再構築せずスクロール位置も維持）", "첫 화면이 전체 검사를 기다리지 않습니다. 레지스트리·시작 폴더·호스팅 항목을 먼저 보여 주고 작업과 서명은 뒤에 합류하며, 목록을 다시 만들지 않고 스크롤 위치도 유지합니다", "Первый экран больше не ждёт полного сканирования: реестр, папки автозапуска и размещённые записи появляются сразу, задачи и подписи подключаются позже без пересборки списка и сдвига прокрутки");
             A("提权入口只留侧栏一张卡片：设置页与托盘菜单里的「管理员常驻」开关撤掉，碰到系统级条目直接请求一次 UAC，之后由提权代理代做", "One privilege entry only: the always-as-admin switch is gone from Settings and the tray menu, and a system-level entry now asks for a single UAC prompt before the broker takes over", "特権の入口はサイドバーの 1 枚だけにしました。設定とトレイメニューの管理者常駐スイッチを廃止し、システム項目は 1 回の UAC でブローカーに任せます", "권한 진입점을 사이드바 카드 하나로 통일했습니다. 설정과 트레이 메뉴의 관리자 상주 스위치를 없애고, 시스템 항목은 UAC 한 번으로 대리 프로세스가 처리합니다", "Единая точка прав: переключатель постоянного админ-режима убран из настроек и меню в трее, а для системной записи достаточно одного UAC, дальше работает агент");
@@ -371,11 +371,11 @@ namespace QiDian
               "5 枚目のカード「前回の起動」を追加。システムの診断ログが算出した起動時間を表示し、記録がなければ現在の稼働時間を表示します",
               "다섯 번째 카드 '마지막 부팅' 추가: 시스템 진단 로그가 계산한 부팅 시간을 보여 주고, 기록이 없으면 현재 실행 시간을 표시합니다",
               "Пятая карточка «Последняя загрузка»: время загрузки из системного журнала диагностики либо текущее время работы, если записи нет");
-            A("关于页与 README 署名改为：设计与实现由 AI 助手完成，JujuMLQwQ 负责测试与验收",
-              "The About page and README now credit the AI assistant for design and implementation, with JujuMLQwQ on testing and acceptance",
-              "About ページと README のクレジットを変更：設計と実装は AI アシスタント、テストと検証は JujuMLQwQ",
-              "About 페이지와 README의 제작 정보 변경: 설계와 구현은 AI 어시스턴트, 테스트와 검수는 JujuMLQwQ",
-              "В разделе «О программе» и README указано: дизайн и реализация — AI-ассистент, тестирование и приёмка — JujuMLQwQ");
+            A("关于页与 README 署名改为：设计与实现由 DeepSeek 完成，JujuMLQwQ 负责测试与验收",
+              "The About page and README now credit DeepSeek for design and implementation, with JujuMLQwQ on testing and acceptance",
+              "About ページと README のクレジットを変更：設計と実装は DeepSeek、テストと検証は JujuMLQwQ",
+              "About 페이지와 README의 제작 정보 변경: 설계와 구현은 DeepSeek, 테스트와 검수는 JujuMLQwQ",
+              "В разделе «О программе» и README указано: дизайн и реализация — DeepSeek, тестирование и приёмка — JujuMLQwQ");
             A("系统没有记录开机耗时（诊断-性能日志未启用），这里显示本次已运行时长；点一下重新读取", "The system has no boot-duration record (the Diagnostics-Performance log is off), so this shows how long the current session has been running; click to re-read", "システムに起動時間の記録がないため（「診断-パフォーマンス」ログが無効）、現在の稼働時間を表示しています。クリックで再読み込み", "시스템에 부팅 시간 기록이 없어(진단-성능 로그 꺼짐) 현재 실행 시간을 표시합니다. 클릭하면 다시 읽습니다", "Система не сохранила время загрузки (журнал «Диагностика-Производительность» отключён), поэтому показано время текущего сеанса; нажмите, чтобы перечитать");
             A("上次开机耗时，来自系统「诊断-性能」日志；点一下重新读取", "Boot duration from the system Diagnostics-Performance log; click to re-read", "起動時間はシステムの「診断-パフォーマンス」ログから取得します。クリックで再読み込み", "부팅 시간은 시스템 '진단-성능' 로그에서 읽습니다. 클릭하면 다시 읽습니다", "Время загрузки берётся из журнала «Диагностика-Производительность»; нажмите, чтобы перечитать");
             A("秒", "s", "秒", "초", "с");
@@ -876,6 +876,8 @@ namespace QiDian
             A("列表支持 Ctrl / Shift 多选，选中后可以批量启用或禁用；上了保护的条目会跳过", "The list supports Ctrl / Shift multi-select with batch enable or disable; protected entries are skipped", "一覧は Ctrl / Shift の複数選択に対応し、一括で有効化・無効化できます。保護中の項目はスキップします", "목록은 Ctrl / Shift 다중 선택과 일괄 사용/사용 안 함을 지원합니다. 보호된 항목은 건너뜁니다", "Список поддерживает множественный выбор (Ctrl / Shift) и массовое включение или отключение; защищённые записи пропускаются");
             A("细节统一：按钮圆角一律 8 px，界面动画统一走 CubicEase，编译零警告", "Polish: every button now uses an 8 px radius, animations share one CubicEase curve, and the build is warning-free", "細部の統一：ボタンの角丸は 8 px、アニメーションは CubicEase に統一、ビルドは警告ゼロ", "세부 정리: 버튼 모서리는 8 px, 애니메이션은 CubicEase로 통일, 빌드 경고 0", "Единообразие: у кнопок радиус 8 px, анимации на одной кривой CubicEase, сборка без предупреждений");
             A("仓库接上 GitHub Actions：每次推送自动编译并跑纯函数自检，出问题红灯提醒", "The repo now runs GitHub Actions: every push builds and runs the pure-function self-test, failing loudly", "GitHub Actions を導入しました。プッシュごとにビルドと純関数セルフテストを実行し、失敗すれば赤く表示されます", "GitHub Actions를 연결했습니다. 푸시할 때마다 빌드와 순수 함수 자체 점검을 실행하고 실패하면 빨간색으로 표시됩니다", "В репозитории подключён GitHub Actions: каждый пуш собирает проект и запускает самотест чистых функций, ошибка подсвечивается");
+            A("关于页与 README 的署名改成具体模型名：DeepSeek（Little Code Sauce）", "The About page and README now credit the specific model name: DeepSeek (Little Code Sauce)", "About ページと README のクレジットを具体的なモデル名に変更：DeepSeek（Little Code Sauce）", "About 페이지와 README의 제작 정보를 구체적인 모델 이름으로 변경: DeepSeek (Little Code Sauce)", "В разделе «О программе» и README теперь указано конкретное имя модели: DeepSeek (Little Code Sauce)");
+            A("README 顶部新增构建状态徽章，CI 红绿一眼可见", "A build-status badge on top of the README makes the CI result visible at a glance", "README の先頭にビルド状態バッジを追加し、CI の成否がひと目で分かります", "README 상단에 빌드 상태 배지를 추가해 CI 성공 여부를 한눈에 볼 수 있습니다", "В начале README добавлен бейдж состояния сборки — результат CI виден сразу");
         }
 
         public static int Index { get { int i = Array.IndexOf(Codes, Lang); return i < 0 ? 0 : i; } }
