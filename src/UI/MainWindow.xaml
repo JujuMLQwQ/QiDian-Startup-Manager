@@ -705,12 +705,48 @@
 
                         <!-- 图标 -->
                         <Border Grid.Column="0" Width="38" Height="38" CornerRadius="8"
-                                Background="{DynamicResource HoverBrush}" VerticalAlignment="Center" Margin="0,0,12,0">
+                                VerticalAlignment="Center" Margin="0,0,12,0">
+                          <!-- 图标自带整块底图时去掉灰底板，否则两块背景叠着，深色主题下就是个黑方块 -->
+                          <Border.Style>
+                            <Style TargetType="Border">
+                              <Setter Property="Background" Value="{DynamicResource HoverBrush}"/>
+                              <Style.Triggers>
+                                <DataTrigger Binding="{Binding IconFlat}" Value="True">
+                                  <Setter Property="Background" Value="Transparent"/>
+                                </DataTrigger>
+                              </Style.Triggers>
+                            </Style>
+                          </Border.Style>
                           <Grid>
+                            <!-- 有图标就不再画首字母，否则透明背景的图标后面透出一个字 -->
                             <TextBlock Text="{Binding Initial}" FontSize="15" FontWeight="Bold"
                                        Foreground="{DynamicResource MutedBrush}"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            <Image Source="{Binding Icon}" Width="30" Height="30" Stretch="Uniform"/>
+                                       HorizontalAlignment="Center" VerticalAlignment="Center">
+                              <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                  <Setter Property="Visibility" Value="Collapsed"/>
+                                  <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Icon}" Value="{x:Null}">
+                                      <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                  </Style.Triggers>
+                                </Style>
+                              </TextBlock.Style>
+                            </TextBlock>
+                            <Image Source="{Binding Icon}" Stretch="Uniform">
+                              <Image.Style>
+                                <Style TargetType="Image">
+                                  <Setter Property="Width" Value="30"/>
+                                  <Setter Property="Height" Value="30"/>
+                                  <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IconFlat}" Value="True">
+                                      <Setter Property="Width" Value="34"/>
+                                      <Setter Property="Height" Value="34"/>
+                                    </DataTrigger>
+                                  </Style.Triggers>
+                                </Style>
+                              </Image.Style>
+                            </Image>
                           </Grid>
                         </Border>
 

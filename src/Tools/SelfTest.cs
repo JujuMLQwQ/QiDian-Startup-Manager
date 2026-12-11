@@ -29,6 +29,7 @@ namespace QiDian
             try { HostedCase(); } catch (Exception ex) { Bad("软件托管用例异常", ex.Message); }
             try { TaskCase(); } catch (Exception ex) { Bad("任务计划用例异常", ex.Message); }
             try { EnricherCase(); } catch (Exception ex) { Bad("文件解析用例异常", ex.Message); }
+            try { ScriptCase(); } catch (Exception ex) { Bad("脚本用例异常", ex.Message); }
 
             Line("");
             Line("结果: 通过 " + _pass + " / 失败 " + _fail + " / 跳过 " + _skip);
@@ -214,6 +215,56 @@ namespace QiDian
             Check(!string.IsNullOrEmpty(e.Publisher), "读取到发布者信息", "Publisher 为空");
             Check(e.FileSize > 0, "读取到文件大小", "FileSize=0");
             Check(e.Icon != null, "提取到程序图标", "Icon=null");
+            Line("");
+        }
+
+        // ---------- 6. 脚本：宿主识别与启动方式 ----------
+        static void ScriptCase()
+        {
+            Line("[6] 脚本宿主与图标");
+            string dir = Path.Combine(Path.GetTempPath(), "qidian-selftest");
+            try { Directory.CreateDirectory(dir); } catch { }
+            string bat = Path.Combine(dir, "hello.bat");
+            string ps1 = Path.Combine(dir, "hello.ps1");
+            try
+            {
+                File.WriteAllText(bat, "@echo off\r\necho hi\r\n");
+                File.WriteAllText(ps1, "Write-Output hi\r\n");
+            }
+            catch (Exception ex) { Skip("脚本用例（写测试文件失败）", ex.Message); Line(""); return; }
+
+            string cmdLine = "cmd.exe /c \"" + bat + "\"";
+            string subject = Cmd.ResolveSubject(cmdLine);
+            Check(string.Equals(subject, bat, StringComparison.OrdinalIgnoreCase), "从 cmd /c 里认出真正的批处理", "ResolveSubject=" + subject);
+            Check(FileMeta.ScriptKindOf(bat) == "批处理", "识别批处理类型", "ScriptKind=" + FileMeta.ScriptKindOf(bat));
+            Check(FileMeta.GlyphFor(bat).EndsWith("cmd.exe", StringComparison.OrdinalIgnoreCase), "批处理图标取 cmd 的", "GlyphFor=" + FileMeta.GlyphFor(bat));
+
+            string host, hostArgs;
+            bool isHost = Cmd.TryScriptHost(ps1, "", out host, out hostArgs);
+            Check(isHost && host != null && host.IndexOf("powershell", StringComparison.OrdinalIgnoreCase) >= 0, "PowerShell 脚本交给 powershell 宿主", "host=" + host);
+            Check(isHost && hostArgs != null && hostArgs.IndexOf("-File", StringComparison.OrdinalIgnoreCase) >= 0, "宿主参数带 -File", "args=" + hostArgs);
+
+            var e = new StartupEntry();
+            e.Name = "自检脚本项";
+            e.Kind = SourceKind.Registry;
+            e.Location = "注册表 · 用户";
+            e.Command = cmdLine;
+            Enricher.Enrich(e);
+            Check(e.FileExists, "按脚本本身判定文件存在", "FileExists=false（可能还在看 cmd.exe）");
+            Check(e.ScriptKind == "批处理", "条目记下脚本类型", "ScriptKind=" + (e.ScriptKind ?? "null"));
+            Check(!string.IsNullOrEmpty(e.LaunchLine), "详情页有启动方式一行", "LaunchLine 为空");
+            Check(e.Icon != null, "脚本项有图标", "Icon=null");
+
+            try { File.Delete(bat); } catch { }
+            var gone = new StartupEntry();
+            gone.Name = "自检脚本项-已删除";
+            gone.Kind = SourceKind.Registry;
+            gone.Location = "注册表 · 用户";
+            gone.Command = cmdLine;
+            Enricher.Enrich(gone);
+            Check(!gone.FileExists && gone.Missing, "脚本被删后如实报缺失", "仍然认为文件存在（宿主还在）");
+
+            try { File.Delete(ps1); Directory.Delete(dir, true); } catch { }
             Line("");
         }
 

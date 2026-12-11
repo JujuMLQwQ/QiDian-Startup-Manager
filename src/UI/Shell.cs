@@ -925,12 +925,8 @@ namespace QiDian
             {
                 string file = !string.IsNullOrEmpty(e.FilePath) ? e.FilePath : Cmd.ExtractExe(e.Command);
                 if (string.IsNullOrEmpty(file)) { ShowMessage(I18n.T("启动失败"), I18n.T("无法确定要运行的程序"), true); return; }
-                var psi = new ProcessStartInfo(file);
-                if (!string.IsNullOrEmpty(e.Args)) psi.Arguments = e.Args;
-                if (!string.IsNullOrEmpty(e.WorkDir)) psi.WorkingDirectory = e.WorkDir;
-                psi.UseShellExecute = true;
-                psi.Verb = "runas";
-                Process.Start(psi);
+                // 脚本按宿主提权运行，其它程序原样 runas
+                Process.Start(Cmd.LaunchInfo(e.Command, e.WorkDir, true));
                 SetStatus(I18n.T("已请求管理员运行") + " " + e.Name);
             }
             catch (Exception ex) { AppPaths.Log(ex, "管理员运行"); SetStatus(I18n.T("已取消管理员运行")); }
@@ -1520,6 +1516,13 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.8.0", new string[]
+            {
+                I18n.T("图标按 alpha 重新提取：抠掉残留底色、裁掉四周空白并补齐正方形，自带底图的图标不再叠一层灰底板"),
+                I18n.T("脚本启动项按宿主处理：批处理走 cmd、VBScript 与 JScript 走 wscript、PowerShell 走 -File，列表与详情页显示的是脚本本身而不是宿主"),
+                I18n.T("立即运行与以管理员身份运行都会按脚本类型挑宿主，.ps1 不会再被记事本打开"),
+                I18n.T("详情页新增「启动方式」一行，说明这一项其实是由解释器拉起的")
+            });
             AddLog(host, "v1.7.0", new string[]
             {
                 I18n.T("任务计划可配六种触发方式（登录、开机、每天、每周、空闲、解锁），延迟、时刻、星期、联网与电池条件、失败重试、运行时限都能改"),

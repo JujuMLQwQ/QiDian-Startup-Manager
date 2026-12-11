@@ -179,8 +179,18 @@ namespace QiDian
                 }
                 else
                 {
-                    psi = new ProcessStartInfo(it.Path);
-                    psi.Arguments = it.Args ?? "";
+                    // 目标本身是脚本时（.ps1/.vbs/.bat/.py…），双击式启动只会进记事本，这里换成对应宿主
+                    string host, hostArgs;
+                    if (Cmd.TryScriptHost(it.Path, it.Args ?? "", out host, out hostArgs))
+                    {
+                        psi = new ProcessStartInfo(host);
+                        psi.Arguments = hostArgs;
+                    }
+                    else
+                    {
+                        psi = new ProcessStartInfo(it.Path);
+                        psi.Arguments = it.Args ?? "";
+                    }
                     if (string.IsNullOrEmpty(wd)) wd = Path.GetDirectoryName(it.Path);
                 }
                 if (!string.IsNullOrEmpty(wd) && Directory.Exists(wd)) psi.WorkingDirectory = wd;

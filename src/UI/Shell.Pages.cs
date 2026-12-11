@@ -921,6 +921,8 @@ namespace QiDian
                 head.Children.Add(DetailRow("作用域", ScopeText(e.Scope)));
                 head.Children.Add(DetailRow("状态", e.StateText + (e.Disabled ? "" : " · " + I18n.T("参与开机启动"))));
                 head.Children.Add(DetailRow("命令", e.Command));
+                // 命令行里包着脚本时说明一句：真正跑的是解释器，不是命令行第一个 exe
+                if (!string.IsNullOrEmpty(e.LaunchLine)) head.Children.Add(DetailRow("启动方式", e.LaunchLine));
                 head.Children.Add(DetailRow("位置", string.IsNullOrEmpty(e.Location) ? e.ItemPath : e.Location));
                 body.Children.Add(Card(head));
 

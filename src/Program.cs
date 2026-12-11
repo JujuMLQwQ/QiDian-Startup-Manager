@@ -16,7 +16,7 @@ namespace QiDian
 {
     public static class App
     {
-        public const string Version = "1.5.0";
+        public const string Version = "1.8.0";
         const string MutexName = "QiDianStartupManager.SingleInstance";
         const string WakeName = "QiDianStartupManager.Wake";
         const string QuitName = "QiDianStartupManager.Quit";
@@ -405,12 +405,8 @@ namespace QiDian
             foreach (var e in items)
             {
                 if (e.Id != id) continue;
-                var psi = new ProcessStartInfo();
-                psi.FileName = Cmd.ExtractExe(e.Command);
-                psi.Arguments = Cmd.ExtractArgs(e.Command, psi.FileName);
-                if (!string.IsNullOrEmpty(e.WorkDir) && Directory.Exists(e.WorkDir)) psi.WorkingDirectory = e.WorkDir;
-                psi.UseShellExecute = true;
-                Process.Start(psi);
+                // 脚本交给对应宿主启动（.ps1 直接点了只会进记事本）
+                Process.Start(Cmd.LaunchInfo(e.Command, e.WorkDir, false));
                 return;
             }
             AppPaths.Log("未找到启动项 id=" + id);

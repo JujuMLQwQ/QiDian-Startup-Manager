@@ -133,7 +133,34 @@ namespace QiDian
             set { if (_riskNote == value) return; _riskNote = value; Notify("RiskNote"); }
         }
         public ImageSource Icon { get; set; }
+
+        private bool _iconFlat;
+        /// <summary>图标自带整块不透明底图（不是透明底的小图标），此时行里不该再垫灰底板，图片也可以放宽一点。</summary>
+        public bool IconFlat
+        {
+            get { return _iconFlat; }
+            set { if (_iconFlat == value) return; _iconFlat = value; Notify("IconFlat"); }
+        }
+
         public string IconKey { get; set; }
+
+        private string _scriptKind;
+        /// <summary>脚本类型（批处理 / PowerShell / VBScript …），不是脚本时为 null。</summary>
+        public string ScriptKind
+        {
+            get { return _scriptKind; }
+            set { if (_scriptKind == value) return; _scriptKind = value; Notify("ScriptKind"); Notify("LaunchLine"); }
+        }
+
+        /// <summary>「脚本 · PowerShell」这一行，详情页用它说明这条启动项其实靠解释器启动。</summary>
+        public string LaunchLine
+        {
+            get
+            {
+                if (string.IsNullOrEmpty(_scriptKind)) return null;
+                return I18n.T("脚本") + " · " + I18n.T(_scriptKind);
+            }
+        }
 
         // ---- UI 派生 ----
         public string KindText

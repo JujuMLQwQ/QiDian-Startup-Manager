@@ -17,8 +17,11 @@ namespace QiDian
         {
             try
             {
-                string exe = Cmd.ExtractExe(e.Command);
+                // 脚本常被 cmd /c、wscript、powershell -File 包一层，抽出的 exe 只是宿主：
+                // 元信息、缺失判定、图标都得对着参数里那个真目标做，否则 cmd.exe 永远存在，脚本丢了也看不出来
+                string exe = Cmd.ResolveSubject(e.Command);
                 e.FilePath = exe;
+                e.ScriptKind = FileMeta.ScriptKindOf(exe);
 
                 if (!string.IsNullOrEmpty(exe) && (File.Exists(exe) || Directory.Exists(exe)))
                 {
@@ -46,7 +49,7 @@ namespace QiDian
                             try { e.Signed = FileMeta.VerifySignature(exe); } catch { }
                             e.SignedKnown = true;
                         }
-                        try { e.Icon = FileMeta.GetIcon(exe, FileMeta.IconSize); } catch { }
+                        try { e.Icon = PickIcon(e, exe); } catch { }
                     }
                 }
                 else
@@ -55,9 +58,11 @@ namespace QiDian
                     e.Missing = true;
                 }
 
-                // .bat / .cmd / .ps1 之类的脚本图标
+                // .bat / .cmd / .ps1 这类脚本本身没有图标资源，交给宿主或它自己的图标位置
                 if (e.Icon == null && !string.IsNullOrEmpty(exe) && File.Exists(exe))
-                    e.Icon = FileMeta.GetIcon(exe, FileMeta.IconSize);
+                    e.Icon = PickIcon(e, exe);
+
+                try { e.IconFlat = FileMeta.IsOpaqueTile(e.Icon); } catch { }
 
                 EvaluateRisk(e);
             }
@@ -65,6 +70,21 @@ namespace QiDian
             {
                 AppPaths.Log(ex, "Enricher.Enrich " + e.Name);
             }
+        }
+
+        /// <summary>快捷方式自己写了图标位置就用它，其次才按类型找宿主（bat→cmd、vbs→wscript、ps1→powershell…）。</summary>
+        static System.Windows.Media.ImageSource PickIcon(StartupEntry e, string subject)
+        {
+            string icon = e.IconPath ?? "";
+            int comma = icon.LastIndexOf(',');
+            if (comma > 2 && icon.Substring(comma + 1).Trim().Length <= 3) icon = icon.Substring(0, comma);
+            icon = Environment.ExpandEnvironmentVariables(icon.Trim().Trim('"'));
+            if (!string.IsNullOrEmpty(icon) && File.Exists(icon))
+            {
+                var img = FileMeta.GetIcon(icon, FileMeta.IconSize);
+                if (img != null) return img;
+            }
+            return FileMeta.GetIconSmart(subject, FileMeta.IconSize);
         }
 
         /// <summary>第三阶段：只补签名（命中缓存时几乎不花时间），补完重算风险；属性会通知，列表行自己刷新，不用重建列表。</summary>
