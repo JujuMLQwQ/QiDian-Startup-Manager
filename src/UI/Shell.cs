@@ -48,11 +48,15 @@ namespace QiDian
             // 必须在窗口第一次显示之前把系统圆角设好：以前挂在 DispatcherPriority.Loaded 上，
             // 首帧已经按直角画出去，随后才被 DWM 切成圆角，看上去就是「先方后圆」那一下跳变。
             ApplyCorner(_win);
+            // ApplyCorner 里的 EnsureHandle 在这一行就把 HWND 建出来了，SourceInitialized 当场触发，
+            // 之后再挂 SourceInitialized 永远不会走到 —— 以前最大化钩子就是这么丢的：窗口按屏幕尺寸
+            // 铺满（1920x1080）而不是工作区（1920x1032），底部被任务栏盖掉一截。这里直接装上。
+            HookMaximize();
             ApplyWindowTransitions(Settings.Current.Animate);
             // HWND 建好时再补一次；显示后的第一次激活也补一次，免得 DWM 在 ShowWindow 时把偏好丢掉
             _win.SourceInitialized += (s, e) => { ApplyCorner(_win); HookMaximize(); };
             _win.Activated += FirstActivateCorner;
-            foreach (var n in new[] { "BtnTheme", "BtnMin", "BtnMax", "BtnClose" })
+            foreach (var n in new[] { "BtnTheme", "BtnMin", "BtnMax", "BtnClose", "BtnUpdateBadge" })
             {
                 var b = Find<Button>(n);
                 if (b != null) WindowChrome.SetIsHitTestVisibleInChrome(b, true);
@@ -1799,6 +1803,11 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.11.1", new string[]
+            {
+                I18n.T("标题栏右上角常驻更新状态：已是最新、发现新版本、检查失败一眼可见，点一下就能查或去下载"),
+                I18n.T("最大化尺寸改由工作区驱动，底边与状态栏不再被任务栏盖住")
+            });
             AddLog(host, "v1.11.0", new string[]
             {
                 I18n.T("检查更新搬进设置页：能看到状态、手动检查、选 6 / 12 / 24 小时自动检查"),
@@ -2053,6 +2062,9 @@ namespace QiDian
             if (nowBtn != null) nowBtn.Click += (s, e) => { UpdatePrimary(); };
             var getBtn = Find<Button>("BtnUpdateGet");
             if (getBtn != null) getBtn.Click += (s, e) => { if (_upd != null && _upd.Ok && _upd.Newer) OpenUrl(_upd.Page); };
+            // 标题栏右上角那枚常驻状态胶囊：点它有新版就开发布页，否则当场查一次
+            var badgeBtn = Find<Button>("BtnUpdateBadge");
+            if (badgeBtn != null) badgeBtn.Click += (s, e) => { UpdatePrimary(); };
 
             var box = Find<ComboBox>("SetUpdateHours");
             if (box != null)
@@ -2077,8 +2089,24 @@ namespace QiDian
                     RenderUpdate();
                 };
             }
+            RestoreUpdateResult();
             RenderUpdate();
             ResetUpdateTimer();
+        }
+
+        /// <summary>把上次检查的结论塞回来：没过期的启动也能直接看到「已是最新 / 发现新版本」。</summary>
+        void RestoreUpdateResult()
+        {
+            var st = Settings.Current;
+            if (st.UpdOk)
+            {
+                if (string.IsNullOrEmpty(st.UpdLatest)) return;
+                _upd = new UpdateChecker.Result { Ok = true, Latest = st.UpdLatest, Newer = st.UpdNewer, Page = UpdateChecker.ReleasesPage };
+            }
+            else if (!string.IsNullOrEmpty(st.UpdError))
+            {
+                _upd = new UpdateChecker.Result { Ok = false, Error = st.UpdError };
+            }
         }
 
         void SelectUpdateHours(int hours)
@@ -2183,6 +2211,26 @@ namespace QiDian
                 last.Text = stamp + " · " + plan;
             }
 
+            // 标题栏胶囊：一眼能看到「已是最新 / 发现新版本 / 检查失败」，不用翻到关于页
+            var badge = Find<Button>("BtnUpdateBadge");
+            if (badge != null)
+            {
+                string bt;
+                SolidColorBrush bc;
+                if (_updBusy) { bt = I18n.T("正在检查…"); bc = Theme.Accent; }
+                else if (_upd == null) { bt = I18n.T("检查更新"); bc = Theme.TextMuted; }
+                else if (!_upd.Ok) { bt = I18n.T("检查失败"); bc = Theme.RiskMed; }
+                else if (_upd.Newer) { bt = I18n.T("发现新版本") + " v" + _upd.Latest; bc = Theme.Accent; }
+                else { bt = I18n.T("已是最新"); bc = Theme.Success; }
+                var btxt = Find<TextBlock>("UpdBadgeText");
+                if (btxt != null) btxt.Text = bt;
+                var bdot = Find<Ellipse>("UpdBadgeDot");
+                if (bdot != null) bdot.Fill = bc;
+                badge.ToolTip = t + " · " + sub;
+                badge.IsEnabled = !_updBusy;
+                badge.Visibility = Visibility.Visible;
+            }
+
             var ab = Find<TextBlock>("UpdateState");
             if (ab != null) ab.Text = t + " · " + sub;
             var abSm = Find<TextBlock>("UpdAboutState");
@@ -2210,6 +2258,10 @@ namespace QiDian
                     _updBusy = false;
                     _upd = res;
                     Settings.Current.LastUpdateCheck = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+                    Settings.Current.UpdOk = res.Ok;
+                    Settings.Current.UpdLatest = res.Ok ? res.Latest : "";
+                    Settings.Current.UpdNewer = res.Ok && res.Newer;
+                    Settings.Current.UpdError = res.Ok ? "" : (res.Error ?? "");
                     Settings.Current.Save();
                     RenderUpdate();
                     ResetUpdateTimer();

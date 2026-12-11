@@ -4,6 +4,15 @@
 
 ---
 
+## v1.11.1 标题栏更新胶囊，最大化钩子修到根
+
+- **标题栏常驻更新状态**：标题栏右侧按钮组之前新增 `BtnUpdateBadge`（GhostBtn + 6×6 圆点 + 10.5 px 文案），`Shell.RenderUpdate()` 同步四种状态——「正在检查…」Accent、「已是最新」Success、「发现新版本 vX.Y.Z」Accent、「检查失败」RiskMed，还没查过显示「检查更新」TextMuted；ToolTip 给完整标题与说明，`WindowChrome.SetIsHitTestVisibleInChrome(BtnUpdateBadge, true)` 保证在自绘标题栏里点得到。点击走 `UpdatePrimary()`：有新版本就 `OpenUrl(_upd.Page)`，否则当场查一次。
+- **检查结论跨启动保留**：`Settings` 新增 `UpdLatest / UpdOk / UpdNewer / UpdError`，检查完成时与 `LastUpdateCheck` 一起落盘；`Shell.RestoreUpdateResult()` 在 `InitUpdateCard()` 里先把上次结论塞回 `_upd`，所以没到 6 小时间隔的启动也照样显示「已是最新 v…」，不会退回「尚未检查」。
+- **最大化的真凶是构造函数顺序**：`Shell` 构造函数里 `ApplyCorner(_win)` 调用 `WindowInteropHelper.EnsureHandle()`，HWND 在这一行就建好、`SourceInitialized` 当场触发；而 `_win.SourceInitialized += … HookMaximize()` 是在它**之后**才挂的，于是钩子从来没装上，`WM_GETMINMAXINFO` 也就没生效，窗口按整块屏幕铺满、底部被任务栏吃掉一截。修法是在 `ApplyCorner(_win)` 之后直接调用一次 `HookMaximize()`（内部 `_maxHooked` 防重入），事件订阅保留作兜底。
+- **验证方式**：`--shot` 分支新增 `--max`，截图前把 `WindowState` 设为 `Maximized` 并写一行 `MAXPROBE state=… actual=… lt=… workArea=… screen=…` 到日志；实测 `actual=1920x1032` 与 `workArea=1920x1032` 完全一致（`screen=1920x1080`），截图里状态栏与底部卡片完整可见。
+
+---
+
 ## v1.11.0 定时检查更新、最大化与控件样式
 
 - **检查更新搬进设置页**：原来只有「关于」页右上角一个按钮，现在设置页「检查更新」卡里有状态点、标题、说明、「立即检查」与「去下载」按钮，以及自动检查开关与间隔下拉。`Settings.UpdateHours` 落盘（默认 6，可选 12 / 24），`UpdateChecker.Due(stamp, hours)` 按小时差判断是否该查；`ResetUpdateTimer()` 用后台优先级的 `DispatcherTimer` 按间隔轮询，开关关掉即 `Stop()`，不再发出任何网络请求。

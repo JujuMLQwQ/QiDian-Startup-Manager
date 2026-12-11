@@ -17,7 +17,7 @@ namespace QiDian
 {
     public static class App
     {
-        public const string Version = "1.11.0";
+        public const string Version = "1.11.1";
         const string MutexName = "QiDianStartupManager.SingleInstance";
         const string WakeName = "QiDianStartupManager.Wake";
         const string QuitName = "QiDianStartupManager.Quit";
@@ -154,12 +154,13 @@ namespace QiDian
             {
                 string path = Value(args, "--shot");
                 if (string.IsNullOrEmpty(path)) path = "shot.png";
+                bool maxShot = Has(args, "--max");   // 用来验证最大化尺寸是不是工作区而不是整块屏幕
                 bool done = false;
                 Action render = () =>
                 {
                     if (done) return;
                     done = true;
-                    try { RenderToFile(win, path); Console.WriteLine("SHOT " + Path.GetFullPath(path)); }
+                    try { if (maxShot) LogMaxGeometry(win); RenderToFile(win, path); Console.WriteLine("SHOT " + Path.GetFullPath(path)); }
                     catch (Exception ex) { AppPaths.Log(ex, "截图"); }
                     win.Close();
                 };
@@ -176,7 +177,7 @@ namespace QiDian
                 win.Show();
                 Shell.PumpFirstFrame(win);
                 _shell.Init();
-                if (st.Maximized) win.WindowState = WindowState.Maximized;
+                if (st.Maximized || maxShot) win.WindowState = WindowState.Maximized;
                 var t = new DispatcherTimer();
                 t.Interval = TimeSpan.FromSeconds(20);
                 t.Tick += (s, e) => { t.Stop(); render(); };
@@ -230,6 +231,23 @@ namespace QiDian
             catch (Exception ex) { AppPaths.Log(ex, "创建唤醒事件"); }
             try { _quitEvent = new EventWaitHandle(false, EventResetMode.AutoReset, QuitName); }
             catch (Exception ex) { AppPaths.Log(ex, "创建退出事件"); }
+        }
+
+        /// <summary>把窗口实际尺寸与工作区一起写日志，验证最大化不再被任务栏盖住。</summary>
+        static void LogMaxGeometry(Window win)
+        {
+            string line = "MAXPROBE state=" + win.WindowState
+                + " actual=" + (int)Math.Round(win.ActualWidth) + "x" + (int)Math.Round(win.ActualHeight)
+                + " lt=" + (int)Math.Round(win.Left) + "," + (int)Math.Round(win.Top);
+            try
+            {
+                var scr = System.Windows.Forms.Screen.PrimaryScreen;
+                line += " workArea=" + scr.WorkingArea.Width + "x" + scr.WorkingArea.Height
+                     + " screen=" + scr.Bounds.Width + "x" + scr.Bounds.Height;
+            }
+            catch (Exception ex) { line += " workArea=? " + ex.Message; }
+            AppPaths.Log(line);
+            Console.WriteLine(line);
         }
 
         static bool AcquireSingle()

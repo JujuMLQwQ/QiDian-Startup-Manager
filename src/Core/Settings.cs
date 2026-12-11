@@ -23,6 +23,11 @@ namespace QiDian
         public bool CheckUpdate = true;      // 启动时静默检查一次新版本
         public int UpdateHours = 6;          // 自动检查间隔（小时）：6 / 12 / 24
         public string LastUpdateCheck = "";  // 上次检查的时刻 yyyy-MM-dd HH:mm
+        // 上一次检查的结论也存下来：标题栏那枚胶囊在没有联网检查的启动里也能显示「已是最新」
+        public string UpdLatest = "";        // 服务器返回的最新版本号
+        public bool UpdOk;                   // 上次检查是否成功
+        public bool UpdNewer;                // 上次结论是不是「有新版本」
+        public string UpdError = "";         // 失败原因（中文词条键）
         public string Language = "zh-CN";
         public double WindowW = 1300;
         public double WindowH = 860;
