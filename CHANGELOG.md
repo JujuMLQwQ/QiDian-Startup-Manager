@@ -11,6 +11,7 @@
 - **任务计划单次导出**：以前 13 个任务各起一次 `schtasks.exe`，整段 900 ms。现在 `TaskSource.QueryAllXml()` 一次 `/query /xml ONE`（实测 170 ms、31 万字符、203 个 Task 节点）由 `SplitTasks()` 按注释里的任务路径切分后统一解析，13 个任务降到 136 ms；导出失败仍回退原来的逐项查询。扫描的注册表/文件夹/托管一段与任务一段改并行，申到后合并。
 - **重复打开只前置**：`Program.ShowWindow()` 在唤醒单实例事件后补 `ShowWindowNative(h, SW_RESTORE)` 与 `SetForegroundWindow(h)`，已经在跑的启点直接回到前台，不再需要用户自己找任务栏。
 - **侧栏放宽**：宽度 212 → 232，设置、关于、操作日志从两列小格子改成各占一整行；权限卡标题允许换行。日语「バージョン情報」、俄语「О программе」「Журнал действий」「Обычные права」不再被省略号截断。
+- **列表虚拟化**：`EntryList` 原来是 `IsVirtualizing="False"` + `CanContentScroll="False"`，32 行一次性布局，扫描并行后全部落在同一帧，量到一次 491 ms 的 UI 停顿。改为 `IsVirtualizing="True"`、`VirtualizationMode="Recycling"`、`CanContentScroll="True"`，只布局可见的几行；实测遮罩由 603 ms 降到 524 ms，且不再有超过 450 ms 的停顿记录。
 - **观测设施**：新增 `src/Core/Prof.cs`（`Prof.Mark` / `Prof.Span`，日志写 `[T] tag ΔN ms`），`Init` 里挂 120 ms 看门狗，只有 UI 线程卡顿超过 450 ms 才记一行；探针新增 `ScanClipped`，逐控件比对 DesiredSize 与实际宽度找裁剪。
 
 ## v1.9.0 托盘菜单、通知开关与启动遮罩

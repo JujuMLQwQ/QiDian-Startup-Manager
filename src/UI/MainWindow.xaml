@@ -684,8 +684,9 @@
                        ItemContainerStyle="{StaticResource RowContainer}"
                        ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                        ScrollViewer.VerticalScrollBarVisibility="Auto"
-                       ScrollViewer.CanContentScroll="False"
-                       VirtualizingStackPanel.IsVirtualizing="False"
+                       ScrollViewer.CanContentScroll="True"
+                       VirtualizingStackPanel.IsVirtualizing="True"
+                       VirtualizingStackPanel.VirtualizationMode="Recycling"
                        Padding="0,0,0,10">
                 <ListBox.ItemTemplate>
                   <DataTemplate>
