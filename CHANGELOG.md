@@ -4,6 +4,18 @@
 
 ---
 
+## v1.16.0 重复检测、阈值触发与安全版全量还原
+
+路线图 P1 三项全部收口，再加一轮细节打磨与 Win7 SP1 兼容性收尾。仍由 **DeepSeek 与 WorkBuddy 共同推进**。
+
+- **P1-5 重复 / 失效条目检测**：`Enricher.NormalizeTarget` 规范化启动目标（去引号、展开环境变量、统一分隔符与大小写），`MarkDuplicates` 按目标分组给出「有重复」标记与行内徽章；筛选条新增**第六枚状态胶囊**。两条豁免：服务由 SCM 加载（svchost 宿主天然重复）不参与分组；同一程序在 HKCU / HKLM 的 Run 键各注册一份是常见且合理的做法，不算重复。标记纯展示，每次 `ApplyFilter` 前重算，不改任何启动项。
+- **P1-3 托管项 CPU / 内存阈值触发**：`HostedItem` 增加 `DelayMode`（固定延迟 / CPU 低于阈值 / 可用内存高于阈值）与三个阈值，`WaitForThreshold` 每秒采样一次（`PerformanceCounter` 读 `_Total` 处理器时间，`GlobalMemoryStatusEx` 读可用物理内存），**超时一定放行**，绝不无限期阻塞开机；计数器不可用时 try/catch 回退固定秒数。编辑器下拉与数值框、详情页「延迟」行、Settings 默认值（`ThresholdCpuBelow=30` / `ThresholdMemAbove=500` / `ThresholdTimeout=60`）与 `Dialogs.EditSpec` 全链路同步。
+- **P1-4 安全版全量备份 / 还原**：新增 `src/Core/Snapshot.cs`（Capture / List / Plan / Restore / Delete / 导出可读清单）与 `TaskSource.CreateFromXml`，设置页新增「启动项快照」卡。快照存 `AppPaths.BackupDir/snapshots/snapshot_<时间>.json`，记录四类来源的名称 / 命令 / 作用域 / 启用状态，外加 `entries.json` 的分组、备注、标签、保护锁。红线逐条落地：**只管四类来源、绝不碰系统服务**；还原前自动再存一份「还原前自动备份」；二次确认列明「将删除 N 项 / 恢复 M 项」及将删除的项名；任务计划只覆盖同名任务、不删其它任务；启点自身守护 Run 值不删；提权仍走既有 `Broker.Run()` 命名管道（`reg.write` / `task.cmd`），不新增 UAC 路径；不覆盖 `boottime.txt` / `services.txt` / `settings.json` 等运行期数据，不做整机注册表镜像。
+- **细节打磨与兼容性收尾**：`EntryList` 已是 `IsVirtualizing=True` + `VirtualizationMode=Recycling` + `CanContentScroll=True`，`ApplyFilter` 为线性分组 + 小组内配对，大列表不重建可视树；全量服务视图实测 **425 项 / 2.15 秒**完成扫描、XAML 解析与渲染，无截断错位。静态审计确认本轮新增 API 均不抬高兼容底线：`PerformanceCounter`（System.dll，.NET 4.0 起）、`GlobalMemoryStatusEx`（kernel32，XP 起）、`NetworkInterface.GetIsNetworkAvailable`（.NET 2.0 起），无 `ValueTuple` / `async` / C# 8+ 语法，`build.sh` 的 `-r` 引用列表不变，兼容底线仍是 Win7 SP1 + .NET Framework 4.x。
+- **五语与自检**：I18n 新增 30 条五语词条（P1-5 / P1-3 共 13 条 + P1-4 17 条）；纯函数断言 42 → 55 → **61 项**（含规范化路径、双份豁免、阈值放行、快照序列化往返与还原计划、服务排除）；`--selftest` 断言 101 → 113 → **123 项**，新增 `[0.7] 快照只读闭环` 6/6 真实跑通（创建 → 列举 → 生成还原计划 → 删除，绝不调用 Restore），测试快照已清理。
+- **验证**：编译零错误；`--selftest-pure` 61/61；`--selftest` 123 通过 / 1 失败 / 1 跳过（唯一失败为沙箱禁用 `schtasks.exe` 导致任务计划枚举为空，属环境限制）；五语探针 5 语 × 40 组 `CLIPSUM clipped=0`、`ALIGNSUM off=0`、无 `EX` / `CLIPFAIL` / `GRABFAIL`；`--shot` 退出码 0、日志无 `[EX]`；HKLM 896 个服务键 `Start` 值 SHA-256 前后一致（`STATE_UNCHANGED=True`）；安装卸载回归 `INSTALL_EXIT=0` / `UNINSTALL_EXIT=0`，卸载键、Run 键与快捷方式全部清理干净。
+- **已知限制**：`Restore` 的成功路径（尤其 `schtasks /create /xml` 经提权代理导入、HKLM `reg.write`）与 v1.15.0 C 层服务启停成功路径，都仍需在真机管理员环境端到端确认；沙箱内只验证了只读闭环、拒绝与降级路径，并用前后状态快照证明只读扫描绝不改动系统。
+
 ## v1.15.0 服务深化专项（A + B + C）
 
 用户指定的「服务相关继续更深一点」专项，按 **A 只读增强 / B 配置深化 / C 运行态控制** 三层全量落地。仍由 **DeepSeek 与 WorkBuddy 共同推进**。
