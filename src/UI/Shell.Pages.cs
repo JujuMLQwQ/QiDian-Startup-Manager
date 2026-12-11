@@ -607,6 +607,7 @@ namespace QiDian
 
                     more.Children.Add(FieldLabel("窗口状态"));
                     _edWinStyle = new ComboBox();
+                    _edWinStyle.Style = _win.TryFindResource("ComboStyle") as Style;
                     _edWinStyle.Items.Add(I18n.T("正常窗口"));
                     _edWinStyle.Items.Add(I18n.T("最大化"));
                     _edWinStyle.Items.Add(I18n.T("最小化"));
@@ -623,6 +624,7 @@ namespace QiDian
                     // 触发方式：任务计划能做的六种常见触发，选完立刻重建表单显示对应字段
                     more.Children.Add(FieldLabel("触发方式"));
                     _edTrig = new ComboBox();
+                    _edTrig.Style = _win.TryFindResource("ComboStyle") as Style;
                     for (int i = 0; i < TrigKeys.Length; i++) _edTrig.Items.Add(TrigLabel(TrigKeys[i]));
                     int ti = Array.IndexOf(TrigKeys, _opt.Trigger);
                     _edTrig.SelectedIndex = ti < 0 ? 0 : ti;
@@ -702,6 +704,7 @@ namespace QiDian
 
                     more.Children.Add(FieldLabel("已经在运行时"));
                     _edInst = new ComboBox();
+                    _edInst.Style = _win.TryFindResource("ComboStyle") as Style;
                     for (int i = 0; i < TaskSource.TaskOptions.InstanceValues.Length; i++)
                         _edInst.Items.Add(I18n.T(TaskSource.TaskOptions.InstanceLabel(TaskSource.TaskOptions.InstanceValues[i])));
                     int ii = Array.IndexOf(TaskSource.TaskOptions.InstanceValues, _opt.Instances);

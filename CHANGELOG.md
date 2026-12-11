@@ -4,6 +4,14 @@
 
 ---
 
+## v1.11.0 定时检查更新、最大化与控件样式
+
+- **检查更新搬进设置页**：原来只有「关于」页右上角一个按钮，现在设置页「检查更新」卡里有状态点、标题、说明、「立即检查」与「去下载」按钮，以及自动检查开关与间隔下拉。`Settings.UpdateHours` 落盘（默认 6，可选 12 / 24），`UpdateChecker.Due(stamp, hours)` 按小时差判断是否该查；`ResetUpdateTimer()` 用后台优先级的 `DispatcherTimer` 按间隔轮询，开关关掉即 `Stop()`，不再发出任何网络请求。
+- **五种状态看得见**：`RenderUpdate()` 统一渲染「尚未检查 / 正在检查… / 已是最新版本 v… / 发现新版本 v… / 检查失败（附原因）」，原因覆盖网络超时、服务器返回 N、连不上 GitHub、返回内容无法解析、返回内容里没有版本号；颜色分别走 TextMuted / Accent / Success / RiskMed，主按钮在「立即检查」与「去下载」之间切换，底部一行给「上次检查：… · 自动检查间隔 N 小时」。
+- **最大化不再切底部**：`WM_GETMINMAXINFO` 钩子把 `ptMaxPosition` / `ptMaxSize` 直接钉到监视器工作区（`MonitorFromWindow` + `GetMonitorInfo` 的 `rcWork`），同时把 `root.BorderThickness` 在最大化时归 0——原来的 8 px 外扩补偿已由钩子接管，底边不会再被推出屏幕一截。
+- **控件不再是系统默认样式**：`ComboBox` 换成 `ComboStyle`（34 px 高、圆角 8、悬停底色、选中行 Accent、右侧 chevron 转 90° 当箭头、Popup 用卡片底色且最小宽度跟住控件），窗口状态 / 触发方式 / 多实例策略三处下拉框显式套用；全局 `ToolTip` 样式也换成卡片底 + 描边 + 圆角 8。
+- **关于页布局跟着收口**：头部外层 `Border` 里包一层 `StackPanel`，右上「检查更新」按钮与短状态只占右列，整行状态文本单独一行，长文案不再把卡片高度顶出去（顺带消掉探针报的 `CLIPH max UpdateState`）。
+
 ## v1.10.0 提权静默、属性补齐与检查更新
 
 - **提权不再弹 UAC**：`SelfStart.TriggerTask()` 用 `schtasks /run` 唤醒登录任务（任务本身是 HighestAvailable），由任务计划拉起的 `--broker` 进程天生具备管理员权限。`Broker.StartElevated()` 与 `Shell.AutoBroker()` 都先走这条路，失败才退回 UAC。实测日志依次是 `触发登录任务 → 退出码 0` → `提权代理启动 pid=…` → `提权代理：由登录任务静默拉起（全程没有 UAC）`。

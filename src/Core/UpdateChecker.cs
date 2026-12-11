@@ -30,7 +30,7 @@ namespace QiDian
 
             public string StateText()
             {
-                if (!Ok) return Error.Length > 0 ? Error : "检查失败，稍后再试";
+                if (!Ok) return "检查失败：" + (Error.Length > 0 ? Error : "未知原因");
                 if (!Newer) return "已是最新版本 v" + App.Version;
                 return "发现新版本 v" + Latest + "，点按钮去下载";
             }
@@ -119,11 +119,20 @@ namespace QiDian
             return list.ToArray();
         }
 
-        /// <summary>最近一次检查是否早于今天：启动时的静默检查一天最多一次。</summary>
+        /// <summary>最近一次检查是否早于今天（保留给旧调用方，等价于 Due(stamp, 24)）。</summary>
         public static bool DueToday(string stamp)
         {
+            return Due(stamp, 24);
+        }
+
+        /// <summary>距上次检查是否已经过去 hours 小时；从没查过、或时间戳读不出来都算「该查了」。</summary>
+        public static bool Due(string stamp, int hours)
+        {
             if (string.IsNullOrEmpty(stamp)) return true;
-            return stamp != DateTime.Now.ToString("yyyy-MM-dd");
+            if (hours < 1) hours = 1;
+            DateTime at;
+            if (!DateTime.TryParse(stamp, out at)) return true;
+            return (DateTime.Now - at).TotalHours >= hours;
         }
     }
 }

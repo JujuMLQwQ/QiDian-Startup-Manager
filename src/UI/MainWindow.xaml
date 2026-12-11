@@ -435,6 +435,109 @@
       </Setter>
     </Style>
 
+    <!-- 下拉框：与 FieldBox 同族的深色外观（系统默认白底会破坏整体色调） -->
+    <Style x:Key="ComboItem" TargetType="ComboBoxItem">
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+      <Setter Property="FontSize" Value="12.5"/>
+      <Setter Property="Padding" Value="10,7"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBoxItem">
+            <Border x:Name="bd" Background="Transparent" CornerRadius="6" Padding="{TemplateBinding Padding}">
+              <ContentPresenter VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsHighlighted" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverBrush}"/>
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentBrush}"/>
+                <Setter Property="Foreground" Value="White"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="ComboStyle" TargetType="ComboBox">
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+      <Setter Property="Height" Value="34"/>
+      <Setter Property="FontSize" Value="12.5"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="ItemContainerStyle" Value="{StaticResource ComboItem}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBox">
+            <Grid>
+              <ToggleButton x:Name="toggle" Focusable="False" ClickMode="Press"
+                            IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="bd" Background="{DynamicResource HoverBrush}" BorderBrush="{DynamicResource LineBrush}"
+                            BorderThickness="1" CornerRadius="8" SnapsToDevicePixels="True">
+                      <!-- IcoChevron 是「>」，转 90° 就是下拉箭头 -->
+                      <Path x:Name="arrow" Style="{StaticResource IcoStroke}" Data="{StaticResource IcoChevron}"
+                            Width="12" Height="12" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,11,0"
+                            RenderTransformOrigin="0.5,0.5">
+                        <Path.RenderTransform><RotateTransform Angle="90"/></Path.RenderTransform>
+                      </Path>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True">
+                        <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                      </Trigger>
+                      <Trigger Property="IsChecked" Value="True">
+                        <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                      </Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+              </ToggleButton>
+              <ContentPresenter Margin="10,0,28,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                                Content="{TemplateBinding SelectionBoxItem}"
+                                ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"/>
+              <Popup x:Name="PART_Popup" AllowsTransparency="True" Placement="Bottom" Focusable="False"
+                     IsOpen="{TemplateBinding IsDropDownOpen}" PopupAnimation="Fade">
+                <Border Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
+                        CornerRadius="8" Padding="4" Margin="0,4,0,0" MaxHeight="260"
+                        MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}">
+                  <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ItemsPresenter/>
+                  </ScrollViewer>
+                </Border>
+              </Popup>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.5"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- 提示气泡：跟随主题，别用系统的浅色底 -->
+    <Style TargetType="ToolTip">
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+      <Setter Property="FontSize" Value="11.5"/>
+      <Setter Property="HasDropShadow" Value="False"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ToolTip">
+            <Border Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
+                    CornerRadius="8" Padding="10,7" MaxWidth="560">
+              <ContentPresenter/>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
     <!-- 控制台风格的过滤胶囊 -->
     <Style x:Key="ChipMono" TargetType="RadioButton">
       <Setter Property="Foreground" Value="{DynamicResource SubBrush}"/>
@@ -921,14 +1024,45 @@
                     </StackPanel>
                     <CheckBox x:Name="SetNotify" Grid.Column="1" Style="{StaticResource Switch}" VerticalAlignment="Center" Margin="12,0,0,0"/>
                   </Grid>
-                  <Grid Margin="0,18,0,0">
+                </StackPanel>
+              </Border>
+
+              <Border Background="{DynamicResource CardBrush}" CornerRadius="10" Padding="16,14" Margin="0,0,0,12">
+                <StackPanel>
+                  <TextBlock Text="检查更新" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,14"/>
+                  <Border Background="{DynamicResource PanelBrush}" CornerRadius="8" Padding="12,10" Margin="0,0,0,16"
+                          BorderThickness="1" BorderBrush="{DynamicResource LineBrush}">
+                    <Grid>
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                      <Ellipse x:Name="UpdDot" Width="8" Height="8" Fill="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+                      <StackPanel Grid.Column="1" Margin="10,0,12,0">
+                        <TextBlock x:Name="UpdTitle" Text="尚未检查" FontSize="13" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="UpdHint" Text="按需检查 GitHub 上的最新版本" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                      </StackPanel>
+                      <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="BtnUpdateNow" Style="{StaticResource RowBtn}" Content="立即检查" Padding="10,5"/>
+                        <Button x:Name="BtnUpdateGet" Style="{StaticResource RowBtn}" Content="去下载" Padding="10,5" Margin="8,0,0,0" Visibility="Collapsed"/>
+                      </StackPanel>
+                    </Grid>
+                  </Border>
+                  <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <StackPanel>
-                      <TextBlock Text="启动时检查更新" FontSize="13" Foreground="{DynamicResource TextBrush}"/>
-                      <TextBlock Text="每天最多向 GitHub 查一次最新版本；发现新版只在「关于」页提示，不会自动下载" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                      <TextBlock Text="自动检查更新" FontSize="13" Foreground="{DynamicResource TextBrush}"/>
+                      <TextBlock Text="定时向 GitHub 查一次最新版本；发现新版只在这里和「关于」页提示，不会自动下载" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
                     </StackPanel>
                     <CheckBox x:Name="SetCheckUpdate" Grid.Column="1" Style="{StaticResource Switch}" VerticalAlignment="Center" Margin="12,0,0,0"/>
                   </Grid>
+                  <Grid Margin="0,18,0,0">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <StackPanel>
+                      <TextBlock Text="检查间隔" FontSize="13" Foreground="{DynamicResource TextBrush}"/>
+                      <TextBlock Text="每隔这么久自动检查一次；关掉上面的开关时这一项不生效" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <ComboBox x:Name="SetUpdateHours" Grid.Column="1" Style="{StaticResource ComboStyle}" Width="132"
+                              VerticalAlignment="Center" Margin="12,0,0,0"/>
+                  </Grid>
+                  <TextBlock x:Name="UpdLast" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,14,0,0" TextWrapping="Wrap"/>
                 </StackPanel>
               </Border>
 
@@ -1014,6 +1148,7 @@
             <ScrollViewer x:Name="AboutInfoPane" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
               <StackPanel Margin="0,0,0,8">
                 <Border Background="{DynamicResource CardBrush}" CornerRadius="10" Padding="18,16" Margin="0,0,0,12">
+                  <StackPanel>
                   <Grid>
                     <Grid.ColumnDefinitions>
                       <ColumnDefinition/>
@@ -1028,9 +1163,11 @@
                     </StackPanel>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="16,0,0,0">
                       <Button x:Name="BtnCheckUpdate" Style="{StaticResource GhostBtn}" Content="检查更新" Padding="12,5" HorizontalAlignment="Right"/>
-                      <TextBlock x:Name="UpdateState" Text="" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,6,0,0" HorizontalAlignment="Right" TextAlignment="Right" MaxWidth="240" TextWrapping="Wrap"/>
+                      <TextBlock x:Name="UpdAboutState" Text="" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,6,0,0" HorizontalAlignment="Right" TextAlignment="Right"/>
                     </StackPanel>
                   </Grid>
+                  <TextBlock x:Name="UpdateState" Text="" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,10,0,0" TextAlignment="Right" TextWrapping="Wrap"/>
+                  </StackPanel>
                 </Border>
 
                 <Border Background="{DynamicResource CardBrush}" CornerRadius="10" Padding="16,14" Margin="0,0,0,12">

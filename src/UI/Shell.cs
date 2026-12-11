@@ -50,7 +50,7 @@ namespace QiDian
             ApplyCorner(_win);
             ApplyWindowTransitions(Settings.Current.Animate);
             // HWND 建好时再补一次；显示后的第一次激活也补一次，免得 DWM 在 ShowWindow 时把偏好丢掉
-            _win.SourceInitialized += (s, e) => ApplyCorner(_win);
+            _win.SourceInitialized += (s, e) => { ApplyCorner(_win); HookMaximize(); };
             _win.Activated += FirstActivateCorner;
             foreach (var n in new[] { "BtnTheme", "BtnMin", "BtnMax", "BtnClose" })
             {
@@ -211,9 +211,9 @@ namespace QiDian
             SyncTitleIcons();
             Task.Run(delegate () { InitPrivilegeAsync(); });
 
-            // 检查更新：按钮常驻在关于页，启动时只静默查一次（一天最多一次）
+            // 检查更新：设置页与关于页共用一套状态；按设置的间隔定时检查
             InitUpdateCard();
-            if (Settings.Current.CheckUpdate && UpdateChecker.DueToday(Settings.Current.LastUpdateCheck))
+            if (Settings.Current.CheckUpdate && UpdateChecker.Due(Settings.Current.LastUpdateCheck, Settings.Current.UpdateHours))
                 CheckUpdateAsync(true);
 
             var tabInfo = Find<RadioButton>("TabInfo");
@@ -243,12 +243,89 @@ namespace QiDian
         {
             var root = Find<Border>("RootBorder");
             if (root == null) return;
-            if (_win.WindowState == WindowState.Maximized) root.BorderThickness = new Thickness(8);
+            // 最大化尺寸已经钉在工作区上，不再需要 8 px 外扩补偿；留 0 免得四周多出一圈底色边框
+            if (_win.WindowState == WindowState.Maximized) root.BorderThickness = new Thickness(0);
             else root.BorderThickness = new Thickness(1);
 
             root.CornerRadius = new CornerRadius(0);
             var chrome = WindowChrome.GetWindowChrome(_win);
             if (chrome != null) chrome.CornerRadius = new CornerRadius(0);
+        }
+
+
+        // ---- 最大化时别越过工作区 ----
+        // WindowStyle=None + WindowChrome 的窗口最大化时会被外扩一圈（给缩放手柄预留），
+        // 底边因此落到任务栏下面，状态栏最下面几个像素就被切掉一点。
+        // 在 WM_GETMINMAXINFO 里把最大化尺寸钉死在显示器工作区，切边问题消失。
+        const int WM_GETMINMAXINFO = 0x0024;
+        const int MONITOR_DEFAULTTONEAREST = 2;
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        struct POINT { public int X; public int Y; }
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        struct MINMAXINFO
+        {
+            public POINT ptReserved;
+            public POINT ptMaxSize;
+            public POINT ptMaxPosition;
+            public POINT ptMinTrackSize;
+            public POINT ptMaxTrackSize;
+        }
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        struct MONITORINFO
+        {
+            public int cbSize;
+            public RECT rcMonitor;
+            public RECT rcWork;
+            public int dwFlags;
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern IntPtr MonitorFromWindow(IntPtr hwnd, int flags);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
+
+        bool _maxHooked;
+
+        void HookMaximize()
+        {
+            if (_maxHooked) return;
+            try
+            {
+                IntPtr hwnd = new System.Windows.Interop.WindowInteropHelper(_win).EnsureHandle();
+                var src = System.Windows.Interop.HwndSource.FromHwnd(hwnd);
+                if (src == null) return;
+                src.AddHook(MaxWndProc);
+                _maxHooked = true;
+            }
+            catch (Exception ex) { AppPaths.Log(ex, "最大化钩子"); }
+        }
+
+        IntPtr MaxWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (msg != WM_GETMINMAXINFO) return IntPtr.Zero;
+            try
+            {
+                IntPtr monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+                var mi = new MONITORINFO();
+                mi.cbSize = System.Runtime.InteropServices.Marshal.SizeOf(typeof(MONITORINFO));
+                if (!GetMonitorInfo(monitor, ref mi)) return IntPtr.Zero;
+                var mmi = (MINMAXINFO)System.Runtime.InteropServices.Marshal.PtrToStructure(lParam, typeof(MINMAXINFO));
+                mmi.ptMaxPosition.X = mi.rcWork.Left - mi.rcMonitor.Left;
+                mmi.ptMaxPosition.Y = mi.rcWork.Top - mi.rcMonitor.Top;
+                mmi.ptMaxSize.X = mi.rcWork.Right - mi.rcWork.Left;
+                mmi.ptMaxSize.Y = mi.rcWork.Bottom - mi.rcWork.Top;
+                System.Runtime.InteropServices.Marshal.StructureToPtr(mmi, lParam, true);
+                handled = true;
+            }
+            catch (Exception ex) { AppPaths.Log(ex, "最大化尺寸"); }
+            return IntPtr.Zero;
         }
 
         [System.Runtime.InteropServices.DllImport("dwmapi.dll", PreserveSig = true)]
@@ -1317,7 +1394,7 @@ namespace QiDian
                 st.Notify = v; st.Save();
                 SetStatus(I18n.T(v ? "已开启系统通知" : "已关闭系统通知"));
             });
-            Chk("SetCheckUpdate", st.CheckUpdate, v => { st.CheckUpdate = v; st.Save(); });
+            Chk("SetCheckUpdate", st.CheckUpdate, v => { st.CheckUpdate = v; st.Save(); ResetUpdateTimer(); RenderUpdate(); });
             Chk("SetTray", st.CloseToTray, v => { st.CloseToTray = v; st.Save(); });
             Chk("SetMinTray", st.MinimizeToTray, v => { st.MinimizeToTray = v; st.Save(); });
             Chk("SetFollowSystem", st.FollowSystemTheme, v =>
@@ -1389,6 +1466,7 @@ namespace QiDian
             SetChk("SetConfirmDelete", st.ConfirmDelete);
             SetChk("SetNotify", st.Notify);
             SetChk("SetCheckUpdate", st.CheckUpdate);
+            SelectUpdateHours(st.UpdateHours);
             SetChk("SetTray", st.CloseToTray);
             SetChk("SetMinTray", st.MinimizeToTray);
             SetChk("SetFollowSystem", st.FollowSystemTheme);
@@ -1721,6 +1799,14 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.11.0", new string[]
+            {
+                I18n.T("检查更新搬进设置页：能看到状态、手动检查、选 6 / 12 / 24 小时自动检查"),
+                I18n.T("检查结果分四种状态：正在检查、已是最新、发现新版、检查失败并说明原因"),
+                I18n.T("最大化时底边不再越过工作区，状态栏不会被任务栏切掉一条"),
+                I18n.T("下拉框和提示气泡换成应用自己的深色样式，不再用系统默认的浅色控件"),
+                I18n.T("关掉自动检查后不再发起任何网络请求；想查时点「立即检查」")
+            });
             AddLog(host, "v1.10.0", new string[]
             {
                 I18n.T("启动项属性补齐：任务计划新增「仅在空闲时启动」「错过计划后补跑」与多实例策略，托管项新增「仅在联网时启动」"),
@@ -1953,43 +2039,167 @@ namespace QiDian
         }
 
         UpdateChecker.Result _upd;
+        DispatcherTimer _updTimer;
+        bool _updBusy;
+
+        /// <summary>自动检查的可选间隔（小时）。</summary>
+        static readonly int[] UpdateIntervals = { 6, 12, 24 };
 
         void InitUpdateCard()
         {
-            var btn = Find<Button>("BtnCheckUpdate");
-            if (btn != null) btn.Click += (s, e) =>
+            var aboutBtn = Find<Button>("BtnCheckUpdate");
+            if (aboutBtn != null) aboutBtn.Click += (s, e) => { UpdatePrimary(); };
+            var nowBtn = Find<Button>("BtnUpdateNow");
+            if (nowBtn != null) nowBtn.Click += (s, e) => { UpdatePrimary(); };
+            var getBtn = Find<Button>("BtnUpdateGet");
+            if (getBtn != null) getBtn.Click += (s, e) => { if (_upd != null && _upd.Ok && _upd.Newer) OpenUrl(_upd.Page); };
+
+            var box = Find<ComboBox>("SetUpdateHours");
+            if (box != null)
             {
-                if (_upd != null && _upd.Ok && _upd.Newer) OpenUrl(_upd.Page);
-                else CheckUpdateAsync(false);
-            };
-            var hint = Find<TextBlock>("UpdateState");
-            if (hint != null && _upd == null) hint.Text = I18n.T("按需检查 GitHub 上的最新版本");
+                foreach (int h in UpdateIntervals)
+                {
+                    var it = new ComboBoxItem();
+                    it.Content = h + " " + I18n.T("小时");
+                    it.Tag = h;
+                    box.Items.Add(it);
+                }
+                SelectUpdateHours(Settings.Current.UpdateHours);
+                box.SelectionChanged += (s, e) =>
+                {
+                    var sel = box.SelectedItem as ComboBoxItem;
+                    if (sel == null || !(sel.Tag is int)) return;
+                    int h = (int)sel.Tag;
+                    if (h == Settings.Current.UpdateHours) return;
+                    Settings.Current.UpdateHours = h;
+                    Settings.Current.Save();
+                    ResetUpdateTimer();
+                    RenderUpdate();
+                };
+            }
+            RenderUpdate();
+            ResetUpdateTimer();
         }
 
-        void SyncUpdateCard()
+        void SelectUpdateHours(int hours)
         {
-            var btn = Find<Button>("BtnCheckUpdate");
-            var hint = Find<TextBlock>("UpdateState");
-            if (_upd == null) return;
-            if (btn != null)
+            var box = Find<ComboBox>("SetUpdateHours");
+            if (box == null) return;
+            foreach (object o in box.Items)
             {
-                btn.IsEnabled = true;
-                btn.Content = _upd.Ok && _upd.Newer ? I18n.T("去下载") : I18n.T("检查更新");
+                var it = o as ComboBoxItem;
+                if (it != null && it.Tag is int && (int)it.Tag == hours) { box.SelectedItem = it; return; }
             }
-            if (hint != null)
+            if (box.Items.Count > 0) box.SelectedIndex = 0;
+        }
+
+        void UpdatePrimary()
+        {
+            if (_updBusy) return;
+            if (_upd != null && _upd.Ok && _upd.Newer) { OpenUrl(_upd.Page); return; }
+            CheckUpdateAsync(false);
+        }
+
+        /// <summary>按设置的小时数重设定时器；关掉自动检查就停掉。</summary>
+        void ResetUpdateTimer()
+        {
+            if (_updTimer == null)
             {
-                if (!_upd.Ok) hint.Text = I18n.T(_upd.Error);
-                else if (_upd.Newer) hint.Text = I18n.T("发现新版本") + " v" + _upd.Latest;
-                else hint.Text = I18n.T("已是最新版本") + " v" + App.Version;
+                _updTimer = new DispatcherTimer(DispatcherPriority.Background);
+                _updTimer.Tick += (s, e) =>
+                {
+                    if (!Settings.Current.CheckUpdate) return;
+                    if (!UpdateChecker.Due(Settings.Current.LastUpdateCheck, Settings.Current.UpdateHours)) return;
+                    CheckUpdateAsync(true);
+                };
+            }
+            _updTimer.Stop();
+            int hours = Settings.Current.UpdateHours < 1 ? 6 : Settings.Current.UpdateHours;
+            _updTimer.Interval = TimeSpan.FromHours(hours);
+            if (Settings.Current.CheckUpdate) _updTimer.Start();
+        }
+
+        /// <summary>把当前检查状态同时画到设置页大卡和关于页小卡上。</summary>
+        void RenderUpdate()
+        {
+            var title = Find<TextBlock>("UpdTitle");
+            var hint = Find<TextBlock>("UpdHint");
+            var dot = Find<Ellipse>("UpdDot");
+            var last = Find<TextBlock>("UpdLast");
+            var nowBtn = Find<Button>("BtnUpdateNow");
+            var getBtn = Find<Button>("BtnUpdateGet");
+
+            string t = I18n.T("尚未检查");
+            string sub = I18n.T("按需检查 GitHub 上的最新版本");
+            SolidColorBrush col = Theme.TextMuted;
+            bool canGet = false;
+
+            if (_updBusy)
+            {
+                t = I18n.T("正在检查…");
+                sub = I18n.T("正在向 GitHub 查询最新版本");
+                col = Theme.Accent;
+            }
+            else if (_upd != null)
+            {
+                if (!_upd.Ok)
+                {
+                    t = I18n.T("检查失败");
+                    sub = I18n.T(_upd.Error);
+                    col = Theme.RiskMed;
+                }
+                else if (_upd.Newer)
+                {
+                    t = I18n.T("发现新版本") + " v" + _upd.Latest;
+                    sub = I18n.T("当前版本") + " v" + App.Version + " · " + I18n.T("点「去下载」打开发布页");
+                    col = Theme.Accent;
+                    canGet = true;
+                }
+                else
+                {
+                    t = I18n.T("已是最新版本") + " v" + App.Version;
+                    sub = I18n.T("GitHub 上没有更新的正式版");
+                    col = Theme.Success;
+                }
+            }
+
+            if (title != null) title.Text = t;
+            if (hint != null) hint.Text = sub;
+            if (dot != null) dot.Fill = col;
+            if (nowBtn != null)
+            {
+                nowBtn.IsEnabled = !_updBusy;
+                nowBtn.Content = _updBusy ? I18n.T("正在检查…") : I18n.T("立即检查");
+            }
+            if (getBtn != null) getBtn.Visibility = canGet ? Visibility.Visible : Visibility.Collapsed;
+
+            if (last != null)
+            {
+                string when = Settings.Current.LastUpdateCheck;
+                string stamp = string.IsNullOrEmpty(when) ? I18n.T("还没有检查过") : I18n.T("上次检查") + "：" + when;
+                string plan = Settings.Current.CheckUpdate
+                    ? I18n.T("自动检查间隔") + " " + Settings.Current.UpdateHours + " " + I18n.T("小时")
+                    : I18n.T("自动检查已关闭");
+                last.Text = stamp + " · " + plan;
+            }
+
+            var ab = Find<TextBlock>("UpdateState");
+            if (ab != null) ab.Text = t + " · " + sub;
+            var abSm = Find<TextBlock>("UpdAboutState");
+            if (abSm != null) abSm.Text = _updBusy ? I18n.T("正在检查…") : (_upd == null ? I18n.T("尚未检查") : t);
+            var abBtn = Find<Button>("BtnCheckUpdate");
+            if (abBtn != null)
+            {
+                abBtn.IsEnabled = !_updBusy;
+                abBtn.Content = canGet ? I18n.T("去下载") : I18n.T("检查更新");
             }
         }
 
         void CheckUpdateAsync(bool silent)
         {
-            var btn = Find<Button>("BtnCheckUpdate");
-            var hint = Find<TextBlock>("UpdateState");
-            if (btn != null) btn.IsEnabled = false;
-            if (hint != null) hint.Text = I18n.T("正在检查…");
+            if (_updBusy) return;
+            _updBusy = true;
+            RenderUpdate();
             Task.Run(delegate () { return UpdateChecker.Check(8000); }).ContinueWith(delegate (Task<UpdateChecker.Result> t)
             {
                 UpdateChecker.Result res;
@@ -1997,13 +2207,16 @@ namespace QiDian
                 catch (Exception ex) { AppPaths.Log(ex, "检查更新"); res = new UpdateChecker.Result { Error = "检查更新失败" }; }
                 Ui(delegate ()
                 {
+                    _updBusy = false;
                     _upd = res;
-                    Settings.Current.LastUpdateCheck = DateTime.Now.ToString("yyyy-MM-dd");
+                    Settings.Current.LastUpdateCheck = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
                     Settings.Current.Save();
-                    SyncUpdateCard();
+                    RenderUpdate();
+                    ResetUpdateTimer();
                     if (res.Ok && res.Newer)
-                        SetStatus(I18n.T("发现新版本") + " v" + res.Latest + " · " + I18n.T("去「关于」里点下载"));
-                    else if (!silent) SetStatus(res.Ok ? I18n.T("已是最新版本") : I18n.T(res.Error));
+                        SetStatus(I18n.T("发现新版本") + " v" + res.Latest + " · " + I18n.T("去「关于」页下载"));
+                    else if (!silent)
+                        SetStatus(res.Ok ? I18n.T("已是最新版本") : I18n.T("检查失败") + " · " + I18n.T(res.Error));
                 });
             });
         }
