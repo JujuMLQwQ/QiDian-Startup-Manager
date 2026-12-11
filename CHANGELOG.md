@@ -4,6 +4,18 @@
 
 ---
 
+## v1.15.0 服务深化专项（A + B + C）
+
+用户指定的「服务相关继续更深一点」专项，按 **A 只读增强 / B 配置深化 / C 运行态控制** 三层全量落地。仍由 **DeepSeek 与 WorkBuddy 共同推进**。
+
+- **A · 服务只读全貌**：新增 `src/Core/ServiceInfo.cs`，一次 `Snapshot()` 拿到 SCM 运行状态与 PID、间接显示名与描述（`@dll,-id` 经 `shlwapi` 的 `SHLoadIndirectString` 解析）、svchost 的 `Parameters\ServiceDll` 宿主、`DependOnService` / `ObjectName` 登录账户 / `TriggerInfo` 触发启动 / `FailureActions` 失败恢复 / 反向依赖。结果只缓存在 `ServiceSource.LastSnapshot`，**不落盘**。列表副标题显示运行态，状态胶囊显示细分启动类型，详情页新增「服务信息」卡。
+- **B · 配置深化与安全体检**：启动类型细分为 自动 / 自动（延迟启动）/ 手动 / 手动（触发启动）/ 已禁用；`DelayedAutoStart` 可写（自动服务可延后启动，减轻开机争抢）；设置页新增「显示全部服务」开关，把手动与禁用服务一起纳入列表；`Enricher` 增加两项服务专属风险提示——未加引号的服务路径、宿主 DLL 可被普通用户写入。
+- **C · 运行态控制**：新增 `src/Core/ServiceControl.cs` 与 `svc.control` broker 白名单命令，支持 **启动 / 停止 / 重启** 当前实例；最小权限 SCM 句柄 + 15 秒状态等待、幂等处理。停止与重启前二次确认并列出**反向依赖**影响提示，明确「只停当前实例，不改启动类型、不删服务，下次开机仍按原配置启动」。
+- **安全边界与兼容性**：不删除服务、不设 `Start=4`、不改 `ImagePath`、不执行 `sc.exe`；关键服务白名单扩展到 `ServiceSource` / `Shell` / broker `svc.start` / broker `svc.control` **四处**校验。`advapi32` 的 `EnumServicesStatusEx` / `QueryServiceStatus` / `StartService` / `ControlService` 与 `shlwapi` 的 `SHLoadIndirectString` 均自 Win7 SP1 可用，仍不用 .NET 4.6.1+ 的 `ServiceController.StartType`，`build.sh` 的 `-r` 引用列表不变。枚举句柄须带 `SC_MANAGER_ENUMERATE_SERVICE`，只给 `CONNECT` 会返回 `err=5`、状态全「未知」。
+- **五语与自检**：I18n 新增 47 条五语词条；`SelfTest` 纯函数断言 19 → 42 项（含服务状态映射、启动类型细分、快照结构），`--selftest` 断言 70 → 101 项。
+- **验证**：编译零错误；`--selftest-pure` 42/42；`--selftest` 101 通过 / 1 失败 / 2 跳过（唯一失败为沙箱禁用 `schtasks.exe` 导致任务计划枚举为空，属环境限制）；五语探针 5 语 × 40 页面 `CLIPSUM clipped=0`、`ALIGNSUM off=0`，无 `EX` / `CLIPFAIL`；安装卸载回归干净；`--shot` 退出码 0、无新增 `[EX]`；HKLM 897 个服务键 `Start` 值 SHA-256 前后一致（`STATE_UNCHANGED=True`）。全量服务视图实测 408 个 Win32 服务 / 139 运行中 / 234 个宿主 DLL / 210 组依赖 / 332 条描述 / 122 个触发启动服务，服务 408 项 / 总计 424 项。
+- **已知限制**：沙箱内普通权限无法打开服务控制句柄（`OpenService` 返回 5，属预期），C 层的启停成功路径仍需在真机以管理员或提权代理端到端确认；本轮用幂等动作与前后状态快照证明只读扫描与拒绝路径绝不改动系统。
+
 ## v1.14.0 启动耗时实测与系统服务分类
 
 首个由 **DeepSeek 与 WorkBuddy 共同推进**的版本，包含路线图 P0-1、P0-2 两项任务。

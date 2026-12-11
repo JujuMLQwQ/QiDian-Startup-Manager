@@ -2,7 +2,7 @@
 
 Windows 自启动项目的统一管理器。系统自带的启动位置很分散——注册表 Run 键、启动文件夹、任务计划的登录/开机触发、开机自动启动的 Windows 服务——本程序把它们全部收进同一个列表，并在其上增加**第五类起点：软件托管**（由启点自己的守护进程按你设定的延迟顺序拉起程序）。
 
-> 版本 1.14.0 · 单文件 exe · 无第三方依赖 · 支持 Windows 7 SP1 / 8 / 8.1 / 10 / 11 · 内置简体中文 / English / 日本語 / 한국어 / Русский
+> 版本 1.15.0 · 单文件 exe · 无第三方依赖 · 支持 Windows 7 SP1 / 8 / 8.1 / 10 / 11 · 内置简体中文 / English / 日本語 / 한국어 / Русский
 
 [![Release](https://img.shields.io/github/v/release/JujuMLQwQ/QiDian-Startup-Manager?color=7C5CFF&label=release)](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/JujuMLQwQ/QiDian-Startup-Manager/total?color=3BA55D&label=downloads)](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/releases)
@@ -32,7 +32,7 @@ Windows 自启动项目的统一管理器。系统自带的启动位置很分散
 | 注册表 | HKCU / HKLM 的 Run、RunOnce，HKLM Wow6432Node 的 Run/RunOnce，以及 Policies\\Explorer\\Run | 绝大多数安装器的默认做法 |
 | 启动文件夹 | 用户启动文件夹、公共启动文件夹 | 解析 .lnk 的目标与参数，.url 读取网址 |
 | 任务计划 | 登录触发、开机触发 | 通过 schtasks /query /xml 读取定义 |
-| 服务 | HKLM 服务键里设为自动启动的 Windows 服务 | 只读枚举；可逐项把启动类型在「自动 / 手动」间切换，关键服务已锁定，不删除、不批量操作 |
+| 服务 | HKLM 服务键里的 Windows 服务（默认只列自动启动，可开关显示全部） | 只读全貌（运行状态 / PID / 宿主 / 依赖 / 描述 / 触发器）；逐项切换启动类型与延迟自动启动，可启停当前实例；关键服务已锁定，不删除、不批量操作 |
 | 软件托管 | 启点自己的 hosted.json 加 --daemon 守护进程 | 每个程序独立延迟，避免开机抢资源 |
 
 ## 真的在「管理」，不只是添加
@@ -52,14 +52,14 @@ WPF 自绘无边框窗口，深浅双主题运行时切换（不重启）：自�
 
 ## 更新
 
-当前 **v1.14.0**：两个大件——**启动耗时实测**（读系统诊断日志里的真实开机秒数，读不到才显示「系统已运行」；启动影响估算同步升级为体积 + 签名 + 慢启动目录的加权分）与**系统服务分类**（开机自动启动的 Windows 服务成为第五类来源，统计卡扩成六张、侧栏多一项「服务」筛选）。服务只能逐项把启动类型在「自动 / 手动」之间切换，关键系统服务已锁定且停用需二次确认；启点不删除服务、不批量启停服务。这也是 **DeepSeek 与 WorkBuddy 共同推进**的第一个版本。
+当前 **v1.15.0**：**服务深化专项**，按 A 只读增强 / B 配置深化 / C 运行态控制三层把服务相关能力做深。新增「服务信息」全貌（运行状态 / PID / 间接显示名与描述 / 宿主 DLL / 依赖 / 账户 / 触发启动 / 失败恢复 / 反向依赖）、启动类型细分与可写的延迟自动启动、「显示全部服务」开关、两项安全体检，以及启动 / 停止 / 重启当前服务实例（含反向依赖影响提示）。安全边界不变：不删服务、不设禁用、不改 `ImagePath`、不调用 `sc.exe`，关键服务四处白名单校验，提权仍走既有代理。
 
-上一版 **v1.13.1**：署名写具体模型名——关于页与 README 里原来那句「AI 助手」换成 **DeepSeek（Little Code Sauce）**；README 顶部补一枚构建状态徽章，CI 红绿一眼可见。
+上一版 **v1.14.0**：**启动耗时实测**（读系统诊断日志里的真实开机秒数）与**系统服务分类**（开机自动启动的 Windows 服务成为第五类来源，统计卡扩成六张、侧栏多一项「服务」筛选）。这也是 **DeepSeek 与 WorkBuddy 共同推进**的第一个版本。
 
 | 版本 | 主要变化 |
 | --- | --- |
+| v1.15.0 | 服务深化专项：服务全貌只读 / 启动类型细分与延迟开关 / 显示全部服务 / 安全体检 / 运行态启停控制；47 条五语词条、自检 42 + 101 项 |
 | v1.14.0 | 启动耗时实测与启动影响估算；新增第五类来源「服务」与六张统计卡；关键服务白名单与停用二次确认；DeepSeek + WorkBuddy 共同维护 |
-| v1.13.1 | 署名改为具体模型名 DeepSeek（Little Code Sauce）；README 加构建状态徽章 |
 
 更早的版本变化见 [CHANGELOG.md](CHANGELOG.md)。
 
