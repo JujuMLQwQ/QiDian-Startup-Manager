@@ -1,0 +1,37 @@
+name: build
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    name: 构建与自检
+    runs-on: windows-latest
+    steps:
+      - name: 取源码
+        uses: actions/checkout@v4
+
+      - name: 编译
+        shell: bash
+        run: bash ./build.sh build/QiDian.exe
+
+      - name: 纯函数自检
+        shell: pwsh
+        run: |
+          $exe = Join-Path $PWD "build/QiDian.exe"
+          if (-not (Test-Path $exe)) { throw "没找到 $exe" }
+          $p = Start-Process -FilePath $exe -ArgumentList "--selftest-pure" -PassThru -Wait
+          $log = Join-Path $env:APPDATA "QiDian\selftest-pure.log"
+          if (Test-Path $log) { Get-Content $log | Write-Host }
+          Write-Host "退出码: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw "自检失败，退出码 $($p.ExitCode)" }
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: QiDian-portable
+          path: build/QiDian.exe
+          if-no-files-found: error
