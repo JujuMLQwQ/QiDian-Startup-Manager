@@ -109,7 +109,8 @@ namespace QiDian
             }
         }
 
-        private static void EvaluateRisk(StartupEntry e)
+        /// <summary>只读风险判定；对自检公开，便于用构造出来的条目验证启发式规则。</summary>
+        public static void EvaluateRisk(StartupEntry e)
         {
             string exe = e.FilePath ?? "";
             string lower = exe.ToLowerInvariant();
@@ -131,6 +132,27 @@ namespace QiDian
                 e.RiskLevel = "medium";
                 e.RiskNote = I18n.T("启动命令不是有效路径，定义可能已损坏，建议删除该启动项");
                 return;
+            }
+
+            // v1.15.0 服务体检：只读启发式。系统目录与已签名程序不算风险，
+            // 也不给「建议删除」这类对系统服务有害的误导。
+            if (e.Kind == SourceKind.Service && e.Service != null)
+            {
+                var d = e.Service;
+                if (!string.IsNullOrEmpty(d.ServiceDll) && ServiceInfo.InUserWritableDir(d.ServiceDll))
+                {
+                    e.RiskLevel = "high";
+                    e.RiskNote = I18n.T("服务宿主 DLL 可被普通用户写入");
+                    return;
+                }
+                if (ServiceInfo.HasUnquotedPathRisk(d.ImagePath)
+                    && !ServiceInfo.InSystemDir(d.ImagePath)
+                    && !(e.SignedKnown && e.Signed))
+                {
+                    e.RiskLevel = "medium";
+                    e.RiskNote = I18n.T("未加引号的服务路径");
+                    return;
+                }
             }
 
             if (!e.FileExists)

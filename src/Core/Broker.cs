@@ -298,6 +298,15 @@ namespace QiDian
                     if (!ServiceSource.ApplySet(a)) { err = "调整服务启动类型失败（关键服务、名称非法或权限不足）"; return; }
                     return;
 
+                // 服务运行态控制：动作白名单 + ValidName + 关键服务白名单在 ServiceControl.Apply 里再校验一次。
+                // 不改变启动类型、不删除服务，也不执行 sc.exe。
+                case "svc.control":
+                    {
+                        string reason;
+                        if (!ServiceControl.Apply(a, out reason)) { err = "服务控制失败：" + reason; return; }
+                        return;
+                    }
+
                 case "reg.set":
                 case "reg.write":
                     if (!RegAllowed(hive, key)) { err = "注册表键不在白名单：" + hive + "\\" + key; return; }

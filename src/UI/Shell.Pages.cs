@@ -9,6 +9,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Threading.Tasks;
 
 namespace QiDian
 {
@@ -1015,13 +1016,15 @@ namespace QiDian
                 if (svc)
                 {
                     head.Children.Add(DetailRow("服务名称", e.ItemPath));
-                    head.Children.Add(DetailRow("启动类型", e.Disabled ? I18n.T("手动")
-                        : e.TaskTrigger == "延迟自动启动" ? I18n.T("延迟自动启动") : I18n.T("自动")));
+                    head.Children.Add(DetailRow("启动类型", e.Service == null ? "—" : e.Service.StartupTypeText));
+                    head.Children.Add(DetailRow("运行状态", e.Service == null ? "—" : e.Service.StateText));
                     head.Children.Add(DetailRow("保护原因", e.Locked
                         ? I18n.T("关键系统服务已锁定，无法停用")
                         : I18n.T("可在列表中逐项调整启动类型")));
                 }
                 body.Children.Add(Card(head));
+                // 服务专属信息卡：描述、进程、账户、宿主 DLL、依赖、触发器、恢复策略与反向依赖
+                if (svc && e.Service != null) body.Children.Add(ServiceCard(e));
 
                 var file = new StackPanel();
                 file.Children.Add(CardTitle("程序信息"));
@@ -1057,6 +1060,118 @@ namespace QiDian
             ShowPage(5);
             var page = Find<Grid>("PageDetails");
             if (page != null) { page.Visibility = Visibility.Visible; AnimateIn(page); }
+        }
+
+        /// <summary>服务的配置与运行时全貌；反向依赖用本次扫描缓存的快照，不再遍历注册表。</summary>
+        UIElement ServiceCard(StartupEntry e)
+        {
+            var d = e.Service;
+            var sp = new StackPanel();
+            sp.Children.Add(CardTitle("服务信息"));
+            sp.Children.Add(DetailRow("描述", d.Description));
+            sp.Children.Add(DetailRow("进程 ID", d.PidText));
+            sp.Children.Add(DetailRow("登录账户", d.AccountText));
+            sp.Children.Add(DetailRow("宿主 DLL", d.DllText));
+            sp.Children.Add(DetailRow("依赖服务", d.DependsText));
+            sp.Children.Add(DetailRow("依赖服务组", d.GroupsText));
+            sp.Children.Add(DetailRow("触发启动", d.TriggerText));
+            sp.Children.Add(DetailRow("失败恢复", d.FailureText));
+            string[] rev = ServiceInfo.ReverseDepends(e.ItemPath, ServiceSource.LastSnapshot);
+            sp.Children.Add(DetailRow("受影响服务", rev.Length == 0 ? "—" : string.Join("、", rev)));
+
+            // 自动启动的服务可以单独改「延迟自动启动」，走的仍是 svc.start 白名单写入
+            if (d.StartType == 2 && !e.Locked)
+            {
+                var box = Switch();
+                box.IsChecked = d.Delayed;
+                box.Click += (s2, e2) =>
+                {
+                    bool on = box.IsChecked == true;
+                    if (on == d.Delayed) return;
+                    if (!NeedAdmin(e, I18n.T("延迟自动启动开关"))) { box.IsChecked = !on; return; }
+                    if (ServiceSource.SetDelayed(e, on))
+                    {
+                        d.Delayed = on;
+                        e.Service = d;
+                        SetStatus(I18n.T("延迟自动启动开关") + " · " + I18n.T(on ? "已启用" : "已禁用"));
+                        ApplyFilter();
+                        ShowDetailsPage(e);
+                    }
+                    else
+                    {
+                        box.IsChecked = !on;
+                        ShowMessage(I18n.T("操作失败"), I18n.T("延迟启动设置失败"), true);
+                    }
+                };
+                sp.Children.Add(ToggleRow("延迟自动启动开关",
+                    "自动启动的服务可延后启动，减轻开机争抢资源", box, true));
+            }
+
+            // 运行态控制：关键服务锁定，停止/重启前二次确认并列出反向依赖
+            if (!e.Locked)
+            {
+                sp.Children.Add(CardTitle("服务控制"));
+                var wrap = new WrapPanel();
+                var btns = new Button[]
+                {
+                    SmallButton("启动服务", delegate { ControlSvc(e, "start"); }, false),
+                    SmallButton("停止服务", delegate { ControlSvc(e, "stop"); }, false),
+                    SmallButton("重启服务", delegate { ControlSvc(e, "restart"); }, false)
+                };
+                foreach (var b in btns) { b.Margin = new Thickness(0, 0, 8, 8); wrap.Children.Add(b); }
+                sp.Children.Add(wrap);
+            }
+            return Card(sp);
+        }
+
+        /// <summary>启动 / 停止 / 重启当前运行实例；不改启动类型、不删服务，停止前列出反向依赖。</summary>
+        void ControlSvc(StartupEntry e, string action)
+        {
+            if (e == null || e.Busy || e.Kind != SourceKind.Service) return;
+            if (e.Locked)
+            {
+                ShowMessage(I18n.T("关键系统服务已锁定"), I18n.T("关键系统服务已锁定，无法停用"), false);
+                return;
+            }
+            bool stopping = action != "start";
+            string title = I18n.T(stopping ? "停止服务前的确认" : "启动服务");
+            string warn = title + "\n\n" + e.Name + "\n\n";
+            if (stopping)
+            {
+                string[] rev = ServiceInfo.ReverseDepends(e.ItemPath, ServiceSource.LastSnapshot);
+                if (rev.Length > 0)
+                    warn += I18n.T("以下服务依赖它，停止后可能一并受影响") + "：\n"
+                          + string.Join("、", rev) + "\n\n";
+                warn += I18n.T("这只会停止当前运行的实例，不改启动类型，也不删除服务；下次开机仍按原配置启动。");
+            }
+            else warn += I18n.T("启动服务不会改变开机启动类型。");
+            if (!Confirm(title, warn)) return;
+            if (!NeedAdmin(e, I18n.T("服务控制"))) return;
+            e.Busy = true;
+            SetStatus(I18n.T("服务控制") + " · " + e.Name + "…");
+            Task.Run(() =>
+            {
+                string err;
+                bool ok = ServiceControl.Request(action, e.ItemPath, out err);
+                Ui(() =>
+                {
+                    e.Busy = false;
+                    if (!ok)
+                    {
+                        SetStatus(I18n.T("服务控制失败"));
+                        ShowMessage(I18n.T("服务控制失败"),
+                            string.IsNullOrEmpty(err) ? I18n.T("服务控制失败") : err, true);
+                        return;
+                    }
+                    // 重新读一次 SCM 状态，刷新详情与列表副标题；LastSnapshot 保持不变（只影响反向依赖提示的旧快照）
+                    var map = ServiceInfo.Snapshot();
+                    ServiceDetail nd;
+                    if (map.TryGetValue(e.ItemPath, out nd)) e.Service = nd;
+                    SetStatus(I18n.T("服务操作已完成") + " · " + (e.Service == null ? "" : e.Service.StateText));
+                    ApplyFilter();
+                    ShowDetailsPage(e);
+                });
+            });
         }
 
         /// <summary>右键菜单去掉以后，管理员运行/复制/哈希/导出/属性这些零散动作集中放到详情页，一处就能找齐。</summary>

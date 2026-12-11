@@ -193,6 +193,9 @@ namespace QiDian
 
         public string IconKey { get; set; }
 
+        /// <summary>服务项的只读全貌（启动配置 + SCM 运行状态 + 依赖与宿主）；其它来源为 null。</summary>
+        public ServiceDetail Service { get; set; }
+
         private string _scriptKind;
         /// <summary>脚本类型（批处理 / PowerShell / VBScript …），不是脚本时为 null。</summary>
         public string ScriptKind
@@ -233,6 +236,9 @@ namespace QiDian
             get
             {
                 if (_missing) return I18n.T("文件缺失");
+                // 服务的状态胶囊直接显示启动类型（自动 / 自动延迟 / 手动 / 触发启动 / 已禁用），
+                // 比「已启用 / 已禁用」更贴近专业服务工具；当前运行态放在副标题与详情页。
+                if (Kind == SourceKind.Service && Service != null) return Service.StartupTypeText;
                 return _disabled ? I18n.T("已禁用") : I18n.T("已启用");
             }
         }
@@ -242,12 +248,26 @@ namespace QiDian
             get
             {
                 if (_missing) return Theme.RiskHigh;
+                if (Kind == SourceKind.Service && Service != null)
+                {
+                    if (Service.StartType == 2) return Theme.Success;
+                    if (Service.StartType == 4) return Theme.RiskMed;
+                    return Theme.TextMuted;
+                }
                 return _disabled ? Theme.TextMuted : Theme.Success;
             }
         }
 
         public void RefreshBrushes() { Notify("StateBrush"); Notify("RiskBrush"); Notify("RowOpacity"); Notify("MetaLine"); }
-        public string ToggleText { get { return I18n.T(_disabled ? "启用此项" : "禁用此项"); } }
+        public string ToggleText
+        {
+            get
+            {
+                if (Kind == SourceKind.Service && Service != null)
+                    return I18n.T(Service.AutoStart ? "设为手动" : "设为自动");
+                return I18n.T(_disabled ? "启用此项" : "禁用此项");
+            }
+        }
         public string DetailLine
         {
             get
@@ -255,6 +275,9 @@ namespace QiDian
                 string s = KindText + " · " + I18n.T(Scope);
                 if (!string.IsNullOrEmpty(TaskTrigger)) s += " · " + I18n.T(TaskTrigger);
                 else if (Delay > 0) s += " · " + I18n.T("延迟") + " " + Delay + " " + I18n.T("秒");
+                // 服务在这里补一句简短的运行态；PID、依赖、宿主、描述放详情页，避免行内副标题被裁切
+                if (Kind == SourceKind.Service && Service != null && Service.StateKnown)
+                    s += " · " + Service.StateText;
                 if (!string.IsNullOrEmpty(_tag)) s += " · #" + _tag;
                 if (_locked) s += " · " + I18n.T("已保护");
                 return s;

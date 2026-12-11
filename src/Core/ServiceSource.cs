@@ -9,13 +9,15 @@ namespace QiDian
     /// <summary>
     /// 第五类来源：开机自动启动的 Windows 服务。
     ///
-    /// 兼容性：全程直接读写 HKLM\SYSTEM\CurrentControlSet\Services\&lt;name&gt; 下的注册表值，
-    /// 不用 System.ServiceProcess.ServiceController —— 它的 StartType 属性是 .NET Framework 4.6.1
-    /// 才新增的，而启点承诺 Windows 7 SP1 + .NET 4.x；这样 build.sh 也无需增加程序集引用。
+    /// 兼容性：配置读写走 HKLM\SYSTEM\CurrentControlSet\Services\&lt;name&gt;，运行时状态走
+    /// advapi32 的 SCM 枚举（见 ServiceInfo.cs）。不用 System.ServiceProcess.ServiceController ——
+    /// 它的 StartType 属性是 .NET Framework 4.6.1 才新增的，而启点承诺 Win7 SP1 + .NET 4.x，
+    /// 这样 build.sh 也无需增加程序集引用。
     /// Start: 2=自动 3=手动(demand) 4=禁用；Type 的 0x10/0x20 才是 Win32 服务，驱动一律排除。
     ///
-    /// 安全边界：只把「自动」改成「手动」（服务不会被删除，系统仍可按需拉起，下次开机不再自启），
-    /// 关键系统服务白名单在主程序、Shell.Toggle 与提权代理三处各拦一次，且禁用前必须二次确认。
+    /// 安全边界：只在 2↔3 之间切换启动类型（服务不会被删除，系统仍可按需拉起），
+    /// 关键系统服务白名单在主程序、Shell.Toggle 与提权代理三处各拦一次，禁用前必须二次确认。
+    /// 已禁用（Start=4）的服务只做只读展示，启点不把它改成自动，也不提供「设为禁用」。
     /// </summary>
     public static class ServiceSource
     {
@@ -97,61 +99,61 @@ namespace QiDian
 
         // ───────────────── 只读扫描 ─────────────────
 
+        /// <summary>本轮扫描拿到的服务全貌快照，供详情页反向依赖与 C 层影响提示复用，不重复遍历注册表。</summary>
+        public static Dictionary<string, ServiceDetail> LastSnapshot { get; private set; }
+
+        /// <summary>
+        /// 默认视图：开机自动启动的服务，加上被启点改成手动、仍需显示供恢复的。
+        /// 设置页打开「显示全部服务」时改为全量视图；所有调用点（主扫描、首屏、导出）自动一致。
+        /// </summary>
         public static List<StartupEntry> Scan()
+        {
+            bool all = false;
+            try { all = Settings.Current.ShowAllServices; } catch { }
+            return Scan(all);
+        }
+
+        /// <summary>
+        /// includeAll=true 时把手动 / 触发启动 / 已禁用的 Win32 服务也纳入列表（只读展示），
+        /// 便于专业用户看清系统全貌；已禁用服务会锁住，避免被误改成自动。
+        /// 运行时状态、间接字符串、依赖与宿主由 ServiceInfo.Snapshot() 一次拿到。
+        /// </summary>
+        public static List<StartupEntry> Scan(bool includeAll)
         {
             var list = new List<StartupEntry>();
             var tracked = LoadState();
-            try
+            Dictionary<string, ServiceDetail> info;
+            try { info = ServiceInfo.Snapshot(); LastSnapshot = info; }
+            catch (Exception ex) { AppPaths.Log(ex, "ServiceSource.Scan 读取服务信息"); return list; }
+
+            foreach (var kv in info)
             {
-                using (var root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
-                using (var services = root.OpenSubKey(ServicesKey, false))
+                var d = kv.Value;
+                if (d == null || !ValidName(d.Name)) continue;
+                bool ours = tracked.ContainsKey(d.Name);
+                // 默认只收「自动启动」+ 被启点改成手动的；全量视图收所有 Win32 服务
+                if (!includeAll && d.StartType != 2 && !(d.StartType == 3 && ours)) continue;
+
+                string display = string.IsNullOrEmpty(d.DisplayName) ? d.Name : d.DisplayName;
+                bool disabled = d.StartType != 2;   // 启动项语义：不参与开机自启即为「已禁用」
+                bool locked = IsCritical(d.Name) || (includeAll && d.StartType == 4);
+
+                list.Add(new StartupEntry
                 {
-                    if (services == null) return list;
-                    foreach (string name in services.GetSubKeyNames())
-                    {
-                        if (!ValidName(name)) continue;
-                        try
-                        {
-                            using (var k = services.OpenSubKey(name, false))
-                            {
-                                if (k == null) continue;
-                                int start = ReadDword(k, "Start", -1);
-                                bool ours = tracked.ContainsKey(name);
-                                // 只收「自动启动」的服务，以及被启点改成手动、仍需要显示在列表里供恢复的
-                                if (start != 2 && !(start == 3 && ours)) continue;
-                                int type = ReadDword(k, "Type", 0x10);
-                                if ((type & 0x30) == 0 || (type & 0x0F) != 0) continue; // 驱动 / 文件系统驱动
-
-                                string display = k.GetValue("DisplayName", null) as string;
-                                // "@%SystemRoot%\system32\xxx.dll,-100" 是间接字符串，直接显示很难看
-                                if (string.IsNullOrEmpty(display) || display[0] == '@') display = name;
-                                string command = CleanImage(k.GetValue("ImagePath", null) as string);
-                                bool delayed = ReadDword(k, "DelayedAutoStart", 0) == 1;
-
-                                list.Add(new StartupEntry
-                                {
-                                    Id = "svc|" + name,
-                                    Name = display,
-                                    Command = command,
-                                    Location = @"HKLM\" + ServicesKey + @"\" + name,
-                                    Kind = SourceKind.Service,
-                                    Scope = "系统",
-                                    NeedsAdmin = true,
-                                    ItemPath = name,
-                                    WorkDir = "",
-                                    Disabled = (start == 3 && ours),
-                                    Locked = IsCritical(name),
-                                    TaskTrigger = delayed ? "延迟自动启动" : null
-                                });
-                            }
-                        }
-                        // 个别服务键（多为第三方安全/虚拟化产品）ACL 拒绝读取，属预期情况：
-                        // 跳过即可，不要写成 [EX] 未处理异常，也不带堆栈刷屏。
-                        catch (Exception ex) { AppPaths.Log("跳过不可读的服务键 " + name + "：" + ex.Message); }
-                    }
-                }
+                    Id = "svc|" + d.Name,
+                    Name = display,
+                    Command = d.ImagePath,
+                    Location = @"HKLM\" + ServicesKey + @"\" + d.Name,
+                    Kind = SourceKind.Service,
+                    Scope = "系统",
+                    NeedsAdmin = true,
+                    ItemPath = d.Name,
+                    WorkDir = "",
+                    Disabled = disabled,
+                    Locked = locked,
+                    Service = d
+                });
             }
-            catch (Exception ex) { AppPaths.Log(ex, "ServiceSource.Scan"); }
             return list;
         }
 
@@ -165,16 +167,6 @@ namespace QiDian
                 return Convert.ToInt32(v);
             }
             catch { return def; }
-        }
-
-        /// <summary>ImagePath 常见 \??\C:\... 前缀与 %SystemRoot% 变量，先清干净再交给 Cmd 解析。</summary>
-        static string CleanImage(string raw)
-        {
-            if (string.IsNullOrEmpty(raw)) return "";
-            string s = raw.Trim();
-            if (s.StartsWith("\\??\\", StringComparison.OrdinalIgnoreCase)) s = s.Substring(4);
-            try { s = Environment.ExpandEnvironmentVariables(s); } catch { }
-            return s.Trim();
         }
 
         // ───────────────── 启停（写） ─────────────────
@@ -191,15 +183,28 @@ namespace QiDian
             var a = new Dictionary<string, object>();
             a["name"] = name;
             a["start"] = enable ? 2 : 3;
-            bool ok;
-            if (Priv.CanLocal) ok = ApplySet(a);
-            else
-            {
-                string err;
-                ok = Priv.ExecBool("svc.start", a, out err);
-                if (err != null) AppPaths.Log("调整服务启动类型失败：" + err);
-            }
+            bool ok = Send(a);
             if (ok) SetState(name, 2, !enable);
+            return ok;
+        }
+
+        /// <summary>只改 DelayedAutoStart（0/1），不动 Start；仅自动启动的服务可用。</summary>
+        public static bool SetDelayed(StartupEntry e, bool delayed)
+        {
+            string name = e == null ? "" : e.ItemPath;
+            if (!ValidName(name) || IsCritical(name)) return false;
+            var a = new Dictionary<string, object>();
+            a["name"] = name;
+            a["delayed"] = delayed ? 1 : 0;
+            return Send(a);
+        }
+
+        static bool Send(Dictionary<string, object> a)
+        {
+            if (Priv.CanLocal) return ApplySet(a);
+            string err;
+            bool ok = Priv.ExecBool("svc.start", a, out err);
+            if (err != null) AppPaths.Log("调整服务启动类型失败：" + err);
             return ok;
         }
 
@@ -208,17 +213,26 @@ namespace QiDian
         {
             string name = Priv.Str(a, "name", "");
             int start = Priv.Int(a, "start", -1);
+            int delayed = Priv.Int(a, "delayed", -1);
             if (!ValidName(name) || IsCritical(name)) return false;
-            if (start != 2 && start != 3) return false;   // 只许自动 / 手动，不许设成禁用或删除
+            if (start != -1 && start != 2 && start != 3) return false;   // 只许自动 / 手动，不许设成禁用
+            if (delayed != -1 && delayed != 0 && delayed != 1) return false;
+            if (start == -1 && delayed == -1) return false;
             try
             {
                 using (var root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
                 using (var k = root.OpenSubKey(ServicesKey + "\\" + name, true))
                 {
                     if (k == null) return false;
-                    k.SetValue("Start", start, RegistryValueKind.DWord);
+                    int cur = ReadDword(k, "Start", -1);
+                    // 已禁用的服务只读展示：不允许从 4 直接跳到自动，也不改它的延迟标记
+                    if (cur != 2 && cur != 3) return false;
+                    if (start >= 0) k.SetValue("Start", start, RegistryValueKind.DWord);
+                    if (delayed >= 0) k.SetValue("DelayedAutoStart", delayed, RegistryValueKind.DWord);
                 }
-                AppPaths.Log("服务启动类型 " + name + " → " + (start == 2 ? "自动" : "手动"));
+                string what = start == 2 ? "自动" : start == 3 ? "手动" : "";
+                if (delayed >= 0) what += (what.Length > 0 ? "，" : "") + (delayed == 1 ? "延迟启动开" : "延迟启动关");
+                AppPaths.Log("服务启动类型 " + name + " → " + what);
                 return true;
             }
             catch (Exception ex) { AppPaths.Log(ex, "ServiceSource.ApplySet"); return false; }

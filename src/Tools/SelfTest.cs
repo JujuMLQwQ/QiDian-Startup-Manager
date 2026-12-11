@@ -51,6 +51,7 @@ namespace QiDian
             try { ScriptCase(); } catch (Exception ex) { Bad("脚本用例异常", ex.Message); }
             try { PureCase(); } catch (Exception ex) { Bad("纯函数用例异常", ex.Message); }
             try { MetaCase(); } catch (Exception ex) { Bad("分组用例异常", ex.Message); }
+            try { ServiceCase(); } catch (Exception ex) { Bad("服务只读快照用例异常", ex.Message); }
 
             Line("");
             Line("结果: 通过 " + _pass + " / 失败 " + _fail + " / 跳过 " + _skip);
@@ -98,6 +99,57 @@ namespace QiDian
             var svcEntry = new StartupEntry { Kind = SourceKind.Service };
             Check(svcEntry.KindText == I18n.T("服务"), "服务分类有独立类型文本", "KindText 未分流 Service");
             Check(object.ReferenceEquals(svcEntry.KindBrush, Theme.Accent4), "服务分类使用第五种分类色", "KindBrush 未指向 Accent4");
+
+            // v1.15.0 服务深化：全为纯内存计算，不读注册表、不碰真实服务
+            Check(ServiceInfo.HasUnquotedPathRisk(@"C:\Program Files\foo\a.exe"), "识别未加引号且含空格的服务路径", "Unquoted Service Path 形态没认出来");
+            Check(!ServiceInfo.HasUnquotedPathRisk("\"C:\\Program Files\\foo\\a.exe\""), "加了引号的服务路径不算风险", "已加引号却被误报");
+            Check(!ServiceInfo.HasUnquotedPathRisk(@"C:\Windows\System32\svchost.exe -k netsvcs"), "svchost 常规命令行不算风险", "参数里的空格被误判成路径空格");
+            Check(ServiceInfo.Indirect("普通文本") == "普通文本", "非间接字符串原样返回", "Indirect 改写了普通文本");
+            Check(ServiceInfo.CleanImage(@"\??\C:\Windows\a.exe") == @"C:\Windows\a.exe", "清掉 ImagePath 的 \\??\\ 前缀", "CleanImage 没处理 NT 路径前缀");
+
+            var d = new ServiceDetail { StartType = 2, Delayed = true, State = 4, Pid = 1234 };
+            Check(d.StartupTypeText == I18n.T("自动（延迟启动）"), "启动类型区分自动延迟", "StartupTypeText 未区分 Delayed");
+            Check(d.StateText == I18n.T("运行中"), "SCM 状态 4 显示为运行中", "StateText 映射错了");
+            Check(d.PidText == "1234", "进程 ID 正常显示", "PidText 映射错了");
+            Check(new ServiceDetail { StartType = 3, TriggerStart = true }.StartupTypeText == I18n.T("手动（触发启动）"), "启动类型区分触发启动", "TriggerStart 没体现在启动类型里");
+            Check(new ServiceDetail { StartType = 4 }.StartupTypeText == I18n.T("已禁用服务"), "启动类型区分已禁用", "Start=4 没显示为已禁用");
+            var se = new StartupEntry { Kind = SourceKind.Service, Service = new ServiceDetail { StartType = 2 } };
+            Check(se.StateText == I18n.T("自动"), "服务状态胶囊显示启动类型", "StateText 未走服务分支");
+            Check(se.ToggleText == I18n.T("设为手动"), "服务开关文案改为设为手动", "ToggleText 未走服务分支");
+
+            var map = new Dictionary<string, ServiceDetail>(StringComparer.OrdinalIgnoreCase);
+            map["A"] = new ServiceDetail { Name = "A", Depends = new string[] { "RpcSs" } };
+            map["B"] = new ServiceDetail { Name = "B", Depends = new string[] { "A" } };
+            string[] rev = ServiceInfo.ReverseDepends("A", map);
+            Check(rev.Length == 1 && rev[0] == "B", "反向依赖索引能找出依赖它的服务", "ReverseDepends 结果=" + string.Join(",", rev));
+            Check(ServiceInfo.ReverseDepends("NoSuchService", map).Length == 0, "不存在的服务没有反向依赖", "凭空返回了依赖项");
+            Check(ServiceInfo.InSystemDir(@"C:\Windows\System32\a.exe"), "系统目录识别", "Windows 目录被判成非系统目录");
+            Check(ServiceInfo.InSystemDir(@"C:\Program Files\Foo\a.exe"), "Program Files 识别为系统目录", "Program Files 被判成可写目录");
+            Check(!ServiceInfo.InSystemDir(@"C:\Users\x\AppData\Local\a.exe"), "用户目录不算系统目录", "用户目录被误判为系统目录");
+            Check(ServiceInfo.InUserWritableDir(@"C:\Users\x\AppData\Local\a.exe"), "用户可写目录识别", "用户目录没被识别为可写");
+            Check(!ServiceInfo.InUserWritableDir(@"C:\Windows\System32\a.exe"), "系统目录不算用户可写", "Windows 目录被误判为可写");
+
+            // 服务体检：系统目录 + 已签名的未加引号路径不该被误报
+            var health = new StartupEntry { Kind = SourceKind.Service, FileExists = true,
+                FilePath = @"C:\Windows\System32\svchost.exe",
+                Service = new ServiceDetail { StartType = 2, ImagePath = @"C:\Windows\System32\svchost.exe -k netsvcs",
+                                              ServiceDll = @"C:\Windows\System32\netsvcs.dll" } };
+            health.SignedKnown = true; health.Signed = true;
+            Enricher.EvaluateRisk(health);
+            Check(!health.RiskVisible, "系统目录的已签名服务不误报风险", "体检误报：" + health.RiskNote);
+            var bad = new StartupEntry { Kind = SourceKind.Service, FileExists = true,
+                FilePath = @"C:\Users\x\AppData\Local\bad\svc.exe",
+                Service = new ServiceDetail { StartType = 2, ImagePath = @"C:\Users\x\AppData\Local\bad\svc.exe",
+                                              ServiceDll = @"C:\Users\x\AppData\Local\bad\host.dll" } };
+            bad.SignedKnown = true; bad.Signed = false;
+            Enricher.EvaluateRisk(bad);
+            Check(bad.RiskLevel == "high", "用户可写的宿主 DLL 判为高风险", "ServiceDll 可写性没被识别");
+
+            // 服务控制动作白名单：不接收任意命令
+            Check(ServiceControl.ValidAction("start") && ServiceControl.ValidAction("stop")
+                  && ServiceControl.ValidAction("restart"), "三种服务控制动作通过白名单", "合法动作被拒绝");
+            Check(!ServiceControl.ValidAction("delete") && !ServiceControl.ValidAction("sc config")
+                  && !ServiceControl.ValidAction(""), "任意命令被动作白名单拒绝", "白名单放进了非预期动作");
         }
 
         // ---------- 0.5 分组 ----------
@@ -111,6 +163,58 @@ namespace QiDian
             EntryMeta.Save(id, "", "", false, "");
             string g2 = EntryMeta.Get(id).Group;
             Check(string.IsNullOrEmpty(g2), "清空分组后条目自动抹掉", "清空后还剩分组 " + g2);
+        }
+
+        // ---------- 0.6 服务只读快照 ----------
+        static void ServiceCase()
+        {
+            Line("[0.6] 服务只读快照（SCM 状态 / 宿主 / 依赖）");
+            var map = ServiceInfo.Snapshot();
+            Check(map.Count > 0, "能枚举到 Win32 服务", "Snapshot 返回空");
+            int running = 0, dll = 0, depends = 0, descriptions = 0, triggers = 0;
+            foreach (var kv in map)
+            {
+                var d = kv.Value;
+                if (d.StateKnown && d.State == 4) running++;
+                if (!string.IsNullOrEmpty(d.ServiceDll)) dll++;
+                if (d.Depends != null && d.Depends.Length > 0) depends++;
+                if (!string.IsNullOrEmpty(d.Description)) descriptions++;
+                if (d.TriggerStart) triggers++;
+            }
+            Line("       服务 " + map.Count + " · 运行中 " + running + " · 宿主 DLL " + dll
+                 + " · 有依赖 " + depends + " · 有描述 " + descriptions + " · 触发启动 " + triggers);
+            Check(running > 0, "SCM 返回至少一项运行状态", "EnumServicesStatusEx 没拿到状态（权限或结构体布局有误）");
+            Check(dll > 0, "至少解析到一个 svchost 宿主 DLL", "ServiceDll 一个都没读到");
+            Check(depends > 0, "至少读到一组服务依赖", "DependOnService 一个都没读到");
+            string[] rev = ServiceInfo.ReverseDepends("RpcSs", map);
+            Check(rev != null, "反向依赖索引可用", "ReverseDepends 抛异常");
+
+            // 可选钩子：显式设置 QIDIAN_SVC_PROBE 时验证 SCM 控制链路。
+            // 只做「停止一个本就停止的服务」这类幂等动作，绝不改变任何服务状态。
+            string probe = Environment.GetEnvironmentVariable("QIDIAN_SVC_PROBE");
+            if (!string.IsNullOrEmpty(probe))
+            {
+                var before = ServiceInfo.Snapshot();
+                string why;
+                var bad1 = new Dictionary<string, object>(); bad1["name"] = "RpcSs"; bad1["action"] = "stop";
+                Check(!ServiceControl.Apply(bad1, out why) && why.IndexOf("关键") >= 0,
+                    "关键服务被 svc.control 白名单拒绝", "RpcSs 竟通过校验，why=" + why);
+                var bad2 = new Dictionary<string, object>(); bad2["name"] = probe; bad2["action"] = "delete";
+                Check(!ServiceControl.Apply(bad2, out why), "任意动作被 svc.control 拒绝", "delete 竟通过校验");
+                var idem = new Dictionary<string, object>(); idem["name"] = probe; idem["action"] = "stop";
+                bool ok = ServiceControl.Apply(idem, out why);
+                if (ok) Ok("SCM 控制链路可打开服务并幂等处理已停止状态：" + probe);
+                else Skip("SCM 控制链路", "当前权限不足或该服务不存在：" + why);
+                var after = ServiceInfo.Snapshot();
+                bool unchanged = true;
+                foreach (var kv in before)
+                {
+                    ServiceDetail b;
+                    if (!after.TryGetValue(kv.Key, out b) || b.State != kv.Value.State) { unchanged = false; break; }
+                }
+                Check(unchanged, "控制验证前后所有服务运行状态不变", "有服务状态被改变");
+            }
+            Line("");
         }
 
         // ---------- 1. 注册表 ----------

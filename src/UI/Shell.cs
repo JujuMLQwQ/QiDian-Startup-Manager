@@ -1677,6 +1677,12 @@ namespace QiDian
                 if (v && !Priv.CanLocal && !Priv.BrokerUp()) AutoBroker();
                 SetStatus(I18n.T(v ? "已开启自动启用提权代理" : "已关闭自动启用提权代理"));
             });
+            Chk("SetShowAllServices", st.ShowAllServices, v =>
+            {
+                st.ShowAllServices = v; st.Save();
+                SetStatus(I18n.T("显示全部服务") + " · " + I18n.T(v ? "已启用" : "已禁用"));
+                StartScan();   // 默认视图与全量视图条目数不同，立即重扫一次
+            });
 
             for (int i = 0; i < I18n.Codes.Length; i++)
             {
@@ -1726,6 +1732,7 @@ namespace QiDian
             SetChk("SetStartHidden", st.AutoStartHidden);
             SetChk("SetAnimate", st.Animate);
             SetChk("SetAutoBroker", st.AutoBroker);
+            SetChk("SetShowAllServices", st.ShowAllServices);
             // 跟随系统时手动主题开关无意义；未开自启时“隐藏到托盘”也没有落点
             DimRow(Find<CheckBox>("SetDark"), !st.FollowSystemTheme);
             // 提权统一交给侧栏那张卡片，设置页不再有「管理员常驻」开关；

@@ -20,6 +20,7 @@ namespace QiDian
         public bool AdvancedMenu = true;     // 右键菜单里的高级功能
         public bool FollowSystemTheme;       // 深浅色跟随系统
         public bool LogAutoScroll = true;    // 日志页自动滚到最新
+        public bool ShowAllServices;         // 服务来源显示全量（含手动 / 触发启动 / 已禁用），默认只看开机自启
         public bool CheckUpdate = true;      // 启动时静默检查一次新版本
         public int UpdateHours = 6;          // 自动检查间隔（小时）：6 / 12 / 24
         public string LastUpdateCheck = "";  // 上次检查的时刻 yyyy-MM-dd HH:mm
