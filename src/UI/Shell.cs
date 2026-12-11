@@ -36,6 +36,7 @@ namespace QiDian
         string _viewSig = "";     // 当前列表的成员签名：成员没变就不重建，免得整列表闪一次
         string _search = "";
         TextBlock _empty;
+        DispatcherTimer _uptimeTimer;  // 系统运行时长卡每秒走一次，只在兜底模式下改文本
         public bool DarkTheme { get { return Settings.Current.Dark; } }
         public event Action ScanCompleted;
 
@@ -135,7 +136,8 @@ namespace QiDian
             _empty.FontSize = 13;
             _empty.Foreground = Theme.TextMuted;
             _empty.HorizontalAlignment = HorizontalAlignment.Center;
-            _empty.Margin = new Thickness(0, 40, 0, 0);
+            // 空态提示放在列表区正中：以前挂在顶部再留 40px 上边距，看起来像孤零零偏低的一行
+            _empty.VerticalAlignment = VerticalAlignment.Center;
             _empty.Visibility = Visibility.Collapsed;
             var host = list.Parent as Panel;
             if (host != null) host.Children.Add(_empty);
@@ -235,14 +237,21 @@ namespace QiDian
             BindStat("StatReg", 0); BindStat("StatFolder", 1); BindStat("StatTask", 2); BindStat("StatHosted", 3);
             BindStat("StatService", 4);
 
-            // 第五张卡：上次开机耗时。启动时后台向提权代理要一次，点一下可以重新要。
+            // 第六张卡：有开机耗时记录就显示它，没有就显示系统运行时长（可点卡片切换时分秒 / 天数）。
+            // 点一下同时向提权代理再要一次开机耗时，切样式和刷新互不干扰。
             var bootCard = Find<Border>("StatBoot");
             if (bootCard != null) bootCard.MouseLeftButtonUp += (s, e) =>
             {
+                Settings.Current.UptimeMode = Settings.Current.UptimeMode == 1 ? 0 : 1;
+                Settings.Current.Save();
                 UpdateBootCard();
                 BootStats.RefreshAsync(delegate () { Ui(delegate { UpdateBootCard(); }); });
             };
             UpdateBootCard();
+            // 精确到秒的时钟要真的会走：每秒只改一个 TextBlock 的文本，不重扫、不重排其它控件
+            _uptimeTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
+            _uptimeTimer.Tick += (s, e) => TickUptime();
+            _uptimeTimer.Start();
             t0 = Prof.Span("Init 统计卡与导航", t0);
 
             // 这一段以前全在 UI 线程上跑：Priv.BrokerUp() 等命名管道最多 400 ms，
@@ -953,7 +962,8 @@ namespace QiDian
             var label = Find<TextBlock>("StatBootLabel");
             // 兜底值取的是系统自本次开机以来的时长（GetTickCount64），不是启点自己的运行时长，标签要写清楚
             if (label != null) label.Text = I18n.T(hasBoot ? "上次开机" : "系统已运行");
-            tb.Text = hasBoot ? BootStats.Text : BootStats.UptimeText;
+            double up = BootStats.UptimeSeconds();
+            tb.Text = hasBoot ? BootStats.Text : BootStats.FormatUptime(up, Settings.Current.UptimeMode);
             var card = Find<Border>("StatBoot");
             if (card == null) return;
             string tip = hasBoot
@@ -961,7 +971,22 @@ namespace QiDian
                 : I18n.T("系统没有记录开机耗时（诊断-性能日志未启用），这里显示的是系统自本次开机以来的运行时长，不是启点自身的运行时长；点一下重新读取");
             var at = BootStats.LastBootAt;
             if (at.HasValue) tip = tip + "\n" + at.Value.ToString("yyyy-MM-dd HH:mm:ss");
+            if (!hasBoot)
+            {
+                tip += "\n" + BootStats.UptimeDetail(up);
+                tip += "\n" + I18n.T(Settings.Current.UptimeMode == 1 ? "点一下切换为时分秒" : "点一下切换为天数显示");
+            }
             card.ToolTip = tip;
+        }
+
+        /// <summary>精确到秒的时钟每秒走一格：只改文本，不重建卡片、不碰列表。</summary>
+        void TickUptime()
+        {
+            if (_win == null || !_win.IsLoaded || BootStats.HasBootTime) return;
+            var tb = Find<TextBlock>("StatBootN");
+            if (tb == null) return;
+            string s = BootStats.FormatUptime(BootStats.UptimeSeconds(), Settings.Current.UptimeMode);
+            if (tb.Text != s) tb.Text = s;
         }
 
         void Apply(ScanResult r)

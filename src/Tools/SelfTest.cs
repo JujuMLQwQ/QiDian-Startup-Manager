@@ -201,6 +201,14 @@ namespace QiDian
             var sk1 = new StartupEntry { Kind = SourceKind.Registry, Hive = "HKCU", RegKey = "K", RegValue = "N" };
             var sk2 = new StartupEntry { Kind = SourceKind.Registry, Hive = "HKLM", RegKey = "K", RegValue = "N" };
             Check(Snapshot.Key(sk1) != Snapshot.Key(sk2), "HKCU / HKLM 同名项还原键不混淆", "两种作用域被当成同一项");
+
+            // —— 「系统已运行」卡：时分秒 / 天数两种样式 ——
+            Check(BootStats.FormatUptime(0, 0) == "00:00:00", "运行时长零值显示 00:00:00", "FormatUptime 零值=" + BootStats.FormatUptime(0, 0));
+            Check(BootStats.FormatUptime(3661, 0) == "01:01:01", "运行时长精确到时分秒", "FormatUptime(3661)=" + BootStats.FormatUptime(3661, 0));
+            Check(BootStats.FormatUptime(90061, 0) == "25:01:01", "超过一天小时数不回绕", "FormatUptime(90061)=" + BootStats.FormatUptime(90061, 0));
+            Check(BootStats.FormatUptime(-5, 0) == "00:00:00", "负数运行时长钳到零", "FormatUptime 接受了负数");
+            string dayText = BootStats.FormatUptime(172800, 1);
+            Check(dayText.StartsWith("2") && dayText.EndsWith(I18n.T("天")), "天数样式带单位且按天取整", "天数样式=" + dayText);
         }
 
         // ---------- 0.7 启动项快照（只读闭环，绝不真的还原） ----------

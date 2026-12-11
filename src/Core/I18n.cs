@@ -1010,6 +1010,10 @@ namespace QiDian
             // —— 侧栏权限卡的短说明（窄栏只放得下一两行，完整说明留在设置页与 ToolTip） ——
             A("启用后可管理 HKLM 与任务计划", "Enables managing HKLM entries and tasks", "有効にすると HKLM とタスクを管理できます", "활성화하면 HKLM 및 작업을 관리합니다", "Позволит управлять HKLM и задачами");
             A("登录任务参数过旧，启用时自动重建", "Logon task outdated; rebuilt on enable", "ログオン タスクが古く、有効化時に再作成されます", "로그온 작업이 오래되어 활성화 시 재생성합니다", "Задача входа устарела — пересоздаётся при включении");
+
+            // —— 「系统已运行」卡：点击在时分秒 / 天数之间切换 ——
+            A("点一下切换为天数显示", "Click to switch to days", "クリックで日数表示に切り替え", "클릭하면 일수 표시로 전환", "Нажмите для показа в днях");
+            A("点一下切换为时分秒", "Click to switch to hours:minutes:seconds", "クリックで時分秒表示に切り替え", "클릭하면 시:분:초 표시로 전환", "Нажмите для показа ч:м:с");
         }
 
         public static int Index { get { int i = Array.IndexOf(Codes, Lang); return i < 0 ? 0 : i; } }

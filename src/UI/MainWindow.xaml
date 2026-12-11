@@ -548,6 +548,9 @@
       <Setter Property="FontSize" Value="12"/>
       <Setter Property="Margin" Value="0,0,8,0"/>
       <Setter Property="Cursor" Value="Hand"/>
+      <!-- 与 Chip 同一规格：30px 高、垂直居中，日志筛选行的胶囊 / 搜索框 / 按钮才不会高低不齐 -->
+      <Setter Property="Height" Value="30"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="RadioButton">
@@ -827,11 +830,11 @@
                 <StackPanel Orientation="Horizontal">
                   <TextBlock x:Name="BatchText" FontSize="11.5" Foreground="{DynamicResource TextBrush}"
                              VerticalAlignment="Center" MaxWidth="360" TextTrimming="CharacterEllipsis"/>
-                  <Button x:Name="BtnBatchOn" Style="{StaticResource RowBtn}" Content="全部启用" Margin="10,0,0,0" Padding="10,3" FontSize="11.5"/>
-                  <Button x:Name="BtnBatchOff" Style="{StaticResource RowBtn}" Content="全部禁用" Margin="6,0,0,0" Padding="10,3" FontSize="11.5"/>
-                  <Button x:Name="BtnBatchClear" Style="{StaticResource RowBtn}" Content="取消选择" Margin="6,0,0,0" Padding="10,3" FontSize="11.5"/>
-                  <Button x:Name="BtnGroupOn" Style="{StaticResource RowBtn}" Content="启用整组" Margin="10,0,0,0" Padding="10,3" FontSize="11.5" Visibility="Collapsed"/>
-                  <Button x:Name="BtnGroupOff" Style="{StaticResource RowBtn}" Content="禁用整组" Margin="6,0,0,0" Padding="10,3" FontSize="11.5" Visibility="Collapsed"/>
+                  <Button x:Name="BtnBatchOn" Style="{StaticResource RowBtn}" Content="全部启用" Margin="10,0,0,0" Padding="10,4" FontSize="11.5"/>
+                  <Button x:Name="BtnBatchOff" Style="{StaticResource RowBtn}" Content="全部禁用" Margin="6,0,0,0" Padding="10,4" FontSize="11.5"/>
+                  <Button x:Name="BtnBatchClear" Style="{StaticResource RowBtn}" Content="取消选择" Margin="6,0,0,0" Padding="10,4" FontSize="11.5"/>
+                  <Button x:Name="BtnGroupOn" Style="{StaticResource RowBtn}" Content="启用整组" Margin="10,0,0,0" Padding="10,4" FontSize="11.5" Visibility="Collapsed"/>
+                  <Button x:Name="BtnGroupOff" Style="{StaticResource RowBtn}" Content="禁用整组" Margin="6,0,0,0" Padding="10,4" FontSize="11.5" Visibility="Collapsed"/>
                 </StackPanel>
               </Border>
 
@@ -985,20 +988,21 @@
             <RowDefinition Height="*"/>
           </Grid.RowDefinitions>
           <Grid Grid.Row="0" Margin="2,4,0,14">
+            <!-- 与编辑器 / 详情页同一套头部：返回按钮在左、标题在右、间距与边距完全一致 -->
             <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*"/>
               <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
-            <StackPanel>
-              <TextBlock Text="设置" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
-              <TextBlock Text="偏好设置立即生效，不需要点保存" FontSize="12" Foreground="{DynamicResource MutedBrush}" Margin="0,5,0,0"/>
-            </StackPanel>
-            <Button x:Name="BtnSettingsBack" Grid.Column="1" Style="{StaticResource RowBtn}" Padding="10,6" VerticalAlignment="Top" Margin="0,4,0,0">
+            <Button x:Name="BtnSettingsBack" Grid.Column="0" Style="{StaticResource RowBtn}" Padding="10,6" VerticalAlignment="Top" Margin="0,2,12,0">
               <StackPanel Orientation="Horizontal">
                 <Path Style="{StaticResource IcoStroke}" Data="{StaticResource IcoBack}" Width="13" Height="13"/>
                 <TextBlock Style="{StaticResource IcoLabel}" Text="返回列表"/>
               </StackPanel>
             </Button>
+            <StackPanel Grid.Column="1">
+              <TextBlock Text="设置" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
+              <TextBlock Text="偏好设置立即生效，不需要点保存" FontSize="12" Foreground="{DynamicResource MutedBrush}" Margin="0,5,0,0"/>
+            </StackPanel>
           </Grid>
           <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
             <StackPanel Margin="0,0,0,8">
@@ -1247,7 +1251,7 @@
                       </StackPanel>
                     </StackPanel>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="16,0,0,0">
-                      <Button x:Name="BtnCheckUpdate" Style="{StaticResource GhostBtn}" Content="检查更新" Padding="12,5" HorizontalAlignment="Right"/>
+                      <Button x:Name="BtnCheckUpdate" Style="{StaticResource GhostBtn}" Content="检查更新" HorizontalAlignment="Right"/>
                       <TextBlock x:Name="UpdAboutState" Text="" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,6,0,0" HorizontalAlignment="Right" TextAlignment="Right"/>
                     </StackPanel>
                   </Grid>
@@ -1347,7 +1351,7 @@
           <Border Grid.Row="2" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Margin="0,6,0,0" Padding="0,12,0,14">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
               <Button x:Name="BtnEditorCancel" Style="{StaticResource GhostBtn}" Content="取消"/>
-              <Button x:Name="BtnEditorSave" Style="{StaticResource PrimaryBtn}" Content="保存修改" Margin="10,0,0,0"/>
+              <Button x:Name="BtnEditorSave" Style="{StaticResource PrimaryBtn}" Content="保存修改" Margin="8,0,0,0"/>
             </StackPanel>
           </Border>
         </Grid>
@@ -1387,7 +1391,8 @@
               <Button x:Name="BtnDetailLocate" Style="{StaticResource GhostBtn}" Content="打开所在位置" Margin="8,0,0,0"/>
               <Button x:Name="BtnDetailEdit" Style="{StaticResource GhostBtn}" Content="编辑" Margin="8,0,0,0"/>
               <Button x:Name="BtnDetailDelete" Style="{StaticResource GhostBtn}" Content="删除" Margin="8,0,0,0"/>
-              <Button x:Name="BtnDetailClose" Style="{StaticResource PrimaryBtn}" Content="关闭" Margin="8,0,0,0"/>
+              <!-- 「关闭」与编辑器的「取消」是同一类收尾动作，同样用次要按钮；主色只留给真正的提交 -->
+              <Button x:Name="BtnDetailClose" Style="{StaticResource GhostBtn}" Content="关闭" Margin="8,0,0,0"/>
             </StackPanel>
           </Border>
         </Grid>
@@ -1447,7 +1452,8 @@
               <!-- MinWidth 给五语最长计数留余量：en 的 "7 entries" / ru 的 "7 записей" 曾被 Grid 挤掉 4 px -->
               <TextBlock x:Name="LogCount" Text="" FontSize="11" Margin="12,0,10,0" MinWidth="64" FontFamily="{StaticResource FontMono}"
                          Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
-              <Button x:Name="BtnLogFollow" Style="{StaticResource GhostBtn}" Content="跟随最新" FontSize="11.5" Padding="10,4"/>
+              <!-- 筛选行属于紧凑区域，与批量条一致用 RowBtn 的小号变体，不用页面底栏那套大按钮 -->
+              <Button x:Name="BtnLogFollow" Style="{StaticResource RowBtn}" Content="跟随最新" FontSize="11.5" Padding="10,4"/>
             </StackPanel>
           </Grid>
 

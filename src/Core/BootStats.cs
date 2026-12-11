@@ -46,20 +46,51 @@ namespace QiDian
         /// <summary>系统是否留下了开机耗时的记录；没有就只能显示本次已运行时长。</summary>
         public static bool HasBootTime { get { return LastBootSeconds > 0; } }
 
-        /// <summary>兜底显示：这次开机到现在运行了多久。</summary>
+        /// <summary>兜底显示：这次开机到现在运行了多久（默认按精确时分秒）。</summary>
         public static string UptimeText
         {
-            get
-            {
-                double s = UptimeSeconds();
-                if (s < 60) return I18n.T("刚刚");
-                if (s < 3600) return Math.Round(s / 60).ToString("0") + " " + I18n.T("分钟");
-                if (s < 86400) return (s / 3600).ToString("0.#") + " " + I18n.T("小时");
-                return (s / 86400).ToString("0.#") + " " + I18n.T("天");
-            }
+            get { return FormatUptime(UptimeSeconds(), 0); }
         }
 
-        static double UptimeSeconds()
+        /// <summary>
+        /// 运行时长的两种样式，纯函数便于自检：
+        /// mode 0 = 精确到秒的 HH:MM:SS（定宽补零，切换语言也不会把统计卡挤歪）；
+        /// mode 1 = 只看到天，例如 3.2 d / 3.2 天。
+        /// </summary>
+        public static string FormatUptime(double seconds, int mode)
+        {
+            if (seconds < 0) seconds = 0;
+            long t = (long)seconds;
+            if (mode == 1)
+            {
+                double d = seconds / 86400.0;
+                return d.ToString(d < 10 ? "0.0" : "0.#", CultureInfo.CurrentCulture) + " " + I18n.T("天");
+            }
+            long hh = t / 3600;
+            int mm = (int)((t % 3600) / 60);
+            int ss = (int)(t % 60);
+            return hh.ToString("00", CultureInfo.InvariantCulture) + ":"
+                 + mm.ToString("00", CultureInfo.InvariantCulture) + ":"
+                 + ss.ToString("00", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>给悬停提示用的完整口径：X 天 X 小时 X 分 X 秒。</summary>
+        public static string UptimeDetail(double seconds)
+        {
+            if (seconds < 0) seconds = 0;
+            long t = (long)seconds;
+            long d = t / 86400;
+            long hh = (t % 86400) / 3600;
+            long mm = (t % 3600) / 60;
+            long ss = t % 60;
+            string s = "";
+            if (d > 0) s += d + " " + I18n.T("天") + " ";
+            if (d > 0 || hh > 0) s += hh + " " + I18n.T("小时") + " ";
+            if (d > 0 || hh > 0 || mm > 0) s += mm + " " + I18n.T("分钟") + " ";
+            return s + ss + " " + I18n.T("秒");
+        }
+
+        public static double UptimeSeconds()
         {
             try { return GetTickCount64() / 1000.0; }
             catch { return Environment.TickCount / 1000.0; }

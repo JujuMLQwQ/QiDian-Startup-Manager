@@ -34,14 +34,14 @@ namespace QiDian
         static readonly Dictionary<string, Style> _cache = new Dictionary<string, Style>();
         public static void ResetStyles() { _cache.Clear(); }
 
-        static Style BtnStyle(string bg, string fg, string bd)
+        static Style BtnStyle(string bg, string fg, string bd, string padding)
         {
-            string key = "b|" + bg + fg + bd;
+            string key = "b|" + bg + fg + bd + padding;
             return Cached(key, () =>
             {
                 string x = @"<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Button'>
 <Setter Property='Background' Value='" + bg + @"'/><Setter Property='Foreground' Value='" + fg + @"'/>
-<Setter Property='FontSize' Value='12.5'/><Setter Property='Padding' Value='16,8'/><Setter Property='Cursor' Value='Hand'/>
+<Setter Property='FontSize' Value='13'/><Setter Property='Padding' Value='" + padding + @"'/><Setter Property='Cursor' Value='Hand'/>
 <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
 <Border x:Name='bd' Background='{TemplateBinding Background}' CornerRadius='8' BorderBrush='" + bd + @"' BorderThickness='1' Padding='{TemplateBinding Padding}'>
 <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>
@@ -77,9 +77,10 @@ namespace QiDian
         {
             var b = new Button();
             b.Content = text;
-            if (kind == 0) b.Style = BtnStyle(Hex(Theme.Accent), "#FFFFFF", Hex(Theme.Accent));
-            else if (kind == 2) b.Style = BtnStyle(Hex(Theme.CardHover), Hex(Theme.RiskHigh), Hex(Theme.CardHover));
-            else b.Style = BtnStyle("Transparent", Hex(Theme.TextSub), Hex(Theme.Border));
+            // 与主窗口的 PrimaryBtn / GhostBtn 保持同一套字号与内边距：主操作 16,8、次要 12,7
+            if (kind == 0) b.Style = BtnStyle(Hex(Theme.Accent), "#FFFFFF", Hex(Theme.Accent), "16,8");
+            else if (kind == 2) b.Style = BtnStyle(Hex(Theme.CardHover), Hex(Theme.RiskHigh), Hex(Theme.CardHover), "16,8");
+            else b.Style = BtnStyle("Transparent", Hex(Theme.TextSub), Hex(Theme.Border), "12,7");
             b.Margin = new Thickness(8, 0, 0, 0);
             if (click != null) b.Click += (s, e) => { try { click(); } catch (Exception ex) { AppPaths.Log(ex, "对话框"); } };
             return b;

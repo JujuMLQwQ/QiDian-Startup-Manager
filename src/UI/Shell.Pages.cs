@@ -137,11 +137,11 @@ namespace QiDian
 
         Button SmallButton(string text, Action click, bool primary)
         {
+            // 不再在这里另写一套尺寸：完全沿用 XAML 的 PrimaryBtn / GhostBtn，
+            // 页面里代码生成的按钮和 XAML 里的同级按钮才不会高矮胖瘦不一样
             var b = new Button
             {
                 Content = I18n.T(text),
-                Padding = new Thickness(12, 6, 12, 6),
-                FontSize = 12,
                 Cursor = Cursors.Hand
             };
             var st = _win.TryFindResource(primary ? "PrimaryBtn" : "GhostBtn") as Style;
