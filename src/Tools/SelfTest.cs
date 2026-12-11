@@ -56,8 +56,6 @@ namespace QiDian
             Check(UpdateChecker.DueToday(DateTime.Now.ToString("yyyy-MM-dd")) == false, "今天已经查过就不再查", "DueToday 对今天返回 true");
             Check(UpdateChecker.DueToday("") == true, "从未查过时会查一次", "DueToday 对空值返回 false");
             Check(UpdateChecker.Due("", 6) == true, "按间隔判断时没查过也该查", "Due 对空值返回 false");
-            Check(BootHistory.Keep >= 8, "启动耗时历史至少保留 8 条", "Keep 小于折线需要的点数");
-            Check(BootHistory.Load(8) != null, "启动耗时历史能读出列表", "BootHistory.Load 返回 null");
         }
 
         // ---------- 1. 注册表 ----------

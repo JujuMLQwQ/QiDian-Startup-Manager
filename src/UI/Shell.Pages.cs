@@ -1297,7 +1297,7 @@ namespace QiDian
             host.Children.Clear();
             var lines = ReadLogLines(400);
             var all = new List<LogEntry>();
-            for (int i = lines.Count - 1; i >= 0; i--) all.Add(ParseLog(lines[i]));   // 新的在上
+            for (int i = 0; i < lines.Count; i++) all.Add(ParseLog(lines[i]));   // 旧在上、新在下：打开就停在最新的那几行
 
             var shown = new List<LogEntry>();
             string q = (_logQuery ?? "").Trim();
@@ -1385,7 +1385,7 @@ namespace QiDian
             if (Settings.Current.LogAutoScroll)
             {
                 var sv = Find<ScrollViewer>("LogScroll");
-                if (sv != null) sv.Dispatcher.BeginInvoke(new Action(() => sv.ScrollToTop()), System.Windows.Threading.DispatcherPriority.Background);
+                if (sv != null) sv.Dispatcher.BeginInvoke(new Action(() => sv.ScrollToEnd()), System.Windows.Threading.DispatcherPriority.Background);
             }
         }
     }

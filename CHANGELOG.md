@@ -4,6 +4,14 @@
 
 ---
 
+## v1.12.1 胶囊定高、日志顺序与去掉折线
+
+- **筛选胶囊定高**：`Chip` 样式加 `Height="30"` 与 `VerticalAlignment="Center"`。它原本不设高度，`RadioButton` 默认 `Stretch`，进「软件托管」页时那一排被父容器拉到 49 px（其它页 29 px）。
+- **日志页顺序**：`BuildLogPage` 改成按文件原序填充（旧在上、新在下），自动滚动从 `ScrollToTop` 改为 `ScrollToEnd`，打开就停在最新一行。
+- **列表底部留白**：`EntryList` 的 `Padding` 由 `0,0,0,10` 收到 `0,0,0,4`。
+- **去掉启动耗时折线**：移除 `RenderBootSpark` / `BootTrend` / `RecordBootTime`，同时删掉 `src/Core/BootHistory.cs`、`BootStats.RecentSeconds` 与 `boots.txt`；项目状态改在 README 顶部用 GitHub 徽章与仓库卡片展示。
+- **README 收敛**：更新说明只保留最新两版（v1.12.1 / v1.12.0），更早的变化统一留在本文件。
+
 ## v1.12.0 启动耗时趋势、托管分类色与全量复核
 
 - **主界面多了启动耗时折线**：统计卡最后一张右侧是一条约 120×30 的自绘折线（`Polyline` + 渐变面积 + 末点圆点，纯 WPF，不引图表库），画的是最近 8 次「进程启动到首屏能点」的毫秒数；攒不够两次时退回系统「诊断-性能」日志的开机耗时，再不够才显示一条横杠。

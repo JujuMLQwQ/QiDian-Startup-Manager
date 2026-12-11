@@ -271,6 +271,8 @@
       <Setter Property="FontSize" Value="12"/>
       <Setter Property="Margin" Value="0,0,8,0"/>
       <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Height" Value="30"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="RadioButton">
@@ -769,23 +771,11 @@
               </StackPanel>
             </Border>
             <Border x:Name="StatBoot" Background="{DynamicResource CardBrush}" CornerRadius="10" Padding="14,10" Cursor="Hand">
-              <Grid>
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="Auto"/>
-                  <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <Grid.RowDefinitions>
-                  <RowDefinition Height="Auto"/>
-                  <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
-                <TextBlock Grid.Row="0" Grid.Column="0" x:Name="StatBootLabel" Text="上次开机" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
-                <TextBlock Grid.Row="0" Grid.Column="1" Text="启动耗时趋势" FontSize="10" Foreground="{DynamicResource MutedBrush}"
-                           HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,2,0"/>
-                <TextBlock Grid.Row="1" Grid.Column="0" x:Name="StatBootN" Text="—" FontSize="22" FontWeight="Bold"
+              <StackPanel>
+                <TextBlock x:Name="StatBootLabel" Text="上次开机" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
+                <TextBlock x:Name="StatBootN" Text="—" FontSize="22" FontWeight="Bold"
                            Foreground="{DynamicResource TextBrush}" Margin="0,2,0,0"/>
-                <Canvas x:Name="BootSpark" Grid.Row="1" Grid.Column="1" Height="30" MinWidth="56" Margin="10,2,0,0"
-                        VerticalAlignment="Center" Background="Transparent" ClipToBounds="True"/>
-              </Grid>
+              </StackPanel>
             </Border>
           </UniformGrid>
 
@@ -795,7 +785,7 @@
               <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
 
               <!-- 筛选胶囊 -->
-              <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,10">
+              <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,10" VerticalAlignment="Top">
                 <RadioButton x:Name="ChipAll" Style="{StaticResource Chip}" GroupName="chip" Content="全部状态" IsChecked="True"/>
                 <RadioButton x:Name="ChipOn" Style="{StaticResource Chip}" GroupName="chip" Content="已启用"/>
                 <RadioButton x:Name="ChipOff" Style="{StaticResource Chip}" GroupName="chip" Content="已禁用"/>
@@ -812,7 +802,7 @@
                        ScrollViewer.CanContentScroll="True"
                        VirtualizingStackPanel.IsVirtualizing="True"
                        VirtualizingStackPanel.VirtualizationMode="Recycling"
-                       Padding="0,0,0,10">
+                       Padding="0,0,0,4">
                 <ListBox.ItemTemplate>
                   <DataTemplate>
                     <Border x:Name="card" Background="{DynamicResource CardBrush}" CornerRadius="10"

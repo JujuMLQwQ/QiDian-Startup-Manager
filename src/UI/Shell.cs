@@ -577,7 +577,6 @@ namespace QiDian
             var splash = Find<Grid>("Splash");
             if (splash == null) return;
             AppPaths.Log("启动遮罩 " + _splashClock.ElapsedMilliseconds + " ms");
-            RecordBootTime();
             if (!Settings.Current.Animate) { splash.Visibility = Visibility.Collapsed; return; }
             var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(260))
             { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } };
@@ -718,7 +717,6 @@ namespace QiDian
             if (_page == 1) SyncSettingsPage();
             if (_page == 3) BuildLogPage();
             SyncTitleIcons();
-            RenderBootSpark();   // 折线是用代码画的，换主题得按新画刷重画
         }
 
         /// <summary>
@@ -914,101 +912,6 @@ namespace QiDian
             var at = BootStats.LastBootAt;
             if (at.HasValue) tip = tip + "\n" + at.Value.ToString("yyyy-MM-dd HH:mm:ss");
             card.ToolTip = tip;
-            RenderBootSpark();
-        }
-
-        /// <summary>
-        /// 统计卡右侧那条开机耗时折线：纯 WPF 自绘。项目是 csc 直编、便携版是单 exe，
-        /// 为一个 sparkline 带第三方图表库出去不划算。开机记录不足两次就只显示一条横杠。
-        /// </summary>
-        void RenderBootSpark()
-        {
-            var cv = Find<Canvas>("BootSpark");
-            if (cv == null) return;
-            if (!(cv.Tag is bool))
-            {
-                cv.Tag = true;   // 首次：宽度要等布局出来，挂一次尺寸变化再补画
-                cv.SizeChanged += (s, e) => RenderBootSpark();
-                _win.Dispatcher.BeginInvoke(new Action(RenderBootSpark), DispatcherPriority.Loaded);
-            }
-            cv.Children.Clear();
-            List<double> pts = BootTrend();
-            if (pts.Count < 2)
-            {
-                var dash = new TextBlock { Text = "—", FontSize = 11, Foreground = Theme.TextMuted };
-                Canvas.SetLeft(dash, 2);
-                Canvas.SetTop(dash, 13);
-                cv.Children.Add(dash);
-                return;
-            }
-            double w = cv.ActualWidth >= 8 ? cv.ActualWidth : 120;
-            double h = cv.ActualHeight >= 8 ? cv.ActualHeight : 40;
-            double min = pts.Min(), max = pts.Max();
-            double span = max - min;
-            // 差异只有几十毫秒时别铺满全高，不然一条 620~660 ms 的曲线看着像过山车
-            if (span < max * 0.12)
-            {
-                double mid = (min + max) / 2;
-                double half = Math.Max(span * 1.5, max * 0.06);
-                min = mid - half;
-                max = mid + half;
-            }
-            const double padX = 3;
-            const double padY = 4;
-            var g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-            Color ac = Theme.Accent.Color;
-            g.GradientStops.Add(new GradientStop(Color.FromArgb(88, ac.R, ac.G, ac.B), 0));
-            g.GradientStops.Add(new GradientStop(Color.FromArgb(2, ac.R, ac.G, ac.B), 1));
-            var line = new Polyline { Stroke = Theme.Accent, StrokeThickness = 1.4, StrokeLineJoin = PenLineJoin.Round };
-            var area = new Polygon { Fill = g };
-            for (int i = 0; i < pts.Count; i++)
-            {
-                double x = padX + (w - padX * 2) * i / (pts.Count - 1);
-                double y = h - padY - (h - padY * 2) * (pts[i] - min) / (max - min);
-                line.Points.Add(new Point(x, y));
-                area.Points.Add(new Point(x, y));
-                if (i == pts.Count - 1)
-                {
-                    var dot = new Ellipse { Width = 4.5, Height = 4.5, Fill = Theme.Success };
-                    Canvas.SetLeft(dot, x - 2.25);
-                    Canvas.SetTop(dot, y - 2.25);
-                    cv.Children.Add(dot);
-                }
-            }
-            area.Points.Add(new Point(padX + (w - padX * 2), h - padY));
-            area.Points.Add(new Point(padX, h - padY));
-            cv.Children.Insert(0, area);
-            cv.Children.Insert(1, line);
-            cv.ToolTip = pts[pts.Count - 1].ToString("0.0") + " " + I18n.T("秒") + " · " + I18n.T("最近") + " " + pts.Count + " " + I18n.T("次启动");
-        }
-
-        /// <summary>最近几次启动耗时（秒，旧到新）。历史存在 boots.txt：多个进程各有 Settings 快照，塞进设置会被互相覆盖。</summary>
-        List<double> BootTrend()
-        {
-            var list = new List<double>();
-            foreach (int ms in BootHistory.Load(8)) list.Add(ms / 1000.0);
-            if (list.Count < 2) list = BootStats.RecentSeconds(8);   // 头几次还没攒够，借系统开机日志顶上
-            return list;
-        }
-
-        bool _bootRecorded;
-
-        /// <summary>把这次「进程启动到首屏能点」的毫秒数记进设置，最多留 12 次。</summary>
-        void RecordBootTime()
-        {
-            if (_bootRecorded) return;
-            _bootRecorded = true;
-            if (Environment.GetEnvironmentVariable("QIDIAN_EXE_OVERRIDE") != null) return;   // 探针进程不记
-            foreach (var a in Environment.GetCommandLineArgs()) if (a == "--shot") return;    // 截图模式不记
-            try
-            {
-                long ms = Prof.Now;
-                if (ms <= 0 || ms > 120000) return;   // 挂在调试器里那种不算
-                BootHistory.Add((int)ms);
-                AppPaths.Log("启动耗时记入趋势：" + ms + " ms");
-                RenderBootSpark();
-            }
-            catch (Exception ex) { AppPaths.Log("记录启动耗时失败：" + ex.Message); }
         }
 
         void Apply(ScanResult r)
@@ -1900,11 +1803,17 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.12.1", new string[]
+            {
+                I18n.T("筛选胶囊固定成 30 px 高：进「软件托管」页时不会再被拉高一截，五处筛选条现在一样高"),
+                I18n.T("日志页改成旧在上、新在下，打开就停在最新一行；关掉设置里的自动滚动才保持原位"),
+                I18n.T("列表底部留白收紧，滚到最后一行不再拖着一段空白"),
+                I18n.T("去掉统计卡上的启动耗时折线（数据与文件一并移除），改在 README 用 GitHub 徽章和仓库卡片展示项目状态"),
+                I18n.T("README 的更新说明只保留最新两版，更早的变化统一留在 CHANGELOG")
+            });
             AddLog(host, "v1.12.0", new string[]
             {
-                I18n.T("统计卡加了启动耗时趋势：最近 8 次启动到首屏可点的毫秒数，用 Polyline 现画，不依赖任何图表库"),
                 I18n.T("「软件托管」补了自己的分类色（紫色），统计卡数字和行内徽章不再借用警示橙"),
-                I18n.T("启动历史单独存成数据目录下的 boots.txt：设置文件会被主窗口、托盘和提权代理互相覆盖，只留最后一条"),
                 I18n.T("日志页的筛选胶囊与主列表统一了圆角、字号和间距"),
                 I18n.T("全量复核：编译零警告，五语界面无对齐偏差、无竖向裁剪")
             });

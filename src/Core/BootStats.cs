@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics.Eventing.Reader;
 using System.Globalization;
 using System.Xml;
@@ -64,49 +63,7 @@ namespace QiDian
         [System.Runtime.InteropServices.DllImport("kernel32.dll")]
         static extern ulong GetTickCount64();
 
-        public static void Refresh() { _loaded = false; _recent = null; }
-
-        static List<double> _recent;
-
-        /// <summary>最近几次开机的耗时（秒，从旧到新）。系统日志通常留着一二十条，够画一条趋势线。</summary>
-        public static List<double> RecentSeconds(int count)
-        {
-            if (count < 2) count = 2;
-            if (_recent == null) LoadRecent(Math.Max(count, 8));
-            var list = _recent ?? new List<double>();
-            if (list.Count <= count) return new List<double>(list);
-            return list.GetRange(list.Count - count, count);
-        }
-
-        static void LoadRecent(int count)
-        {
-            _recent = new List<double>();
-            try
-            {
-                var q = new EventLogQuery(Channel, PathType.LogName, "*[System[(EventID=100)]]");
-                q.ReverseDirection = true;   // 从新到旧读，再插到表头还原成旧到新
-                using (var reader = new EventLogReader(q))
-                {
-                    var tmp = new List<double>();
-                    for (int i = 0; i < count; i++)
-                    {
-                        var rec = reader.ReadEvent();
-                        if (rec == null) break;
-                        try
-                        {
-                            var doc = new XmlDocument();
-                            doc.LoadXml(rec.ToXml());
-                            double ms = Pick(doc, "BootTime");
-                            if (ms <= 0) ms = Pick(doc, "MainPathBootTime");
-                            if (ms > 0) tmp.Insert(0, ms / 1000.0);
-                        }
-                        finally { rec.Dispose(); }
-                    }
-                    _recent = tmp;
-                }
-            }
-            catch (Exception ex) { AppPaths.Log("读开机耗时趋势失败：" + ex.Message); }
-        }
+        public static void Refresh() { _loaded = false; }
 
         static void Load()
         {

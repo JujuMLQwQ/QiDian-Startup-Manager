@@ -2,7 +2,17 @@
 
 Windows 自启动项目的统一管理器。系统自带的启动位置很分散——注册表 Run 键、启动文件夹、任务计划的登录/开机触发——本程序把这三类全部收进同一个列表，并在其上增加**第四类起点：软件托管**（由启点自己的守护进程按你设定的延迟顺序拉起程序）。
 
-> 版本 1.12.0 · 单文件 exe · 无第三方依赖 · 支持 Windows 7 SP1 / 8 / 8.1 / 10 / 11 · 内置简体中文 / English / 日本語 / 한국어 / Русский
+> 版本 1.12.1 · 单文件 exe · 无第三方依赖 · 支持 Windows 7 SP1 / 8 / 8.1 / 10 / 11 · 内置简体中文 / English / 日本語 / 한국어 / Русский
+
+[![Release](https://img.shields.io/github/v/release/JujuMLQwQ/QiDian-Startup-Manager?color=7C5CFF&label=release)](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/JujuMLQwQ/QiDian-Startup-Manager/total?color=3BA55D&label=downloads)](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/releases)
+[![Stars](https://img.shields.io/github/stars/JujuMLQwQ/QiDian-Startup-Manager?color=F5A524&label=stars)](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/stargazers)
+[![License](https://img.shields.io/badge/license-MIT-2F81F7)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Windows%207%20%E2%86%92%2011-0078D4)](docs/%E5%85%BC%E5%AE%B9%E6%80%A7%E8%AF%B4%E6%98%8E.md)
+
+<a href="https://github.com/JujuMLQwQ/QiDian-Startup-Manager">
+  <img src="https://github-readme-stats.vercel.app/api/pin/?username=JujuMLQwQ&repo=QiDian-Startup-Manager&theme=tokyonight&hide_border=true&locale=cn" alt="QiDian Startup Manager" height="140"/>
+</a>
 
 ![主界面（深色 · 简体中文）](_probe/page_list.png)
 
@@ -40,14 +50,14 @@ WPF 自绘无边框窗口，深浅双主题运行时切换（不重启）：自�
 
 ## 更新
 
-当前 **v1.12.0**：主界面最后一张统计卡多了一条**启动耗时趋势**——纯 WPF 自绘的小折线，记着最近 8 次「进程启动到首屏能点」的毫秒数（历史写在数据目录的 `boots.txt`，不塞进设置文件：主窗口、托盘驻留和提权代理各有各的设置快照，谁后存谁覆盖）；「软件托管」这一类终于有了自己的分类色（紫色），统计卡、行内徽章不再借用警示橙，看着不像在报错；日志页的筛选胶囊与主列表统一了圆角、字号与间距。
+当前 **v1.12.1**：修掉四处细节——筛选胶囊定成 30 px 高，「软件托管」页那一排不再被拉到 49 px（其它页是 29 px）；日志页改成旧在上、新在下，打开就停在最新一行；列表底部留白收紧，最后一行不再拖一段空白；统计卡上的启动耗时折线按反馈去掉（数据文件一并移除），项目状态改在本页顶部用 GitHub 徽章与仓库卡片展示。
 
-上一版 **v1.11.2**：托盘菜单不再挂全局鼠标与键盘钩子。之前那两个 `SetWindowsHookEx` 低级钩子（`WH_MOUSE_LL` / `WH_KEYBOARD_LL`）会把系统里每一次鼠标移动都同步送进启点的消息循环，启点一忙（扫描启动项、页面布局）或者正在退出，整台机器的指针就会跟着顿一下；现在改成 60 ms 轮询按键状态，输入链路完全不经过本程序，退出路径实测收尾 1 ms。
+上一版 **v1.12.0**：「软件托管」这一类终于有了自己的分类色（紫色，`Theme.Accent3`），统计卡与行内徽章不再借用警示橙，看着不像在报错；日志页的筛选胶囊与主列表统一了圆角、字号与间距；全量复核后编译零警告、五语界面无对齐偏差。这一版的启动耗时折线已在 v1.12.1 移除。
 
 | 版本 | 主要变化 |
 | --- | --- |
-| v1.12.0 | 统计卡加启动耗时趋势折线；软件托管补齐专属分类色；日志胶囊与主列表统一 |
-| v1.11.2 | 托盘菜单改用轮询，撤掉全局鼠标/键盘钩子——退出与扫描时指针不再被拖住 |
+| v1.12.1 | 筛选胶囊定高 30 px；日志页旧在上新在下并停在最新；列表底部留白收紧；去掉统计卡折线，改 README 徽章 |
+| v1.12.0 | 软件托管补齐专属分类色；日志胶囊与主列表统一；全量复核零警告 |
 
 更早的版本变化见 [CHANGELOG.md](CHANGELOG.md)。
 
