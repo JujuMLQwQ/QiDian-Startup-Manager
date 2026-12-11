@@ -45,6 +45,13 @@ namespace QiDian
             chrome.CornerRadius = new CornerRadius(0);
             chrome.UseAeroCaptionButtons = false;
             WindowChrome.SetWindowChrome(_win, chrome);
+            // 必须在窗口第一次显示之前把系统圆角设好：以前挂在 DispatcherPriority.Loaded 上，
+            // 首帧已经按直角画出去，随后才被 DWM 切成圆角，看上去就是「先方后圆」那一下跳变。
+            ApplyCorner(_win);
+            ApplyWindowTransitions(Settings.Current.Animate);
+            // HWND 建好时再补一次；显示后的第一次激活也补一次，免得 DWM 在 ShowWindow 时把偏好丢掉
+            _win.SourceInitialized += (s, e) => ApplyCorner(_win);
+            _win.Activated += FirstActivateCorner;
             foreach (var n in new[] { "BtnTheme", "BtnMin", "BtnMax", "BtnClose" })
             {
                 var b = Find<Button>(n);
@@ -92,6 +99,7 @@ namespace QiDian
             var splashLogo = Find<ContentControl>("SplashLogo");
             if (splashLogo != null) splashLogo.Content = Logo.Icon(64);
             ApplyWindowChrome();
+            // 构造函数里已经设过圆角，这里只补一次（WindowChrome 重新应用后 DWM 有时要重设才生效）
             _win.Dispatcher.BeginInvoke(new Action(ApplyNativeCorner), DispatcherPriority.Loaded);
             _win.Dispatcher.BeginInvoke(new Action(delegate { ApplyWindowTransitions(Settings.Current.Animate); }), DispatcherPriority.Loaded);
             var aboutLogo = Find<ContentControl>("AboutLogo");
@@ -223,17 +231,39 @@ namespace QiDian
         [System.Runtime.InteropServices.DllImport("dwmapi.dll", PreserveSig = true)]
         static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
-        /// <summary>Win11 用系统圆角（DWMWA_WINDOW_CORNER_PREFERENCE），Win10 及更早保持直角。</summary>
-        void ApplyNativeCorner()
+        bool _cornerOnce;
+        void FirstActivateCorner(object s, EventArgs e)
         {
-            if (!OsInfo.IsWin11) return;
+            if (_cornerOnce) return;
+            _cornerOnce = true;
+            ApplyCorner(_win);
+            _win.Activated -= FirstActivateCorner;
+        }
+
+        /// <summary>Win11 用系统圆角（DWMWA_WINDOW_CORNER_PREFERENCE），Win10 及更早保持直角。</summary>
+        void ApplyNativeCorner() { ApplyCorner(_win); }
+
+        /// <summary>
+        /// 提前把窗口圆角偏好交给 DWM。取 Handle 会顺带创建 HWND，所以在 Show 之前调用也有效，
+        /// 首帧就是圆的；重复调用无害，主题切换或重设 WindowChrome 之后可以再调一次补上。
+        /// </summary>
+        static bool _cornerLogged;
+        public static void ApplyCorner(Window win)
+        {
+            // WindowInteropHelper.Handle 不会替你建窗口，未显示时返回 0；要首帧就圆必须先 EnsureHandle 把 HWND 建出来。
+            // DWMWA_WINDOW_CORNER_PREFERENCE 在 Win10 上是未知属性（返回错误码，无副作用），所以门限放宽到 Win10。
+            if (win == null || !OsInfo.IsWin10) return;
             try
             {
-                var helper = new System.Windows.Interop.WindowInteropHelper(_win);
-                IntPtr hwnd = helper.Handle;
+                IntPtr hwnd = new System.Windows.Interop.WindowInteropHelper(win).EnsureHandle();
                 if (hwnd == IntPtr.Zero) return;
                 int pref = 2; // DWMWCP_ROUND
-                DwmSetWindowAttribute(hwnd, 33, ref pref, sizeof(int));
+                int ret = DwmSetWindowAttribute(hwnd, 33, ref pref, sizeof(int));
+                if (!_cornerLogged)
+                {
+                    _cornerLogged = true;
+                    AppPaths.Log("系统圆角已应用 hwnd=" + hwnd + " ret=" + ret + (win.IsVisible ? "（窗口已显示）" : "（显示前）"));
+                }
             }
             catch (Exception ex) { AppPaths.Log(ex, "圆角"); }
         }
@@ -1516,6 +1546,13 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.8.1", new string[]
+            {
+                I18n.T("启动首帧就是圆角：圆角偏好改在窗口显示之前交给 DWM，不再先方后圆那一下跳变"),
+                I18n.T("显示后的第一次激活再补一次，避免出窗或切换 DPI 时 DWM 把圆角偏好丢掉"),
+                I18n.T("圆角门限放宽到 Windows 10，旧系统上这个属性无效，没有副作用"),
+                I18n.T("窗口构造阶段就把窗口句柄建出来，首帧少一次重建")
+            });
             AddLog(host, "v1.8.0", new string[]
             {
                 I18n.T("图标按 alpha 重新提取：抠掉残留底色、裁掉四周空白并补齐正方形，自带底图的图标不再叠一层灰底板"),

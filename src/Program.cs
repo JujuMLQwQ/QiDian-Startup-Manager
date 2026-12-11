@@ -16,7 +16,7 @@ namespace QiDian
 {
     public static class App
     {
-        public const string Version = "1.8.0";
+        public const string Version = "1.8.1";
         const string MutexName = "QiDianStartupManager.SingleInstance";
         const string WakeName = "QiDianStartupManager.Wake";
         const string QuitName = "QiDianStartupManager.Quit";
@@ -156,6 +156,7 @@ namespace QiDian
                     settle.Tick += (s2, e2) => { settle.Stop(); render(); };
                     settle.Start();
                 };
+                Shell.ApplyCorner(win);   // 先设圆角再显示，首帧就是圆角
                 win.Show();
                 _shell.Init();
                 if (st.Maximized) win.WindowState = WindowState.Maximized;
@@ -170,6 +171,7 @@ namespace QiDian
             win.Closing += OnClosing;
             win.StateChanged += OnStateChanged;
 
+            Shell.ApplyCorner(win);   // 先设圆角再显示，首帧就是圆角
             if (minimized)
             {
                 // 后台驻留：不显示主窗口，只留托盘图标并完成一次静默扫描

@@ -4,6 +4,13 @@
 
 ---
 
+## v1.8.1 启动首帧圆角
+
+- **先方后圆的跳变没了**：`DWMWA_WINDOW_CORNER_PREFERENCE` 以前挂在 `DispatcherPriority.Loaded` 上，第一帧已经按直角画出去，随后才被 DWM 切成圆角。现在在 `Shell` 构造函数里就把 HWND 建出来、把圆角偏好交给 DWM，`Program.Main` 在 `win.Show()` 之前再设一次，首帧即圆角。
+- **`WindowInteropHelper.Handle` 不会建窗口**：窗口尚未显示时它返回 0，只读；必须用 `EnsureHandle()`。这是上一版即便提前调用也拿不到 HWND、只能等 Loaded 的原因。
+- **两处补设**：`SourceInitialized` 与显示后的第一次 `Activated` 各补一次，防止出窗或切换 DPI 时 DWM 丢掉偏好；`Init` 里 Loaded 那次保留作为兜底。
+- **门限放宽**：`ApplyCorner` 由 `IsWin11` 改成 `IsWin10` —— 属性 33 在 Windows 10 上是未知值，返回错误码但无副作用。
+
 ## v1.8.0 图标与脚本启动
 
 - **图标按 alpha 重新提取**：老图标只有 AND 掩码、没有 alpha，过去直接 `CreateBitmapSourceFromHIcon` 会得到整块不透明底色（深色主题下就是黑方块）。现在走 GDI+ 转 32bppArgb，保住透明通道；四角同色且整张不透明时把那个颜色当掩码抠掉，但该颜色占了大半张图（自带底图的整块图标）就不动。
