@@ -4,6 +4,20 @@
 
 ---
 
+## v1.16.3 最小尺寸、托盘常驻与最小化行为修正
+
+三个真 bug 一次收口：窗口能被无限拖小、便携版托盘图标始终不出现、最小化后整个程序「消失」。仍由 **DeepSeek 与 WorkBuddy 共同推进**。
+
+- **最小尺寸（真 bug）**：`Shell.MaxWndProc` 在处理 `WM_GETMINMAXINFO` 时把 `handled` 置为 `true`，消息被吞掉，WPF 自己**从没机会**把 `MinWidth/MinHeight` 写进 `ptMinTrackSize`；同时 `MINMAXINFO` 结构里 `ptMinTrackSize` 与 `ptMaxTrackSize` 的字段顺序写反了。现在修正结构顺序，并在 hook 里按 `CompositionTarget.TransformToDevice` 换算 DPI 后自己写 `ptMinTrackSize`；最小尺寸锁在默认打开的 **1300×860**，小屏按工作区收缩。真实量测：`WM_GETMINMAXINFO` 的 `ptMinTrackSize` 从 `0,0` 变成 `1300,860`。
+- **托盘实现重写**：`System.Windows.Forms.NotifyIcon` 在本程序（`WindowStyle=None` + `WindowChrome` + WPF Dispatcher）里会把 `Visible` 报成 `true`，但外壳托盘始终收不到图标。改为原生 `Shell_NotifyIcon`（`NOTIFYICONDATAW`，`cbSize=976`）自己管理 `NIM_ADD` / `NIM_MODIFY` / `NIM_DELETE`，用主窗口 HWND 接收 `WM_APP+1` 回调（双击恢复窗口、右键弹出菜单），气泡走 `NIF_INFO`，并监听 Explorer 重启的 `TaskbarCreated` 广播重建图标；启动 1.2 秒 / 5 秒及窗口事件按 20 秒间隔做兜底重注册。日志写清 `cbSize` / `hwnd` / `hIcon` / `NIM_ADD` 结果与 Win32 错误码。
+- **最小化行为回归标准**：`MinimizeToTray` 默认改为 `false`，并加一次性迁移标记 `TrayBehaviorMigrated`（旧配置里为 `true` 的会在加载时纠正一次，之后用户自己怎么设都保留）。现在最小化走系统标准行为——**任务栏图标保留、托盘图标常驻**；只有点关闭按钮（`CloseToTray`）才隐藏任务栏图标。此外 `OnStateChanged` 在 `Hide()` 前必须确认 `Tray.IsIconVisible`，否则保持标准最小化，杜绝「任务栏与托盘同时消失、只能重新双击 exe」。
+- **便携版就位提示**：首次启动弹一次「托盘图标已就绪；若看不到，请点任务栏的 ^ 展开隐藏图标」，引导用户找到折叠区。
+- **Win11 托盘策略说明**：Windows 11 在 `HKCU\Control Panel\NotifyIconSettings` 按 exe 完整路径逐应用记录 `IsPromoted`，**新路径的托盘图标默认隐藏**，需要用户在「设置 → 个性化 → 任务栏 → 其他系统托盘图标」里打开一次（或把图标从 `^` 面板拖到托盘栏）。这是系统外壳策略，不是程序缺陷；代码侧已保证 `NIM_ADD` 成功、回调与重建链路齐全。
+- **五语与自检**：I18n 新增 1 条托盘就位提示与关于页 5 条五语词条；纯函数自检 **66/66**、功能自检口径不变。
+- **验证**：编译零错误；`--selftest-pure` 66/66；`--selftest` 128 通过 / 1 失败 / 1 跳过（唯一失败与跳过均为运行沙箱禁用 `schtasks.exe`、UAC 未确认，用户真机 1.16.2 自检为 **134 通过 / 0 失败 / 0 跳过**，反证这是环境限制）；五语探针 5 语 × 40 组与强制开动画的 zh-CN 均 `clipped=0` / `off=0`、无 `EX`；`--shot` 退出码 0；HKLM 839 个服务键 `Start` 值 SHA-256 前后一致（`03F2282D…7841A7`）；安装卸载回归 `0/0`。
+- **桌面真实交互证据**：用 Win32 直接量测与操作运行中的窗口 —— `ptMinTrackSize=1300 860`、窗口几何 `1300×860`；最小化后 `IsWindowVisible=1` / `IsIconic=1`（任务栏按钮保留），还原后仍是 `1300×860`；`settings.json` 迁移为 `MinimizeToTray=false` / `TrayBehaviorMigrated=true`；托盘日志 `托盘图标重新注册 #1` 无 `NIM_ADD 失败`。另用 `Shell_NotifyIcon` 原生诊断与托盘区截图定位了 Win11 的 `IsPromoted` 策略。
+- **已知限制**：沿用 v1.16.2 —— `Restore` 成功路径、C 层服务启停成功路径与 Win7 SP1 真机验证仍待管理员环境确认；本版不涉及这些链路的代码改动。
+
 ## v1.16.2 交互反馈、布局占满与托盘兜底
 
 又一轮界面反馈收口：修一个真实的布局 bug，补齐点击反馈与过渡，再给托盘与自检的诊断信息加一层兜底。仍由 **DeepSeek 与 WorkBuddy 共同推进**。

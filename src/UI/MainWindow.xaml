@@ -5,7 +5,7 @@
         WindowStyle="None" ResizeMode="CanResize" WindowStartupLocation="CenterScreen"
         Background="{DynamicResource BgBrush}" FontFamily="{DynamicResource FontUI}"
         TextOptions.TextFormattingMode="Display" UseLayoutRounding="True"
-        SnapsToDevicePixels="True" MinWidth="1240" MinHeight="820">
+        SnapsToDevicePixels="True" MinWidth="1300" MinHeight="860">
 
   <Window.Resources>
     <SolidColorBrush x:Key="BgBrush" Color="#0E1015"/>

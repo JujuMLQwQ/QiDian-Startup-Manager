@@ -17,7 +17,7 @@ namespace QiDian
 {
     public static class App
     {
-        public const string Version = "1.16.2";
+        public const string Version = "1.16.3";
         const string MutexName = "QiDianStartupManager.SingleInstance";
         const string WakeName = "QiDianStartupManager.Wake";
         const string QuitName = "QiDianStartupManager.Quit";
@@ -222,16 +222,22 @@ namespace QiDian
 
             long tTray = Prof.Now;
             Tray = new TrayHost(ShowWindow, ShowSettingsPage, ShowLogPage, () => { _shell.StartScan(); }, ToggleSelfStart, Quit);
+            Tray.InstallTaskbarHook(win);
             Prof.Span("托盘图标", tTray);
             // 窗口在前台时也把托盘图标钉住：切换最小化/最大化、重新激活都补一次
             win.Activated += (s, e) => { if (Tray != null) Tray.EnsureVisible(); };
             win.StateChanged += (s, e) => { if (Tray != null) Tray.EnsureVisible(); };
             // 系统托盘服务有时比程序晚就绪（登录自启 / 开机后立刻解压运行的便携版尤其明显），
-            // 延迟补一次注册，避免图标被吞掉后看起来像「这个版本没有托盘」。
+            // 1.2s 与 5s 各强制重建一次，避免图标被吞掉后看起来像「这个版本没有托盘」。
             var trayFix = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
             trayFix.Tick += (s, e) => { trayFix.Stop(); if (Tray != null) Tray.EnsureVisible(); };
             trayFix.Start();
+            var trayFix2 = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(5000) };
+            trayFix2.Tick += (s, e) => { trayFix2.Stop(); if (Tray != null) Tray.EnsureVisible(); };
+            trayFix2.Start();
             if (minimized) Tray.Toast(I18n.T("启点仍在后台运行"));
+            else if (AppPaths.Portable && Tray.IsIconVisible)
+                Tray.Toast(I18n.T("托盘图标已就绪；若看不到，请点任务栏的 ^ 展开隐藏图标"));
             StartWakeListener();
             _app.Run();
         }
@@ -376,6 +382,17 @@ namespace QiDian
             {
                 try
                 {
+                    // 托盘图标没真正注册成功时绝不 Hide：否则任务栏与托盘同时消失，
+                    // 用户只能重新双击 exe 才能唤醒，等于把运行中的程序藏了起来。
+                    if (Tray == null || !Tray.IsIconVisible)
+                    {
+                        if (Tray != null) Tray.ReRegister(true);
+                        if (Tray == null || !Tray.IsIconVisible)
+                        {
+                            AppPaths.Log("托盘图标不可用，保持标准最小化（任务栏图标保留）");
+                            return;
+                        }
+                    }
                     _win.Hide();
                     _win.WindowState = WindowState.Normal;
                     Tray.Toast(I18n.T("已最小化到托盘"));
@@ -537,9 +554,47 @@ namespace QiDian
     /// <summary>系统托盘图标 + 自绘右键菜单（WinForms 自带菜单不跟主题，这里整块重画）。</summary>
     public class TrayHost : IDisposable
     {
-        readonly System.Windows.Forms.NotifyIcon _ni;
+        // WinForms 的 NotifyIcon 在本程序（WindowStyle=None + WindowChrome + WPF Dispatcher）里
+        // 会把 Visible 报成 true，但外壳托盘始终收不到图标。改成自己调 Shell_NotifyIcon，
+        // 用主窗口 HWND 收回调，NIM_ADD / NIM_DELETE 全在自己手里。
+        System.Drawing.Icon _icon;   // 必须保住引用，否则 hIcon 句柄会被 GC 释放
+        IntPtr _hIcon;
+        IntPtr _hwnd;
         System.Windows.Controls.ContextMenu _menu;
         readonly Action _open, _settings, _log, _rescan, _auto, _quit;
+
+        const int NIM_ADD = 0, NIM_MODIFY = 1, NIM_DELETE = 2;
+        const int NIF_MESSAGE = 0x01, NIF_ICON = 0x02, NIF_TIP = 0x04, NIF_INFO = 0x10;
+        const int NIIF_INFO = 0x01;
+        const int WM_TRAY = 0x8001;          // WM_APP + 1：托盘回调消息
+        const int WM_LBUTTONDBLCLK = 0x0203;
+        const int WM_RBUTTONUP = 0x0205;
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        struct NOTIFYICONDATA
+        {
+            public int cbSize;
+            public IntPtr hWnd;
+            public int uID;
+            public int uFlags;
+            public int uCallbackMessage;
+            public IntPtr hIcon;
+            [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.ByValTStr, SizeConst = 128)]
+            public string szTip;
+            public int dwState;
+            public int dwStateMask;
+            [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.ByValTStr, SizeConst = 256)]
+            public string szInfo;
+            public int uVersion;             // 与 uTimeout 共用；NIF_INFO 时是超时毫秒
+            [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.ByValTStr, SizeConst = 64)]
+            public string szInfoTitle;
+            public int dwInfoFlags;
+            public Guid guidItem;
+            public IntPtr hBalloonIcon;
+        }
+
+        [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+        static extern bool Shell_NotifyIcon(int dwMessage, ref NOTIFYICONDATA lpData);
 
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
         struct CursorPoint { public int X; public int Y; }
@@ -559,6 +614,13 @@ namespace QiDian
         System.Windows.Threading.DispatcherTimer _dismissWatch;
         bool _watchPrimed;
         Rect _menuRect;
+        // 托盘图标常驻保障：WinForms 的 Visible 只是内部状态，外壳把图标吞掉后它仍是 true，
+        // 所以必须能强制 NIM_DELETE + NIM_ADD 重新注册，而不是只检查属性。
+        bool _iconRegistered;
+        int _reRegCount;
+        DateTime _lastReg = DateTime.MinValue;
+        uint _taskbarCreatedMsg;
+        System.Windows.Interop.HwndSource _hookSource;
 
         /// <summary>
         /// 收起菜单靠 60 ms 轮询，不装 SetWindowsHookEx。
@@ -616,22 +678,113 @@ namespace QiDian
             _open = open; _settings = openSettings; _log = openLog;
             _rescan = rescan; _auto = toggleAuto; _quit = quit;
 
-            _ni = new System.Windows.Forms.NotifyIcon();
             // 托盘图标安装版 / 便携版走的是同一套代码：QiDian.portable 只改数据目录，不关托盘。
-            // 图标与注册各自兜底，安全软件或托盘服务没就绪时不至于把整个启动带崩。
-            try { _ni.Icon = LoadAppIcon(); }
+            try { _icon = LoadAppIcon(); }
             catch (Exception ex) { AppPaths.Log(ex, "托盘图标加载"); }
-            if (_ni.Icon == null) _ni.Icon = System.Drawing.SystemIcons.Application;
-            _ni.Text = "启点 · 启动管理器";
-            try { _ni.Visible = true; }
-            catch (Exception ex) { AppPaths.Log(ex, "托盘图标注册"); }
-            _ni.DoubleClick += (s, e) => { try { _open(); } catch { } };
-            _ni.MouseUp += (s, e) =>
+            if (_icon == null) _icon = System.Drawing.SystemIcons.Application;
+            try { _hIcon = _icon.Handle; } catch { _hIcon = IntPtr.Zero; }
+            // 不在这里注册：NIM_ADD 必须带本进程的有效 HWND，InstallTaskbarHook 里一并完成。
+        }
+
+        NOTIFYICONDATA Base()
+        {
+            var d = new NOTIFYICONDATA();
+            d.cbSize = System.Runtime.InteropServices.Marshal.SizeOf(typeof(NOTIFYICONDATA));
+            d.hWnd = _hwnd;
+            d.uID = 9901;
+            d.uCallbackMessage = WM_TRAY;
+            d.hIcon = _hIcon;
+            d.szTip = "启点 · 启动管理器";
+            return d;
+        }
+
+        void RemoveIcon()
+        {
+            try { var d = Base(); Shell_NotifyIcon(NIM_DELETE, ref d); } catch { }
+        }
+
+        /// <summary>真正向外壳注册图标：先 NIM_DELETE 再 NIM_ADD，返回值与错误码都记进日志。</summary>
+        public void ReRegister(bool force)
+        {
+            if (!force && _iconRegistered) return;
+            if (_hwnd == IntPtr.Zero) return;
+            try
             {
-                if (e.Button != System.Windows.Forms.MouseButtons.Right) return;
-                ShowMenu();
-            };
-            AppPaths.Log("托盘图标已创建（" + (AppPaths.Portable ? "便携版" : "安装版") + "），数据目录 " + AppPaths.DataDir);
+                RemoveIcon();
+                var d = Base();
+                d.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+                bool ok = Shell_NotifyIcon(NIM_ADD, ref d);
+                _iconRegistered = ok;
+                _lastReg = DateTime.Now;
+                _reRegCount++;
+                if (!ok)
+                    AppPaths.Log("托盘图标 NIM_ADD 失败 err=" + System.Runtime.InteropServices.Marshal.GetLastWin32Error());
+                else if (_reRegCount <= 3 || force)
+                    AppPaths.Log("托盘图标重新注册 #" + _reRegCount + (force ? "（强制）" : "") +
+                        " 形态=" + (AppPaths.Portable ? "便携版" : "安装版") +
+                        " cbSize=" + d.cbSize + " hwnd=" + _hwnd + " hIcon=" + _hIcon +
+                        " iconSize=" + (_icon == null ? "null" : _icon.Width + "x" + _icon.Height));
+                if (_reRegCount == 1 && ok)
+                    AppPaths.Log("托盘图标已创建（" + (AppPaths.Portable ? "便携版" : "安装版") + "），数据目录 " + AppPaths.DataDir);
+            }
+            catch (Exception ex)
+            {
+                _iconRegistered = false;
+                AppPaths.Log(ex, "托盘图标重新注册");
+            }
+        }
+
+        /// <summary>托盘图标是否确实注册过。Hide 窗口之前必须用它兜底，避免程序彻底看不见。</summary>
+        public bool IsIconVisible { get { return _iconRegistered; } }
+
+        /// <summary>
+        /// 保证图标常在：异常时立即重建；正常状态下每隔 20 秒借窗口事件补一次注册，
+        /// 覆盖 Explorer 重启或外壳静默吞掉图标的情况，又不会频繁闪图标。
+        /// </summary>
+        public void EnsureVisible()
+        {
+            if (!IsIconVisible) { ReRegister(true); return; }
+            if ((DateTime.Now - _lastReg).TotalSeconds >= 20) ReRegister(true);
+        }
+
+        /// <summary>监听 Explorer 重启后广播的 TaskbarCreated，重建托盘图标。</summary>
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern uint RegisterWindowMessage(string lpString);
+
+        public void InstallTaskbarHook(Window win)
+        {
+            try
+            {
+                _taskbarCreatedMsg = RegisterWindowMessage("TaskbarCreated");
+                IntPtr hwnd = new System.Windows.Interop.WindowInteropHelper(win).EnsureHandle();
+                _hwnd = hwnd;
+                // 主窗口只负责收 TaskbarCreated 广播（发给所有顶层窗口）。
+                _hookSource = System.Windows.Interop.HwndSource.FromHwnd(hwnd);
+                if (_hookSource != null) _hookSource.AddHook(TrayWndProc);
+
+                // 回调窗口就用主窗口 HWND：实测 NIM_ADD 一直成功、消息能正常进 HwndSource hook。
+                // 额外造隐藏窗口反而会在部分路径上被外壳拒绝（err=5），没有必要。
+                ReRegister(true);
+                AppPaths.Log("托盘消息钩子已挂载 TaskbarCreated=" + _taskbarCreatedMsg + " hwnd=" + _hwnd);
+            }
+            catch (Exception ex) { AppPaths.Log(ex, "托盘消息钩子"); }
+        }
+
+        IntPtr TrayWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (msg == WM_TRAY)
+            {
+                int ev = (int)(lParam.ToInt64() & 0xFFFF);
+                if (ev == WM_LBUTTONDBLCLK) { try { _open(); } catch { } }
+                else if (ev == WM_RBUTTONUP) { try { ShowMenu(); } catch { } }
+                return IntPtr.Zero;
+            }
+            if (_taskbarCreatedMsg != 0 && msg == (int)_taskbarCreatedMsg)
+            {
+                AppPaths.Log("检测到任务栏重建，重新注册托盘图标");
+                ReRegister(true);
+            }
+            return IntPtr.Zero;
         }
 
         /// <summary>每次弹出前重建：勾选状态永远是当下真实的，不和设置页打架。</summary>
@@ -776,28 +929,34 @@ namespace QiDian
             return System.Drawing.SystemIcons.Application;
         }
 
-        /// <summary>主窗口在前台时也保证托盘图标存在（某些外壳会吞掉早先注册的图标）。</summary>
-        public void EnsureVisible()
-        {
-            try { if (!_ni.Visible) { _ni.Visible = true; } }
-            catch { }
-        }
-
         /// <summary>菜单每次弹出重建，勾选状态自查；保留空实现给旧调用点。</summary>
         public void SyncAutoStart() { }
 
         public void Toast(string msg)
         {
             // 设置页的「系统通知」总开关关掉后，托盘气泡一条都不弹（后台逻辑照旧）
-            if (!Settings.Current.Notify) return;
-            try { _ni.ShowBalloonTip(2200, "启点", msg, System.Windows.Forms.ToolTipIcon.Info); } catch { }
+            if (!Settings.Current.Notify || !_iconRegistered) return;
+            try
+            {
+                var d = Base();
+                d.uFlags = NIF_INFO;
+                d.szInfo = msg;
+                d.szInfoTitle = "启点";
+                d.dwInfoFlags = NIIF_INFO;
+                d.uVersion = 2200;             // NIF_INFO 时该字段是 uTimeout
+                Shell_NotifyIcon(NIM_MODIFY, ref d);
+            }
+            catch (Exception ex) { AppPaths.Log(ex, "托盘气泡"); }
         }
 
         public void Dispose()
         {
             RemoveDismissHook();
-            try { _ni.Visible = false; _ni.Dispose(); } catch { }
+            try { if (_hookSource != null) { _hookSource.RemoveHook(TrayWndProc); _hookSource = null; } } catch { }
+            RemoveIcon();
+            try { if (_icon != null) { _icon.Dispose(); _icon = null; } } catch { }
             try { if (_menu != null) { _menu.IsOpen = false; _menu = null; } } catch { }
+            _iconRegistered = false;
         }
     }
 }

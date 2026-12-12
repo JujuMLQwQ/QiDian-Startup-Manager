@@ -10,7 +10,7 @@ namespace QiDian
         public bool Dark = true;
         public bool AutoScanOnStart = true;
         public bool ConfirmDelete = true;
-        public bool MinimizeToTray = true;
+        public bool MinimizeToTray;          // 默认关：最小化走系统标准行为（任务栏图标保留），只有点关闭才隐藏到托盘
         public bool CloseToTray = true;
         public bool Animate = true;
         public bool Notify = true;           // 托盘气泡通知总开关（后台驻留、最小化到托盘等）
@@ -40,6 +40,9 @@ namespace QiDian
         public double WindowW = 1300;
         public double WindowH = 860;
         public bool Maximized;
+        // 一次性迁移标记：旧配置里 MinimizeToTray 默认 true，会把最小化的窗口直接 Hide，
+        // 任务栏与托盘同时看不见。升级到 1.16.3 时纠正一次，之后用户自己怎么设都保留。
+        public bool TrayBehaviorMigrated;
 
         private static Settings _cur;
 
@@ -50,19 +53,23 @@ namespace QiDian
 
         public static Settings Load()
         {
-            try
-            {
-                var s = Json.Load<Settings>(AppPaths.SettingsFile);
-                if (s != null) return s;
-            }
+            Settings s = null;
+            try { s = Json.Load<Settings>(AppPaths.SettingsFile); }
             catch { }
-            return new Settings();
+            if (s == null) return new Settings { TrayBehaviorMigrated = true };
+            if (!s.TrayBehaviorMigrated)
+            {
+                s.TrayBehaviorMigrated = true;
+                s.MinimizeToTray = false;
+                try { s.Save(); } catch { }
+            }
+            return s;
         }
 
         /// <summary>恢复出厂偏好并落盘。</summary>
         public static void Reset()
         {
-            _cur = new Settings();
+            _cur = new Settings { TrayBehaviorMigrated = true };
             _cur.Save();
         }
 

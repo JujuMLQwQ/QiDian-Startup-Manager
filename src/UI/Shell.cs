@@ -347,8 +347,8 @@ namespace QiDian
             public POINT ptReserved;
             public POINT ptMaxSize;
             public POINT ptMaxPosition;
+            public POINT ptMaxTrackSize;   // Win32 顺序：max 在前、min 在后，别调换
             public POINT ptMinTrackSize;
-            public POINT ptMaxTrackSize;
         }
 
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
@@ -399,6 +399,17 @@ namespace QiDian
                 mmi.ptMaxPosition.Y = mi.rcWork.Top - mi.rcMonitor.Top;
                 mmi.ptMaxSize.X = mi.rcWork.Right - mi.rcWork.Left;
                 mmi.ptMaxSize.Y = mi.rcWork.Bottom - mi.rcWork.Top;
+                // 本 hook 会把 WM_GETMINMAXINFO 标为 handled，WPF 自己就没机会把 MinWidth/MinHeight
+                // 写进 ptMinTrackSize —— 这正是「窗口能被无限拖小」的根因。这里按当前 DPI 自己换算补上。
+                double sx = 1, sy = 1;
+                var ps = System.Windows.PresentationSource.FromVisual(_win);
+                if (ps != null && ps.CompositionTarget != null)
+                {
+                    var m = ps.CompositionTarget.TransformToDevice;
+                    sx = m.M11; sy = m.M22;
+                }
+                mmi.ptMinTrackSize.X = (int)Math.Ceiling(_win.MinWidth * sx);
+                mmi.ptMinTrackSize.Y = (int)Math.Ceiling(_win.MinHeight * sy);
                 System.Runtime.InteropServices.Marshal.StructureToPtr(mmi, lParam, true);
                 handled = true;
             }
@@ -446,11 +457,11 @@ namespace QiDian
             catch (Exception ex) { AppPaths.Log(ex, "圆角"); }
         }
 
-        /// <summary>窗口最小尺寸锁在初始大小上；小屏时按工作区收一点，避免超出屏幕。</summary>
+        /// <summary>窗口最小尺寸就是默认打开尺寸（1300×860），不能再往小拖；小屏时按工作区收一点，避免超出屏幕。</summary>
         void ApplyWindowChrome()
         {
             var wa = SystemParameters.WorkArea;
-            double minW = 1180, minH = 720;
+            double minW = 1300, minH = 860;
             if (wa.Width > 200) minW = Math.Min(minW, wa.Width - 40);
             if (wa.Height > 200) minH = Math.Min(minH, wa.Height - 40);
             _win.MinWidth = minW;
@@ -2332,6 +2343,14 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.16.3", new string[]
+            {
+                I18n.T("窗口最小尺寸锁在默认打开的 1300×860，不能再一直往小拖；小屏自动按工作区收缩。"),
+                I18n.T("最小化改回系统标准行为：任务栏图标保留，托盘图标始终常驻；只有点关闭按钮才隐藏任务栏图标。"),
+                I18n.T("托盘图标支持强制重新注册，并监听 Explorer 重启的 TaskbarCreated 广播，启动后 1.2 秒与 5 秒各补一次。"),
+                I18n.T("托盘图标没真正就绪时绝不隐藏窗口，避免任务栏与托盘同时消失；旧配置的「最小化时隐藏到托盘」一次性纠正。"),
+                I18n.T("便携版启动弹一次托盘就位提示，引导展开任务栏隐藏图标区；窗口与托盘行为均有真实点击验证。")
+            });
             AddLog(host, "v1.16.2", new string[]
             {
                 I18n.T("「没有匹配的启动项」不再贴在页面顶部：修好列表区 Grid 行归属后，空态落在列表可视区中部。"),
