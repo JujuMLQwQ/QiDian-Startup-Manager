@@ -14,7 +14,7 @@ namespace QiDianSetup
     static class Program
     {
         public const string AppName = "启点启动管理器";
-        public const string Version = "1.17.0";
+        public const string Version = "1.18.0";
         public const string Publisher = "启点工作室";
         public const string PayloadName = "QiDianApp.exe";
         public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\QiDianStartupManager";
@@ -632,7 +632,7 @@ namespace QiDianSetup
             };
             Label sub = new Label
             {
-                Text = uninstallMode ? "将移除程序文件、快捷方式与开机启动项。" : "四种起点统一管理：注册表 · 启动文件夹 · 任务计划 · 软件托管",
+                Text = uninstallMode ? "将移除程序文件、快捷方式与开机启动项。" : "四种起点统一管理：注册表 · 启动文件夹 · 任务计划 · 起点托管",
                 Font = T.F(9f), ForeColor = T.Sub, AutoSize = true,
                 Location = new Point(PadX, 58), BackColor = T.Bg
             };

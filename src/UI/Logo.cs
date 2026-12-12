@@ -148,5 +148,27 @@ namespace QiDian
             }
             catch { return null; }
         }
+
+        /// <summary>嵌入的赞赏二维码；缺失时返回 null。</summary>
+        public static ImageSource Reward()
+        {
+            try
+            {
+                var asm = Assembly.GetExecutingAssembly();
+                using (var s = asm.GetManifestResourceStream("reward.png"))
+                {
+                    if (s == null) return null;
+                    var bmp = new BitmapImage();
+                    bmp.BeginInit();
+                    bmp.StreamSource = s;
+                    bmp.CacheOption = BitmapCacheOption.OnLoad;
+                    bmp.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+                    bmp.EndInit();
+                    bmp.Freeze();
+                    return bmp;
+                }
+            }
+            catch { return null; }
+        }
     }
 }

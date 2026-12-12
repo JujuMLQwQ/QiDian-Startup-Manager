@@ -4,6 +4,24 @@
 
 ---
 
+## v1.18.0 窗口居中、托盘首次显示、内置使用说明、默认最高权限与赞赏码
+
+按六点反馈 + 赞赏码一次收口，仍由 **DeepSeek 与 WorkBuddy 共同推进**。
+
+- **窗口默认居中（第 1 点）**：`Shell` 构造里的 `ApplyCorner` 用 `EnsureHandle` 提前创建 HWND，WPF 因此跳过 `WindowStartupLocation.CenterScreen`，窗口固定落在 (0,0)。现于 `Show()` 之前由 `Shell.CenterOnScreen()` 按 `SystemParameters.WorkArea` 手动居中。真实量测：工作区 1920×1032、窗口 1300×860，期望 (310,86)，实测 (310,86)。
+- **托盘首次启动即显示（第 2 点）**：根因是 `PromoteIcon()` 依赖 Explorer 已生成 `NotifyIconSettings` 缓存键，新路径首次启动 `matched=0`，而 10 秒节流把 1.2s / 5s 兜底全挡掉，导致要重启软件才提升。现改为成功前约 1 秒一次密集重试（前 12 秒每 0.8 秒由 `DispatcherTimer` 驱动）、成功后降为 30 秒复查；缓存键未建时重注册促使外壳刷新。新路径首次启动日志：`托盘图标已自动提升：匹配 1 个外壳缓存键，写入 IsPromoted=1 共 1 处`，注册表复核 `H:\Core\_out\verify1180\启点启动管理器.exe` 的 `IsPromoted=1`。
+- **使用说明内置与融合（第 3 点）**：`docs/使用说明.txt` 作为 `Manual.txt` 嵌入主程序（`-resource:`），关于页「常见问题」改名「使用说明」，由 `BuildFaq()` 按章节渲染成卡片；说明正文新加「十五、常见问题」，把旧 FAQ 7 条与全文融合并更新到本版（居中、托盘首次提升、`highestAvailable`、`QiDianData`、自动升级、起点托管等）。三枚子页签去掉额外 `Margin`，靠 `Chip` 样式自带 8px 实现等间隔。便携包不再附带外置 `使用说明.txt`。
+- **起点托管（第 4 点）**：全局把「软件托管」改名为「起点托管」（UI 文案、I18n 词条、Model、Scanner、Snapshot、Dialogs、Shell.Pages、Installer、使用说明、README、兼容性说明、发展计划）；历史 CHANGELOG 原文保留不改。
+- **默认最高可用权限（第 5 点）**：`src/app.manifest` 的 `requestedExecutionLevel` 由 `asInvoker` 改为 `highestAvailable`。管理员账户下启动直接拿到完整令牌，HKLM / 任务计划 / 服务写入当场可做，**不需要用户手动「以管理员身份运行」，也不弹 UAC**（本机 `EnableLUA=1` + `ConsentPromptBehaviorAdmin=0` 为静默提升）。标准用户账户仍按普通权限启动，系统级写入回退到既有提权代理；权限卡与说明同步更新。清单字段自 Vista 起支持，Win7 SP1 兼容底线不变。
+- **赞赏二维码**：`_assets/reward.png` 嵌入主程序，显示在关于页「项目信息」底部（五语标题与说明）；README 新增「支持一下」段落引用同一张图。
+- **五语**：新增 5 条关于页日志词条 + 3 条赞赏 / 内置说明词条，共 8 条五语；`build.sh` 与 `_probe/build_probe.sh` 同步挂 `reward.png` 与 `Manual.txt` 两个资源，`-r` 引用集不变。
+
+**完整回归**：编译 `BUILD OK` / `PROBE OK` / `SETUP OK`；`--selftest-pure` 66/66；`--selftest` 128 通过 / 1 失败 / 1 跳过（唯一失败与跳过为运行沙箱黑名单禁用 `schtasks.exe` + UAC 未确认，真机 1.16.2 曾跑出 134/0/0 反证）；五语探针 5 语 × 40 页 + 强制动画全绿（`ALL_GREEN=True`），内置说明页 `about_faq checked=153 clipped=0`，关于页 `about checked=122 clipped=0`；`--shot` 退出码 0；HKLM 839 个服务键 `Start` 值 SHA-256 前后一致（`986ABC7D…E1E535`）；安装卸载 `0/0`，卸载键 / 自启项 / 桌面快捷方式均清理干净。
+
+> **验证口径说明**：由于 `highestAvailable` 清单让 exe 在降权的运行沙箱（Medium 完整性）中启动会被拒绝（WinError 740），本版回归使用**仅清单为 `asInvoker`、C# 代码与资源完全一致**的验证副本（含独立编译的 `PageProbe.exe`）完成；正式产物与 GitHub 资产均保留 `highestAvailable`。在管理员账户且 UAC 静默提升的真机环境下，正式产物会直接以高权限启动，无需任何手动确认。
+
+> 已知限制沿用 v1.17.0：`Restore` 成功路径、C 层服务启停成功路径与 Win7 SP1 真机验证仍待管理员环境确认；本版不涉及这些链路的代码改动。
+
 ## v1.17.0 数据目录统一、自动升级、分类按页独立、托盘自动提升与使用说明重构
 
 按用户五点反馈一次收口，仍由 **DeepSeek 与 WorkBuddy 共同推进**。

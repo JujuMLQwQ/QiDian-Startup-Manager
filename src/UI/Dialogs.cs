@@ -361,7 +361,7 @@ namespace QiDian
             }
 
             d.Section(I18n.T("启动方式"));
-            var kinds = new[] { I18n.T("注册表 · 当前用户"), I18n.T("注册表 · 所有用户"), I18n.T("启动文件夹 · 当前用户"), I18n.T("启动文件夹 · 所有用户"), I18n.T("任务计划 · 登录时"), I18n.T("软件托管（启点）") };
+            var kinds = new[] { I18n.T("注册表 · 当前用户"), I18n.T("注册表 · 所有用户"), I18n.T("启动文件夹 · 当前用户"), I18n.T("启动文件夹 · 所有用户"), I18n.T("任务计划 · 登录时"), I18n.T("起点托管（启点）") };
             var wrap = new WrapPanel();
             var chips = new List<Border>();
             Action sync = null;
@@ -668,7 +668,7 @@ namespace QiDian
             var tClose = MakeToggle("关闭窗口时最小化到托盘", "启点继续在后台运行", st.CloseToTray, null);
             d.Add(tScan.UI); d.Add(tConfirm.UI); d.Add(tClose.UI);
 
-            d.Section("第四类起点 · 软件托管");
+            d.Section("第四类起点 · 起点托管");
             var tSelf = MakeToggle("开机自动拉起托管项", "把启点自身注册为系统启动项，登录后由它按延迟顺序启动托管程序", HostedSource.IsSelfRegistered(), null);
             d.Add(tSelf.UI);
             d.Note("托管可以给每个程序单独设置延迟秒数，替代系统启动项里一堆抢资源的程序。", Theme.TextMuted);
@@ -687,7 +687,7 @@ namespace QiDian
 
             d.Section("关于");
             d.Note("启点 · 启动管理器 v" + App.Version + "  ·  " + OsInfo.FullName + "  ·  " + (AppPaths.Portable ? "便携版" : "安装版"), Theme.TextMuted);
-            d.Note("支持注册表 / 启动文件夹 / 任务计划 / 软件托管四类启动位置，运行于 .NET Framework 4.0 及以上（Win7 自带）。", Theme.TextMuted);
+            d.Note("支持注册表 / 启动文件夹 / 任务计划 / 起点托管四类启动位置，运行于 .NET Framework 4.0 及以上（Win7 自带）。", Theme.TextMuted);
 
             var save = Btn("保存", () =>
             {
@@ -754,7 +754,7 @@ namespace QiDian
             var tSelfStart = MakeToggle(I18n.T("开机自动启动启点"), I18n.T("登录后静默驻留托盘，托管项按时拉起"), SelfStart.IsEnabled(), null);
             d.Add(tSelfStart.UI);
 
-            d.Section(I18n.T("第四类起点 · 软件托管"));
+            d.Section(I18n.T("第四类起点 · 起点托管"));
             var tSelf = MakeToggle(I18n.T("开机自动拉起托管项"), I18n.T("把启点自身注册为系统启动项，登录后由它按延迟顺序启动托管程序"), HostedSource.IsSelfRegistered(), null);
             d.Add(tSelf.UI);
             d.Note(I18n.T("托管可以给每个程序单独设置延迟秒数，替代系统启动项里一堆抢资源的程序。"), Theme.TextMuted);

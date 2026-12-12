@@ -159,7 +159,7 @@ namespace QiDian
 
         // ================= 启动方式选择（第一步） =================
         static readonly string[] KindGroupIcon = { "IcoBars", "IcoFolder", "IcoRing", "IcoDiamond" };
-        static readonly string[] KindGroupTitle = { "注册表", "启动文件夹", "任务计划", "软件托管" };
+        static readonly string[] KindGroupTitle = { "注册表", "启动文件夹", "任务计划", "起点托管" };
 
         /// <summary>把资源里的图标几何做成小图标，颜色跟主题走。</summary>
         FrameworkElement KindIcon(string key)
@@ -547,7 +547,7 @@ namespace QiDian
             if (picking)
             {
                 body.Children.Add(Card(CardTitle("选择启动方式"),
-                    Hint("四种方式写进的位置不同：注册表与启动文件夹由系统直接读取，任务计划与软件托管多一层触发控制。")));
+                    Hint("四种方式写进的位置不同：注册表与启动文件夹由系统直接读取，任务计划与起点托管多一层触发控制。")));
                 body.Children.Add(KindPicker());
                 return;
             }
@@ -849,7 +849,7 @@ namespace QiDian
             body.Children.Add(Card(state));
 
             body.Children.Add(Hint(_editKind <= 1
-                ? "注册表启动项只有一条命令行，没有工作目录与延迟；需要这些能力请改用任务计划或软件托管。"
+                ? "注册表启动项只有一条命令行，没有工作目录与延迟；需要这些能力请改用任务计划或起点托管。"
                 : _editKind == 4
                 ? "创建任务计划需要管理员权限，点「创建启动项」时会请求一次 UAC 启用提权代理，界面不会重启。"
                 : "提示：写入「所有用户」位置或任务计划需要管理员权限。"));
@@ -998,7 +998,7 @@ namespace QiDian
                 case 2: return "启动文件夹 · 当前用户";
                 case 3: return "启动文件夹 · 所有用户";
                 case 4: return "任务计划";
-                default: return "软件托管";
+                default: return "起点托管";
             }
         }
 
@@ -1320,8 +1320,8 @@ namespace QiDian
         {
             var card = new StackPanel();
             card.Children.Add(CardTitle("转换启动方式"));
-            card.Children.Add(Hint("注册表与启动文件夹不支持延迟、管理员运行这些附加属性；交给软件托管后就有，命令本身不变。"));
-            card.Children.Add(SmallButton("转为软件托管", delegate { ConvertToHosted(e); }, false));
+            card.Children.Add(Hint("注册表与启动文件夹不支持延迟、管理员运行这些附加属性；交给起点托管后就有，命令本身不变。"));
+            card.Children.Add(SmallButton("转为起点托管", delegate { ConvertToHosted(e); }, false));
             return Card(card);
         }
 
@@ -1333,7 +1333,7 @@ namespace QiDian
                 ShowMessage(I18n.T("转换失败"), I18n.T("这条启动项没有可执行的目标，先手工编辑一次再转换。"), true);
                 return;
             }
-            if (!Confirm(I18n.T("转为软件托管"), I18n.T("会新建一条托管项并按原命令启动，原来的启动项将被禁用。继续？"))) return;
+            if (!Confirm(I18n.T("转为起点托管"), I18n.T("会新建一条托管项并按原命令启动，原来的启动项将被禁用。继续？"))) return;
             string args = Cmd.ExtractArgs(e.Command, target);
             string workdir = e.WorkDir;
             bool admin = e.NeedsAdmin || e.RunAsAdmin;
@@ -1350,11 +1350,11 @@ namespace QiDian
                     if (kind == SourceKind.Registry) RegistrySource.SetEnabled(e, false);
                     else FolderSource.SetEnabled(e, false);
                 }
-                catch (Exception ex) { err = ex.Message; AppPaths.Log(ex, "转为软件托管"); }
+                catch (Exception ex) { err = ex.Message; AppPaths.Log(ex, "转为起点托管"); }
                 Ui(delegate
                 {
                     if (err != null) { ShowMessage(I18n.T("转换失败"), err, true); return; }
-                    SetStatus(I18n.T("已转为软件托管") + " " + name);
+                    SetStatus(I18n.T("已转为起点托管") + " " + name);
                     StartScan();
                     ShowPage(0);
                 });

@@ -45,7 +45,7 @@ namespace QiDian
             Line("");
             try { RegistryCase(); } catch (Exception ex) { Bad("注册表用例异常", ex.Message); }
             try { FolderCase(); } catch (Exception ex) { Bad("启动文件夹用例异常", ex.Message); }
-            try { HostedCase(); } catch (Exception ex) { Bad("软件托管用例异常", ex.Message); }
+            try { HostedCase(); } catch (Exception ex) { Bad("起点托管用例异常", ex.Message); }
             try { TaskCase(); } catch (Exception ex) { Bad("任务计划用例异常", ex.Message); }
             try { EnricherCase(); } catch (Exception ex) { Bad("文件解析用例异常", ex.Message); }
             try { ScriptCase(); } catch (Exception ex) { Bad("脚本用例异常", ex.Message); }
@@ -381,10 +381,10 @@ namespace QiDian
             Line("");
         }
 
-        // ---------- 3. 软件托管 ----------
+        // ---------- 3. 起点托管 ----------
         static void HostedCase()
         {
-            Line("[3] 软件托管");
+            Line("[3] 起点托管");
             CleanupHosted();
             Check(HostedSource.Add(Tag, @"C:\Windows\System32\notepad.exe", "", "", 0, false, false, true) != null, "添加托管项", "Add 返回 null");
             var e = Find(HostedSource.Scan(), SourceKind.Hosted, Tag);

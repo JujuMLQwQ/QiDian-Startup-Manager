@@ -17,7 +17,7 @@ namespace QiDian
 {
     public static class App
     {
-        public const string Version = "1.17.0";
+        public const string Version = "1.18.0";
         const string MutexName = "QiDianStartupManager.SingleInstance";
         const string WakeName = "QiDianStartupManager.Wake";
         const string QuitName = "QiDianStartupManager.Quit";
@@ -191,6 +191,9 @@ namespace QiDian
             _shell = new Shell(win);
             _win = win;
             _app.MainWindow = win;
+            // Shell 构造里的 ApplyCorner 用 EnsureHandle 提前把 HWND 建出来了，WPF 因此跳过
+            // WindowStartupLocation.CenterScreen 的定位，窗口会固定落在 (0,0)。Show 之前自己居中一次。
+            Shell.CenterOnScreen(win);
 
             if (shot)
             {
@@ -262,14 +265,18 @@ namespace QiDian
             // 窗口在前台时也把托盘图标钉住：切换最小化/最大化、重新激活都补一次
             win.Activated += (s, e) => { if (Tray != null) Tray.EnsureVisible(); };
             win.StateChanged += (s, e) => { if (Tray != null) Tray.EnsureVisible(); };
-            // 系统托盘服务有时比程序晚就绪（登录自启 / 开机后立刻解压运行的便携版尤其明显），
-            // 1.2s 与 5s 各强制重建一次，避免图标被吞掉后看起来像「这个版本没有托盘」。
-            var trayFix = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
-            trayFix.Tick += (s, e) => { trayFix.Stop(); if (Tray != null) Tray.EnsureVisible(); };
+            // 系统托盘服务与 Win11 外壳缓存都可能比程序晚就绪：新解压目录首次运行时，
+            // NotifyIconSettings 里本程序路径的键要等 Explorer 记下来才能写 IsPromoted。
+            // 前 12 秒每 0.8 秒补一次注册与提升，成功后 PromoteIcon 自己降频，不会一直闪图标。
+            var trayFix = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(800) };
+            int trayFixTicks = 0;
+            trayFix.Tick += (s, e) =>
+            {
+                trayFixTicks++;
+                if (Tray != null) Tray.EnsureVisible();
+                if (trayFixTicks >= 15) trayFix.Stop();
+            };
             trayFix.Start();
-            var trayFix2 = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(5000) };
-            trayFix2.Tick += (s, e) => { trayFix2.Stop(); if (Tray != null) Tray.EnsureVisible(); };
-            trayFix2.Start();
             if (minimized) Tray.Toast(I18n.T("启点仍在后台运行"));
             else if (AppPaths.Portable && Tray.IsIconVisible)
                 Tray.Toast(I18n.T("托盘图标已就绪；若看不到，请点任务栏的 ^ 展开隐藏图标"));
@@ -774,6 +781,7 @@ namespace QiDian
         public bool IsIconVisible { get { return _iconRegistered; } }
 
         bool _promoting;
+        bool _promoteDone;
         DateTime _lastPromote = DateTime.MinValue;
 
         /// <summary>
@@ -784,7 +792,11 @@ namespace QiDian
         public void PromoteIcon()
         {
             if (_promoting) return;
-            if ((DateTime.Now - _lastPromote).TotalSeconds < 10) return;
+            // 新解压目录首次启动时，Explorer 还没为这条 exe 路径生成 NotifyIconSettings 缓存键，
+            // 匹配不到就写不了 IsPromoted。成功之前密集重试（约 1 秒一次），成功后降为 30 秒复查，
+            // 避免「第一次打开没托盘、重启软件才出现」。
+            double gap = _promoteDone ? 30 : 1.0;
+            if ((DateTime.Now - _lastPromote).TotalSeconds < gap) return;
             _promoting = true;
             _lastPromote = DateTime.Now;
             try
@@ -819,10 +831,20 @@ namespace QiDian
                 if (changed > 0)
                 {
                     AppPaths.Log("托盘图标已自动提升：匹配 " + matched + " 个外壳缓存键，写入 IsPromoted=1 共 " + changed + " 处");
+                    _promoteDone = true;
                     ReRegister(true);
                 }
-                else if (matched == 0 && _reRegCount <= 2)
-                    AppPaths.Log("托盘策略缓存尚无本程序条目，等待外壳创建后重试");
+                else if (matched > 0)
+                {
+                    // 外壳键已存在且本来就是 1：提升链路已完成，不必再重复写。
+                    _promoteDone = true;
+                }
+                else if (_reRegCount <= 14)
+                {
+                    // 缓存键还没建：重注册一次促使外壳刷新，随后由启动兜底定时器继续重试。
+                    AppPaths.Log("托盘策略缓存尚无本程序条目，等待外壳创建后重试（第 " + _reRegCount + " 次注册）");
+                    ReRegister(true);
+                }
             }
             catch (Exception ex) { AppPaths.Log(ex, "托盘图标自动提升"); }
             finally { _promoting = false; }

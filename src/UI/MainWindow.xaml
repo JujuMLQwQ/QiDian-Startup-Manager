@@ -645,7 +645,7 @@
               <RadioButton x:Name="NavReg" Style="{StaticResource NavItem}" GroupName="nav" Tag="{StaticResource IcoBars}" Content="注册表"/>
               <RadioButton x:Name="NavFolder" Style="{StaticResource NavItem}" GroupName="nav" Tag="{StaticResource IcoFolder}" Content="启动文件夹"/>
               <RadioButton x:Name="NavTask" Style="{StaticResource NavItem}" GroupName="nav" Tag="{StaticResource IcoRingSmall}" Content="任务计划"/>
-              <RadioButton x:Name="NavHosted" Style="{StaticResource NavItem}" GroupName="nav" Tag="{StaticResource IcoDiamond}" Content="软件托管"/>
+              <RadioButton x:Name="NavHosted" Style="{StaticResource NavItem}" GroupName="nav" Tag="{StaticResource IcoDiamond}" Content="起点托管"/>
               <RadioButton x:Name="NavService" Style="{StaticResource NavItem}" GroupName="nav" Tag="{StaticResource IcoSliders}" Content="服务"/>
               <!-- 状态筛选只在列表上方的胶囊里做一次：以前侧栏与胶囊各有一套，两边不同步 -->
             </StackPanel>
@@ -777,7 +777,7 @@
             </Border>
             <Border x:Name="StatHosted" Background="{DynamicResource CardBrush}" CornerRadius="10" Padding="14,10" Margin="0,0,10,0" Cursor="Hand">
               <StackPanel>
-                <TextBlock Text="软件托管" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
+                <TextBlock Text="起点托管" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
                 <TextBlock x:Name="StatHostedN" Text="0" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource Accent3Brush}" Margin="0,2,0,0"/>
               </StackPanel>
             </Border>
@@ -1231,8 +1231,8 @@
 
           <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,12">
             <RadioButton x:Name="TabInfo" Style="{StaticResource Chip}" GroupName="aboutTab" Content="项目信息" IsChecked="True"/>
-            <RadioButton x:Name="TabFaq" Style="{StaticResource Chip}" GroupName="aboutTab" Content="常见问题" Margin="8,0,0,0"/>
-            <RadioButton x:Name="TabLog" Style="{StaticResource Chip}" GroupName="aboutTab" Content="更新日志" Margin="8,0,0,0"/>
+            <RadioButton x:Name="TabFaq" Style="{StaticResource Chip}" GroupName="aboutTab" Content="使用说明"/>
+            <RadioButton x:Name="TabLog" Style="{StaticResource Chip}" GroupName="aboutTab" Content="更新日志"/>
           </StackPanel>
 
           <Grid Grid.Row="2">
@@ -1306,6 +1306,19 @@
                       <Button x:Name="BtnCopyLicense" Style="{StaticResource GhostBtn}" Content="复制协议全文"/>
                       <Button x:Name="BtnOpenGithub" Style="{StaticResource GhostBtn}" Content="打开 GitHub" Margin="8,0,0,0"/>
                     </WrapPanel>
+                  </StackPanel>
+                </Border>
+
+                <Border Background="{DynamicResource CardBrush}" CornerRadius="10" Padding="16,14" Margin="0,0,0,12">
+                  <StackPanel>
+                    <TextBlock x:Name="RewardTitle" Text="支持一下" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,10"/>
+                    <StackPanel Orientation="Horizontal">
+                      <Border Width="156" Height="156" Background="White" CornerRadius="8" Padding="5" VerticalAlignment="Top">
+                        <Image x:Name="RewardImage" Width="146" Height="146" Stretch="Uniform"/>
+                      </Border>
+                      <TextBlock x:Name="RewardText" Text="" FontSize="12" Foreground="{DynamicResource SubBrush}"
+                                 TextWrapping="Wrap" LineHeight="20" Margin="16,0,0,0" VerticalAlignment="Center" MaxWidth="420"/>
+                    </StackPanel>
                   </StackPanel>
                 </Border>
               </StackPanel>

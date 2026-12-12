@@ -260,8 +260,8 @@ namespace QiDian
                     case SourceKind.Folder: return I18n.T("启动文件夹");
                     case SourceKind.Task: return I18n.T("任务计划");
                     case SourceKind.Service: return I18n.T("服务");
-                    case SourceKind.Hosted: return I18n.T("软件托管");
-                    default: return I18n.T("软件托管");
+                    case SourceKind.Hosted: return I18n.T("起点托管");
+                    default: return I18n.T("起点托管");
                 }
             }
         }

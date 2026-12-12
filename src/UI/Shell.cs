@@ -38,7 +38,7 @@ namespace QiDian
             new[] { 0, 1, 2, 3, 4, 5 },              // 注册表
             new[] { 0, 1, 2, 3, 4, 5 },              // 启动文件夹
             new[] { 0, 1, 2, 3, 6 },                 // 任务计划
-            new[] { 0, 1, 2, 3, 7 },                 // 软件托管
+            new[] { 0, 1, 2, 3, 7 },                 // 起点托管
             new[] { 0, 10, 11, 12, 13, 14, 15, 6 }  // 服务
         };
         HashSet<string> _thresholdIds;   // 设置了 CPU / 内存阈值的托管项，5 秒缓存
@@ -464,6 +464,26 @@ namespace QiDian
                 }
             }
             catch (Exception ex) { AppPaths.Log(ex, "圆角"); }
+        }
+
+        /// <summary>
+        /// 窗口的 HWND 在构造期就被 ApplyCorner 的 EnsureHandle 提前建好，
+        /// WPF 不会再走 WindowStartupLocation.CenterScreen 的定位逻辑，结果窗口固定落在 (0,0)。
+        /// 这里按 DIP 工作区自己算一次，在 Show 之前写入 Left/Top，首帧就在屏幕正中。
+        /// </summary>
+        public static void CenterOnScreen(Window win)
+        {
+            try
+            {
+                if (win == null || win.WindowState == WindowState.Maximized) return;
+                var wa = SystemParameters.WorkArea;
+                double w = win.Width, h = win.Height;
+                if (double.IsNaN(w) || w <= 0) w = win.MinWidth;
+                if (double.IsNaN(h) || h <= 0) h = win.MinHeight;
+                win.Left = wa.Left + Math.Max(0, (wa.Width - w) / 2);
+                win.Top = wa.Top + Math.Max(0, (wa.Height - h) / 2);
+            }
+            catch { }
         }
 
         /// <summary>窗口最小尺寸就是默认打开尺寸（1300×860），不能再往小拖；小屏时按工作区收一点，避免超出屏幕。</summary>
@@ -2036,6 +2056,14 @@ namespace QiDian
             var host = Find<StackPanel>("SnapshotList");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.18.0", new string[]
+            {
+                I18n.T("窗口默认在屏幕正中打开；此前窗口句柄被提前创建，系统居中定位被跳过，才会固定在左上角。"),
+                I18n.T("托盘首次启动就会显示，不用再重启一次软件：图标提升会在外壳生成缓存键之前持续重试。"),
+                I18n.T("使用说明已内置到软件里：关于页的「常见问题」改名「使用说明」，并融合了原来的常见问题与全文说明。"),
+                I18n.T("程序清单改为 highestAvailable，管理员账户下启动即拿到完整权限，不用再手动「以管理员身份运行」。"),
+                I18n.T("「软件托管」改名为「起点托管」；关于页三枚子页签改为等间隔，并加入了赞赏二维码。")
+            });
             AddLog(host, "v1.17.0", new string[]
             {
                 I18n.T("安装版与便携版数据统一放在软件目录的 QiDianData，旧配置一次性迁入且旧目录保留。"),
@@ -2308,7 +2336,7 @@ namespace QiDian
             if (title != null) title.Text = I18n.T("启点 · 启动管理器");
             if (tag != null)
                 tag.Text = I18n.T("四类启动位置") + " · " + I18n.T("注册表") + " / " + I18n.T("启动文件夹")
-                    + " / " + I18n.T("任务计划") + " / " + I18n.T("软件托管");
+                    + " / " + I18n.T("任务计划") + " / " + I18n.T("起点托管");
             if (sub != null)
                 sub.Text = "v" + App.Version + " · " + I18n.T(AppPaths.Portable ? "便携版" : "安装版") + " · " + OsInfo.FullName;
             if (info != null)
@@ -2361,6 +2389,13 @@ namespace QiDian
             var lic = Find<TextBlock>("AboutLicense");
             if (lic != null) lic.Text = I18n.T(LicenseText);
 
+            var rwTitle = Find<TextBlock>("RewardTitle");
+            if (rwTitle != null) rwTitle.Text = I18n.T("支持一下");
+            var rwText = Find<TextBlock>("RewardText");
+            if (rwText != null) rwText.Text = I18n.T("如果启点帮你省下了折腾启动项的时间，欢迎扫码赞赏。金额随意，心意最重要；项目会继续免费开源。");
+            var rwImg = Find<Image>("RewardImage");
+            if (rwImg != null) rwImg.Source = Logo.Reward();
+
             BuildFaq();
             BuildChangelog();
         }
@@ -2401,11 +2436,87 @@ namespace QiDian
             host.Children.Add(t);
         }
 
+        /// <summary>内置的中文使用说明（Manual.txt 嵌入资源，已融合原来的常见问题）。</summary>
+        static string LoadManual()
+        {
+            try
+            {
+                var asm = typeof(Shell).Assembly;
+                using (var s = asm.GetManifestResourceStream("Manual.txt"))
+                {
+                    if (s == null) return "";
+                    using (var r = new StreamReader(s, Encoding.UTF8)) return r.ReadToEnd();
+                }
+            }
+            catch { return ""; }
+        }
+
+        static bool IsSection(string l)
+        {
+            if (l.Length < 2 || l.IndexOf('、') < 0) return false;
+            return "一二三四五六七八九十".IndexOf(l[0]) >= 0;
+        }
+
+        /// <summary>关于页「使用说明」：把内置说明按章节渲染成卡片；常见问题已融进第十五节。</summary>
         void BuildFaq()
         {
             var host = Find<StackPanel>("AboutFaq");
             if (host == null) return;
             host.Children.Clear();
+            string text = LoadManual();
+            if (text.Length == 0) { BuildFaqLegacy(host); return; }
+
+            var sections = new List<KeyValuePair<string, List<string>>>();
+            string title = "";
+            var body = new List<string>();
+            foreach (var raw in text.Replace("\r\n", "\n").Split('\n'))
+            {
+                string l = raw.TrimEnd();
+                if (l.Length == 0) { if (body.Count > 0) body.Add(""); continue; }
+                bool sep = true;
+                foreach (char c in l) if (c != '=' && c != '-') { sep = false; break; }
+                if (sep && l.Length >= 3) continue;
+                if (IsSection(l))
+                {
+                    if (title.Length > 0 || body.Count > 0)
+                        sections.Add(new KeyValuePair<string, List<string>>(title, new List<string>(body)));
+                    title = l; body.Clear(); continue;
+                }
+                body.Add(l);
+            }
+            if (title.Length > 0 || body.Count > 0)
+                sections.Add(new KeyValuePair<string, List<string>>(title, new List<string>(body)));
+
+            foreach (var sec in sections)
+            {
+                var card = new Border();
+                card.Background = Theme.Card;
+                card.CornerRadius = new CornerRadius(10);
+                card.Padding = new Thickness(16, 14, 16, 14);
+                card.Margin = new Thickness(0, 0, 0, 10);
+                var sp = new StackPanel();
+                if (sec.Key.Length > 0)
+                {
+                    var q = new TextBlock();
+                    q.Text = sec.Key;
+                    q.FontSize = 12.5; q.FontWeight = FontWeights.SemiBold; q.Foreground = Theme.TextMain;
+                    q.TextWrapping = TextWrapping.Wrap;
+                    q.Margin = new Thickness(0, 0, 0, 8);
+                    sp.Children.Add(q);
+                }
+                var a = new TextBlock();
+                a.Text = string.Join("\n", sec.Value.ToArray()).TrimEnd();
+                a.FontSize = 12; a.Foreground = Theme.TextSub; a.TextWrapping = TextWrapping.Wrap;
+                a.LineHeight = 19;
+                sp.Children.Add(a);
+                card.Child = sp;
+                host.Children.Add(card);
+            }
+        }
+
+        /// <summary>嵌入资源缺失时的兜底：仍显示五语的常见问题，不让页面空白。</summary>
+        void BuildFaqLegacy(Panel host)
+        {
             string[][] qa = new string[][]
             {
                 new string[] { "禁用启动项会把它删掉吗？", "不会。注册表与启动文件夹的项会移入隔离区，随时可以原样启用；只有「删除」才会真正移除。" },
@@ -2584,7 +2695,7 @@ namespace QiDian
             {
                 I18n.T("任务计划可配六种触发方式（登录、开机、每天、每周、空闲、解锁），延迟、时刻、星期、联网与电池条件、失败重试、运行时限都能改"),
                 I18n.T("启动文件夹项可以改图标和窗口状态，新建时就写进快捷方式"),
-                I18n.T("软件托管支持完全隐藏窗口与启动失败重试"),
+                I18n.T("起点托管支持完全隐藏窗口与启动失败重试"),
                 I18n.T("统计卡不再承担筛选，来源只看左侧、状态只看胶囊；分阶段扫描不再重建整张列表")
             });
             AddLog(host, "v1.6.0", new string[]

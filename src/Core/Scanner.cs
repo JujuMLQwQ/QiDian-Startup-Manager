@@ -44,7 +44,7 @@ namespace QiDian
             }
             catch (Exception ex) { res.Warnings.Add("任务计划：" + ex.Message); AppPaths.Log(ex, "扫描任务计划"); }
 
-            if (status != null) status("正在读取软件托管…");
+            if (status != null) status("正在读取起点托管…");
             try { res.Items.AddRange(HostedSource.Scan()); }
             catch (Exception ex) { res.Warnings.Add("托管：" + ex.Message); AppPaths.Log(ex, "扫描托管"); }
 
@@ -93,7 +93,7 @@ namespace QiDian
             try { res.Items.AddRange(FolderSource.Scan()); }
             catch (Exception ex) { res.Warnings.Add("启动文件夹：" + ex.Message); AppPaths.Log(ex, "扫描启动文件夹"); }
 
-            if (status != null) status("正在读取软件托管…");
+            if (status != null) status("正在读取起点托管…");
             try { res.Items.AddRange(HostedSource.Scan()); }
             catch (Exception ex) { res.Warnings.Add("托管：" + ex.Message); AppPaths.Log(ex, "扫描托管"); }
 
