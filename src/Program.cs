@@ -17,7 +17,7 @@ namespace QiDian
 {
     public static class App
     {
-        public const string Version = "1.16.1";
+        public const string Version = "1.16.2";
         const string MutexName = "QiDianStartupManager.SingleInstance";
         const string WakeName = "QiDianStartupManager.Wake";
         const string QuitName = "QiDianStartupManager.Quit";
@@ -226,6 +226,11 @@ namespace QiDian
             // 窗口在前台时也把托盘图标钉住：切换最小化/最大化、重新激活都补一次
             win.Activated += (s, e) => { if (Tray != null) Tray.EnsureVisible(); };
             win.StateChanged += (s, e) => { if (Tray != null) Tray.EnsureVisible(); };
+            // 系统托盘服务有时比程序晚就绪（登录自启 / 开机后立刻解压运行的便携版尤其明显），
+            // 延迟补一次注册，避免图标被吞掉后看起来像「这个版本没有托盘」。
+            var trayFix = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
+            trayFix.Tick += (s, e) => { trayFix.Stop(); if (Tray != null) Tray.EnsureVisible(); };
+            trayFix.Start();
             if (minimized) Tray.Toast(I18n.T("启点仍在后台运行"));
             StartWakeListener();
             _app.Run();
@@ -612,16 +617,21 @@ namespace QiDian
             _rescan = rescan; _auto = toggleAuto; _quit = quit;
 
             _ni = new System.Windows.Forms.NotifyIcon();
-            _ni.Icon = LoadAppIcon();
+            // 托盘图标安装版 / 便携版走的是同一套代码：QiDian.portable 只改数据目录，不关托盘。
+            // 图标与注册各自兜底，安全软件或托盘服务没就绪时不至于把整个启动带崩。
+            try { _ni.Icon = LoadAppIcon(); }
+            catch (Exception ex) { AppPaths.Log(ex, "托盘图标加载"); }
+            if (_ni.Icon == null) _ni.Icon = System.Drawing.SystemIcons.Application;
             _ni.Text = "启点 · 启动管理器";
-            _ni.Visible = true;
+            try { _ni.Visible = true; }
+            catch (Exception ex) { AppPaths.Log(ex, "托盘图标注册"); }
             _ni.DoubleClick += (s, e) => { try { _open(); } catch { } };
             _ni.MouseUp += (s, e) =>
             {
                 if (e.Button != System.Windows.Forms.MouseButtons.Right) return;
                 ShowMenu();
             };
-
+            AppPaths.Log("托盘图标已创建（" + (AppPaths.Portable ? "便携版" : "安装版") + "），数据目录 " + AppPaths.DataDir);
         }
 
         /// <summary>每次弹出前重建：勾选状态永远是当下真实的，不和设置页打架。</summary>

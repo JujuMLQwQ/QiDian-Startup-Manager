@@ -37,6 +37,7 @@ namespace QiDian
         string _search = "";
         TextBlock _empty;
         DispatcherTimer _uptimeTimer;  // 系统运行时长卡每秒走一次，只在兜底模式下改文本
+        bool _uptimeAnimating;         // 切样式动画期间暂停每秒刷文本，免得动画被打断
         public bool DarkTheme { get { return Settings.Current.Dark; } }
         public event Action ScanCompleted;
 
@@ -136,11 +137,19 @@ namespace QiDian
             _empty.FontSize = 13;
             _empty.Foreground = Theme.TextMuted;
             _empty.HorizontalAlignment = HorizontalAlignment.Center;
-            // 空态提示放在列表区正中：以前挂在顶部再留 40px 上边距，看起来像孤零零偏低的一行
+            // 列表区的 Grid 有三行（筛选 / 批量条 / ListBox）。以前没指定 Grid.Row，空态被塞进第 0 行，
+            // 「垂直居中」只在筛选条那几十像素里居中，看着仍贴在页面最上方。挂到 ListBox 所在的行，
+            // 再略往下偏一点，空态才真正落在列表可视区中部。
             _empty.VerticalAlignment = VerticalAlignment.Center;
+            _empty.Margin = new Thickness(0, 40, 0, 0);
             _empty.Visibility = Visibility.Collapsed;
             var host = list.Parent as Panel;
-            if (host != null) host.Children.Add(_empty);
+            if (host != null)
+            {
+                var grid = host as Grid;
+                if (grid != null) Grid.SetRow(_empty, Grid.GetRow(list));
+                host.Children.Add(_empty);
+            }
 
             Find<Button>("BtnClose").Click += (s, e) => CloseSmart();
             Find<Button>("BtnMin").Click += (s, e) => App.MinimizeSmart();
@@ -240,13 +249,21 @@ namespace QiDian
             // 第六张卡：有开机耗时记录就显示它，没有就显示系统运行时长（可点卡片切换时分秒 / 天数）。
             // 点一下同时向提权代理再要一次开机耗时，切样式和刷新互不干扰。
             var bootCard = Find<Border>("StatBoot");
-            if (bootCard != null) bootCard.MouseLeftButtonUp += (s, e) =>
+            if (bootCard != null)
             {
-                Settings.Current.UptimeMode = Settings.Current.UptimeMode == 1 ? 0 : 1;
-                Settings.Current.Save();
-                UpdateBootCard();
-                BootStats.RefreshAsync(delegate () { Ui(delegate { UpdateBootCard(); }); });
-            };
+                bootCard.Cursor = System.Windows.Input.Cursors.Hand;
+                HookCardPress(bootCard, delegate
+                {
+                    // 切样式走一小段过渡：数字先淡出，换完文本再淡入上浮，不再一瞬间就变
+                    AnimateBootSwitch(delegate
+                    {
+                        Settings.Current.UptimeMode = Settings.Current.UptimeMode == 1 ? 0 : 1;
+                        Settings.Current.Save();
+                        UpdateBootCard();
+                    });
+                    BootStats.RefreshAsync(delegate () { Ui(delegate { UpdateBootCard(); }); });
+                });
+            }
             UpdateBootCard();
             // 精确到秒的时钟要真的会走：每秒只改一个 TextBlock 的文本，不重扫、不重排其它控件
             _uptimeTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
@@ -647,9 +664,72 @@ namespace QiDian
         {
             var b = Find<Border>(name);
             if (b == null) return;
-            // 统计卡只负责显示数量：侧栏已经有同样的来源筛选，两处都能点等于同一件事做两遍
-            b.Cursor = System.Windows.Input.Cursors.Arrow;
-            b.ToolTip = I18n.T("统计用；筛选请在左侧选来源、在胶囊里选状态");
+            // 统计卡点一下就按这个来源筛选：和侧栏 RadioButton 走同一套状态，页面过渡复用 ShowPage。
+            b.Cursor = System.Windows.Input.Cursors.Hand;
+            b.ToolTip = I18n.T("点一下按这个来源筛选");
+            HookCardPress(b, delegate
+            {
+                _kindFilter = kind;
+                ShowPage(0);
+                SyncNavHighlight(0);
+                ApplyFilter();
+            });
+        }
+
+        /// <summary>统计卡是 Border，没有按钮的 IsPressed；给六张卡补统一的按下反馈（轻微缩小 + 变暗）。</summary>
+        void HookCardPress(Border b, Action click)
+        {
+            if (b == null) return;
+            b.RenderTransformOrigin = new Point(0.5, 0.5);
+            b.RenderTransform = new ScaleTransform(1, 1);
+            b.MouseLeftButtonDown += (s, e) => PressCard(b, true);
+            b.MouseLeftButtonUp += (s, e) => { PressCard(b, false); if (click != null) click(); };
+            b.MouseLeave += (s, e) => PressCard(b, false);
+        }
+
+        void PressCard(Border b, bool down)
+        {
+            var st = b.RenderTransform as ScaleTransform;
+            if (st == null) return;
+            double to = down ? 0.965 : 1.0;
+            b.Opacity = down ? 0.86 : 1.0;
+            if (!Settings.Current.Animate) { st.ScaleX = to; st.ScaleY = to; return; }
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var ax = new DoubleAnimation(st.ScaleX, to, TimeSpan.FromMilliseconds(90)) { EasingFunction = ease };
+            var ay = new DoubleAnimation(st.ScaleY, to, TimeSpan.FromMilliseconds(90)) { EasingFunction = ease };
+            st.BeginAnimation(ScaleTransform.ScaleXProperty, ax);
+            st.BeginAnimation(ScaleTransform.ScaleYProperty, ay);
+        }
+
+        /// <summary>切换时长样式时给数字一小段淡出 / 淡入上浮，与页面过渡同一套曲线；动画关闭时直接换。</summary>
+        void AnimateBootSwitch(Action mid)
+        {
+            var tb = Find<TextBlock>("StatBootN");
+            if (tb == null || !Settings.Current.Animate) { if (mid != null) mid(); return; }
+            // 快速连点：清掉上一次尚未完成的淡出，别让 _uptimeAnimating 卡在 true
+            if (_uptimeAnimating)
+            {
+                tb.BeginAnimation(UIElement.OpacityProperty, null);
+                tb.Opacity = 1;
+                _uptimeAnimating = false;
+            }
+            _uptimeAnimating = true;
+            var tt = tb.RenderTransform as TranslateTransform;
+            if (tt == null) { tt = new TranslateTransform(); tb.RenderTransform = tt; }
+            tt.BeginAnimation(TranslateTransform.YProperty, null);
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var fadeOut = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(110)) { EasingFunction = ease };
+            fadeOut.Completed += (s, e) =>
+            {
+                if (mid != null) mid();
+                tt.Y = 10;
+                var fadeIn = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease };
+                var slide = new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease };
+                fadeIn.Completed += (s2, e2) => { _uptimeAnimating = false; };
+                tb.BeginAnimation(UIElement.OpacityProperty, fadeIn);
+                tt.BeginAnimation(TranslateTransform.YProperty, slide);
+            };
+            tb.BeginAnimation(UIElement.OpacityProperty, fadeOut);
         }
 
         public void ToggleTheme()
@@ -982,7 +1062,7 @@ namespace QiDian
         /// <summary>精确到秒的时钟每秒走一格：只改文本，不重建卡片、不碰列表。</summary>
         void TickUptime()
         {
-            if (_win == null || !_win.IsLoaded || BootStats.HasBootTime) return;
+            if (_win == null || !_win.IsLoaded || BootStats.HasBootTime || _uptimeAnimating) return;
             var tb = Find<TextBlock>("StatBootN");
             if (tb == null) return;
             string s = BootStats.FormatUptime(BootStats.UptimeSeconds(), Settings.Current.UptimeMode);
@@ -2252,6 +2332,14 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.16.2", new string[]
+            {
+                I18n.T("「没有匹配的启动项」不再贴在页面顶部：修好列表区 Grid 行归属后，空态落在列表可视区中部。"),
+                I18n.T("六张统计卡都有按下反馈；前五张点一下直接按对应来源筛选，切页面沿用同一套过渡动画。"),
+                I18n.T("「系统已运行」切换时分秒 / 天数时，数字先淡出再淡入上浮，不再一瞬间就换。"),
+                I18n.T("添加启动项与详情页的内容区改为占满宽度，右边不再留一大块空白。"),
+                I18n.T("便携版与安装版共用同一套托盘，图标注册加了兜底与延迟补注册；自检把 schtasks 被拦截的原因写得更清楚。")
+            });
             AddLog(host, "v1.16.1", new string[]
             {
                 I18n.T("提示条文字与关闭按钮改为垂直居中；侧栏权限卡补上状态短说明，按钮明确写成「启用提权代理」。"),

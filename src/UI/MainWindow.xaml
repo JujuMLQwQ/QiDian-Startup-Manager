@@ -1345,7 +1345,7 @@
           </Grid>
 
           <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,8,0">
-            <StackPanel x:Name="EditorBody" Margin="0,0,0,10" MaxWidth="860" HorizontalAlignment="Left" Width="860"/>
+            <StackPanel x:Name="EditorBody" Margin="0,0,0,10" HorizontalAlignment="Stretch"/>
           </ScrollViewer>
 
           <Border Grid.Row="2" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Margin="0,6,0,0" Padding="0,12,0,14">
@@ -1382,7 +1382,7 @@
           </Grid>
 
           <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,8,0">
-            <StackPanel x:Name="DetailBody" Margin="0,0,0,10" MaxWidth="900" HorizontalAlignment="Left" Width="900"/>
+            <StackPanel x:Name="DetailBody" Margin="0,0,0,10" HorizontalAlignment="Stretch"/>
           </ScrollViewer>
 
           <Border Grid.Row="2" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Margin="0,6,0,0" Padding="0,12,0,14">

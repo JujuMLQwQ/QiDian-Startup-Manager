@@ -421,7 +421,10 @@ namespace QiDian
                 {
                     // 非管理员无法在 \Windows\System32\Tasks 下创建任务，退化为只读校验
                     var names = TaskSource.ListTaskNames();
-                    Check(names.Count > 0, "枚举系统计划任务（只读校验）", "任务列表为空");
+                    // 这条断言是环境探针：安全软件或运行沙箱禁止程序直接启动 schtasks.exe 时，
+                    // /query 会返回空，日志里要写清原因，别让人误以为是任务计划代码坏了。
+                    Check(names.Count > 0, "枚举系统计划任务（只读校验）",
+                        "任务列表为空（" + why + "；若安全软件 / 运行沙箱禁止 schtasks.exe，属环境限制，非程序缺陷）");
                     if (names.Count > 0)
                     {
                         string probe = null;
@@ -442,7 +445,8 @@ namespace QiDian
             }
             Ok("创建计划任务（登录触发）");
             var e = Find(TaskSource.Scan(null), SourceKind.Task, Tag);
-            Check(e != null, "扫描能读到计划任务", "扫描结果里找不到 " + Tag);
+            Check(e != null, "扫描能读到计划任务",
+                "扫描结果里找不到 " + Tag + "（若 schtasks /query 被安全软件 / 运行沙箱拦截，属环境限制）");
             if (e != null)
             {
                 Check(TaskSource.SetEnabled(Tag, false), "禁用计划任务", "schtasks /change /disable 失败");
