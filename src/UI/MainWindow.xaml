@@ -807,16 +807,10 @@
                   <ColumnDefinition Width="*"/>
                   <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                  <RadioButton x:Name="ChipAll" Style="{StaticResource Chip}" GroupName="chip" Content="全部状态" IsChecked="True"/>
-                  <RadioButton x:Name="ChipOn" Style="{StaticResource Chip}" GroupName="chip" Content="已启用"/>
-                  <RadioButton x:Name="ChipOff" Style="{StaticResource Chip}" GroupName="chip" Content="已禁用"/>
-                  <RadioButton x:Name="ChipRisk" Style="{StaticResource Chip}" GroupName="chip" Content="有风险"/>
-                  <RadioButton x:Name="ChipMissing" Style="{StaticResource Chip}" GroupName="chip" Content="文件缺失"/>
-                  <RadioButton x:Name="ChipDuplicate" Style="{StaticResource Chip}" GroupName="chip" Content="有重复"/>
+                <WrapPanel x:Name="ChipBar" Orientation="Horizontal" VerticalAlignment="Center">
                   <TextBlock x:Name="CountHint" Foreground="{DynamicResource MutedBrush}" FontSize="12"
                              VerticalAlignment="Center" Margin="8,0,0,0"/>
-                </StackPanel>
+                </WrapPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                   <ComboBox x:Name="GroupBox" Style="{StaticResource ComboStyle}" Width="152" Height="30"/>
                   <ComboBox x:Name="SortBox" Style="{StaticResource ComboStyle}" Width="152" Height="30" Margin="8,0,0,0"/>
@@ -1125,9 +1119,17 @@
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <StackPanel>
                       <TextBlock Text="自动检查更新" FontSize="13" Foreground="{DynamicResource TextBrush}"/>
-                      <TextBlock Text="定时向 GitHub 查一次最新版本；发现新版只在这里和「关于」页提示，不会自动下载" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                      <TextBlock Text="定时向 GitHub 查一次最新版本；发现新版后由下面的「自动升级」决定怎么处理" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
                     </StackPanel>
                     <CheckBox x:Name="SetCheckUpdate" Grid.Column="1" Style="{StaticResource Switch}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                  </Grid>
+                  <Grid Margin="0,18,0,0">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <StackPanel>
+                      <TextBlock Text="自动升级" FontSize="13" Foreground="{DynamicResource TextBrush}"/>
+                      <TextBlock Text="发现新版后自行下载、替换并重启；关掉则只提示，点按钮打开发布页" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <CheckBox x:Name="SetAutoUpdate" Grid.Column="1" Style="{StaticResource Switch}" VerticalAlignment="Center" Margin="12,0,0,0"/>
                   </Grid>
                   <Grid Margin="0,18,0,0">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>

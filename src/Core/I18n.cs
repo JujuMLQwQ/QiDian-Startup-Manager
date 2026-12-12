@@ -43,6 +43,8 @@ namespace QiDian
             A("＋  添加启动项", "＋  Add entry", "＋  項目を追加", "＋  항목 추가", "＋  Добавить");
             A("知道了", "Got it", "了解", "확인", "Понятно");
             A("全部", "All", "すべて", "전체", "Все");
+            A("超阈值", "Threshold", "しきい値", "임계값", "Порог");
+            A("禁用启动", "Startup off", "起動無効", "시작 사용 안 함", "Запуск откл.");
             A("已启用", "Enabled", "有効", "사용 중", "Включено");
             A("有风险", "Risky", "リスクあり", "위험 있음", "С риском");
             A("立即运行", "Run now", "今すぐ実行", "지금 실행", "Запустить");
@@ -1041,6 +1043,25 @@ namespace QiDian
             A("托盘图标支持强制重新注册，并监听 Explorer 重启的 TaskbarCreated 广播，启动后 1.2 秒与 5 秒各补一次。", "The tray icon can now be forcibly re-registered, listens for the TaskbarCreated broadcast when Explorer restarts, and gets two retries at 1.2 s and 5 s after launch.", "トレイアイコンを強制再登録できるようにし、Explorer 再起動時の TaskbarCreated ブロードキャストを監視、起動後 1.2 秒と 5 秒に再試行します。", "트레이 아이콘을 강제로 다시 등록할 수 있고 Explorer 재시작 시 TaskbarCreated 브로드캐스트를 수신하며, 시작 후 1.2초와 5초에 다시 시도합니다.", "Значок в трее теперь можно принудительно перерегистрировать; он отслеживает рассылку TaskbarCreated при перезапуске Explorer и повторяет регистрацию через 1,2 и 5 с после запуска.");
             A("托盘图标没真正就绪时绝不隐藏窗口，避免任务栏与托盘同时消失；旧配置的「最小化时隐藏到托盘」一次性纠正。", "The window is never hidden unless the tray icon is genuinely registered, so the taskbar and tray cannot both vanish at once; the old minimize-to-tray default is corrected once.", "トレイアイコンが実際に登録されるまでウィンドウを隠さず、タスクバーとトレイが同時に消えるのを防ぎます。旧設定の「最小化時にトレイへ隠す」は一度だけ補正します。", "트레이 아이콘이 실제로 등록되기 전에는 창을 숨기지 않아 작업 표시줄과 트레이가 동시에 사라지지 않습니다. 이전 설정의 '최소화 시 트레이로 숨기기'는 한 번 보정합니다.", "Окно не скрывается, пока значок в трее действительно не зарегистрирован: панель задач и трей не могут исчезнуть одновременно; старое значение «скрывать в трей при сворачивании» исправляется один раз.");
             A("便携版启动弹一次托盘就位提示，引导展开任务栏隐藏图标区；窗口与托盘行为均有真实点击验证。", "The portable build shows a one-time tray-ready tip pointing to the hidden-icon area; both window and tray behavior were verified with real clicks.", "携帯版は起動時にトレイ準備完了のヒントを一度表示し、非表示アイコン領域を案内します。ウィンドウとトレイの動作は実際のクリックで検証済みです。", "포터블판은 시작 시 트레이 준비 안내를 한 번 표시해 숨겨진 아이콘 영역을 알려줍니다. 창과 트레이 동작은 실제 클릭으로 검증했습니다.", "Портативная версия один раз показывает подсказку о готовности трея и области скрытых значков; поведение окна и трея проверено реальными нажатиями.");
+            A("正在下载更新", "Downloading update", "更新をダウンロード中", "업데이트 다운로드 중", "Загрузка обновления");
+            A("下载完成后会自动替换并重启，可点「暂不更新」取消", "It will replace itself and restart after download; use Not now to cancel", "ダウンロード後に自動で置き換えて再起動します。「後で」でキャンセル", "다운로드 후 자동 교체 및 재시작, 나중에로 취소", "После загрузки заменится и перезапустится; «Не сейчас» отменяет");
+            A("更新已就绪，即将重启", "Update ready, restarting", "更新の準備完了、再起動します", "업데이트 준비 완료, 재시작", "Обновление готово, перезапуск");
+            A("新版本会在重启后生效", "Takes effect after restart", "再起動後に新バージョンが有効になります", "재시작 후 새 버전 적용", "Новая версия заработает после перезапуска");
+            A("自动更新失败", "Auto-update failed", "自動更新に失敗", "자동 업데이트 실패", "Автообновление не удалось");
+            A("即将重启", "Restarting", "再起動します", "재시작", "Перезапуск");
+            A("暂不更新", "Not now", "後で", "나중에", "Не сейчас");
+            A("立即更新", "Update now", "今すぐ更新", "지금 업데이트", "Обновить");
+            A("已暂不更新", "Update postponed", "更新を延期しました", "업데이트 연기", "Обновление отложено");
+            A("可以自动升级到新版本", "Can be upgraded automatically", "自動でアップグレードできます", "자동 업그레이드 가능", "Можно обновить автоматически");
+            A("新版本还没有可用的便携版资产", "No portable asset for this release yet", "このリリースにポータブル版がまだありません", "이 릴리스에 포터블 자산이 없음", "Для этого выпуска нет портативного архива");
+            A("自动升级", "Auto upgrade", "自動アップグレード", "자동 업그레이드", "Автообновление");
+            A("发现新版后自行下载、替换并重启；关掉则只提示，点按钮打开发布页", "Downloads, replaces itself and restarts on a new version; off means notification only", "新版を見つけたら自動でダウンロード・置換・再起動。オフなら通知のみ", "새 버전 시 자동 다운로드·교체·재시작, 끄면 알림만", "При новой версии скачивает, заменяет и перезапускает; выкл — только уведомление");
+            A("定时向 GitHub 查一次最新版本；发现新版后由下面的「自动升级」决定怎么处理", "Checks GitHub for a new version on a timer; the Auto upgrade option below decides what happens next", "定期的に GitHub で最新版を確認。新版の扱いは下の「自動アップグレード」次第", "주기적으로 GitHub 확인, 새 버전 처리는 아래 자동 업그레이드 설정", "Периодически проверяет GitHub; действие задаётся опцией «Автообновление» ниже");
+            A("安装版与便携版数据统一放在软件目录的 QiDianData，旧配置一次性迁入且旧目录保留。", "Data for the installed and portable builds now lives in QiDianData next to the exe; old settings are migrated once and kept.", "インストール版とポータブル版のデータを exe と同じ QiDianData に統一。旧設定は一度だけ移行し保持します。", "설치판과 포터블판 데이터를 exe 옆 QiDianData 로 통일, 기존 설정은 한 번 이관하고 보관.", "Данные обеих сборок теперь в QiDianData рядом с exe; старые настройки переносятся один раз и сохраняются.");
+            A("发现新版本后软件自行下载、校验、替换并重启；可随时暂不更新，设置页能关掉自动升级。", "New versions are downloaded, verified, replaced and restarted by the app; Not now cancels, and the option can be turned off.", "新版を自動でダウンロード・検証・置換・再起動。「後で」でキャンセル、設定でオフ可能。", "새 버전 자동 다운로드·검증·교체·재시작, 나중에 취소 및 설정에서 끄기 가능.", "Новая версия скачивается, проверяется, заменяется и перезапускается сама; «Не сейчас» отменяет, опция отключается.");
+            A("分类改为每个来源页独立一套，服务页用启动类型与运行状态等专属维度，总览页只做总览。", "Each source page now has its own filter chips; services use startup type and run state, while the All items page is a pure overview.", "各ソースページに専用の分類を設定。サービスは起動の種類と実行状態、「すべて」は総覧のみ。", "각 소스 페이지에 전용 분류, 서비스는 시작 유형·실행 상태, 전체 항목은 총람만.", "У каждого источника свои фильтры: у служб — тип запуска и состояние, «Все элементы» — только обзор.");
+            A("托盘图标由程序自动提升显示，不用再去系统设置里手动打开托盘开关。", "The tray icon is promoted automatically, so there is no need to enable it manually in Windows settings.", "トレイアイコンを自動で昇格表示。Windows 設定で手動オンにする必要はありません。", "트레이 아이콘 자동 승격 표시, Windows 설정에서 수동 켤 필요 없음.", "Значок в трее повышается автоматически, включать вручную в настройках Windows не нужно.");
+            A("使用说明全量重构，按当前功能重新组织，清掉过时内容与堆叠的更新日志。", "The user guide was rewritten from scratch around current features, removing outdated text and stacked changelogs.", "使用説明を現行機能に合わせて全面改訂し、古い記述と更新ログの堆積を削除。", "사용 설명서를 현재 기능 기준으로 전면 재작성, 오래된 내용과 누적 변경 로그 제거.", "Руководство полностью переписано под текущие функции, устаревший текст и накопленные списки изменений удалены.");
         }
 
         public static int Index { get { int i = Array.IndexOf(Codes, Lang); return i < 0 ? 0 : i; } }

@@ -4,6 +4,21 @@
 
 ---
 
+## v1.17.0 数据目录统一、自动升级、分类按页独立、托盘自动提升与使用说明重构
+
+按用户五点反馈一次收口，仍由 **DeepSeek 与 WorkBuddy 共同推进**。
+
+- **数据目录统一（第 1 点）**：`AppPaths.Init` 不再区分形态，安装版与便携版都把数据放在 `ExeDir\QiDianData`；`settings.json` / `qidian.log` / `entries.json` / `hosted.json` / `backups` / `quarantine` / `icons` 全部随之统一。旧 `%APPDATA%\QiDian` 一次性复制迁入、旧目录保留不删、用 `.migrated` 标记防重复；软件目录不可写时用 `.writetest` 探针检测并回退到用户目录，日志写明原因。真实运行日志：`数据目录已统一到软件目录：从 C:\Users\32707\AppData\Roaming\QiDian 迁入 13 个文件，旧目录保留不删`。
+- **软件自行更新（第 2 点）**：新增 `AutoUpdater.cs`。`UpdateChecker` 现在解析 Release 的 `assets` 清单；发现新版后自动下载对应便携版压缩包、解出主程序、校验 PE 头与体积，再交给系统自带 `cmd.exe` 的延时脚本覆盖自身并重启。下载中显示百分比、可点「暂不更新」；任何一步失败只提示、绝不动当前 exe；设置页新增「自动升级」开关（默认开），关掉则退回「只提示、点按钮打开发布页」。ZIP 只读 central directory 后用 `System.dll` 的 `DeflateStream` 解压，**不引用** .NET 4.5 才有的 Compression 程序集，`build.sh` 的 `-r` 不变，Win7 SP1 兼容底线不破。
+- **分类方案一（第 3 点）**：删掉「全部项目」页的 6 枚通用胶囊与分组下拉，该页只做总览；5 个来源页各挂自己的一套胶囊并各自记住选择。服务页是 8 枚专属维度（自动 / 手动 / 禁用启动 / 延迟启动 / 运行中 / 已停止 / 触发启动 / 全部），因为服务没有「文件缺失 / 有重复」这类文件维度；任务计划加「触发启动」，软件托管加「超阈值」。胶囊改为 `WrapPanel` 动态生成，长译文自动换行。六张统计卡、跳转与总览均保留。
+- **托盘自动提升（第 5 点）**：不再让用户去 Windows 设置里手动打开开关。`TrayHost.PromoteIcon()` 在注册后遍历 `HKCU\Control Panel\NotifyIconSettings`，只匹配自身 exe 完整路径的子键，写 `IsPromoted=1`（DWORD）并重新 `NIM_ADD` 让外壳重读；`EnsureVisible` 与启动 1.2s / 5s 兜底都会重试，Win7/10 无此键时静默跳过。实测日志 `托盘图标已自动提升：匹配 1 个外壳缓存键，写入 IsPromoted=1 共 1 处`，注册表复核该路径键值为 1。
+- **使用说明全量重构（第 4 点）**：575 行堆叠更新日志重写为约 170 行结构化说明，清掉过时内容（「统计卡点数字不跳转」「最小尺寸 1240×820」「四类」「安装版数据在 %AppData%」等），按当前五类来源、分类方案一、自动升级、QiDianData、服务边界、提权、快照、自检开关与故障排查重新组织。
+- **五语与自检**：14 条自动更新词条 + 2 条分类词条 + 关于页 5 条五语词条；新增维护开关 `--selftest-update=<zip>`（解压与校验）与 `--selftest-assets`（检查→下载→解压→校验全链路干跑，不替换自身）。
+- **完整回归**：编译 `BUILD OK` / `PROBE OK` / `SETUP OK`；`--selftest-pure` **66/66**；`--selftest` **130 通过 / 1 失败 / 0 跳过**（唯一失败为运行沙箱黑名单禁用 `schtasks.exe`，真机 1.16.2 曾跑出 134/0/0 反证是环境限制）；五语探针 5 语 × 40 页 + 强制动画 zh-CN 全绿（`ALL_GREEN=True`）；`--shot` 退出码 0；HKLM 839 个服务键 `Start` 值 SHA-256 前后一致（`986ABC7D…E1E535`）；安装卸载 `0/0`，`UNINST_KEY=False` / `RUN_QIDIAN=False` / `DESKTOP_LNK=0`，仅剩特意保留的 `QiDianData` 与延迟自删的 `卸载.exe`。
+- **真实链路证据**：自动更新 `--selftest-assets` 退出码 0 —— `资产自检 ok=True latest=1.16.3 assets=2`、下载 `ok`、解压 `ok exe=926720`，资产 URL 与大小均与 Release 一致；`--selftest-update` 用真实 v1.16.3 便携包解出 926720 B 主程序并通过 PE 校验；托盘 `IsPromoted=1` 与数据迁移均有日志和注册表复核。
+
+> 已知限制沿用 v1.16.3：`Restore` 成功路径、C 层服务启停成功路径与 Win7 SP1 真机验证仍待管理员环境确认；本版不涉及这些链路的代码改动。自动升级的「替换自身并重启」由延时脚本完成，已在隔离测试中验证解压与脚本生成，正式升级将在用户环境首次触发新版本时实际发生。
+
 ## v1.16.3 最小尺寸、托盘常驻与最小化行为修正
 
 三个真 bug 一次收口：窗口能被无限拖小、便携版托盘图标始终不出现、最小化后整个程序「消失」。仍由 **DeepSeek 与 WorkBuddy 共同推进**。

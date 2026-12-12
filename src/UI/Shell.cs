@@ -28,7 +28,21 @@ namespace QiDian
         ScanResult _last;
         bool _scanning;
         int _kindFilter = -1;     // -1 全部 0 注册表 1 文件夹 2 任务 3 托管 4 服务
-        int _stateFilter;         // 0 全部 1 启用 2 禁用 3 风险 4 缺失 5 重复
+        // 每个来源页各记自己的分类选择；总览页不参与筛选，固定为 0。
+        readonly int[] _stateByKind = new int[5];
+        int _stateFilter;         // 当前生效的分类码（见 StateCode）
+        // 分类胶囊按来源独立：服务用的是启动类型 / 运行状态 / 延迟 / 触发启动，
+        // 与「文件缺失 / 有重复」这类文件维度完全不同，不能共用一套。
+        static readonly int[][] ChipsFor =
+        {
+            new[] { 0, 1, 2, 3, 4, 5 },              // 注册表
+            new[] { 0, 1, 2, 3, 4, 5 },              // 启动文件夹
+            new[] { 0, 1, 2, 3, 6 },                 // 任务计划
+            new[] { 0, 1, 2, 3, 7 },                 // 软件托管
+            new[] { 0, 10, 11, 12, 13, 14, 15, 6 }  // 服务
+        };
+        HashSet<string> _thresholdIds;   // 设置了 CPU / 内存阈值的托管项，5 秒缓存
+        DateTime _thresholdAt;
         int _sortMode;            // 0 来源+名称 1 名称 2 启动影响 3 状态
         string _groupFilter = ""; // "" 全部；"\u0001" 未分组；其他为组名
         bool _syncingCombo;       // 重建下拉项时抑制 SelectionChanged 回环
@@ -191,22 +205,17 @@ namespace QiDian
             {
                 var rb = kv.Key; int k = kv.Value;
                 if (rb == null) continue;
-                // 来源与状态是两个互相独立的维度，切来源不清空状态胶囊，切胶囊也不动来源
-                rb.Checked += (s, e) => { _kindFilter = k; ShowPage(0); ApplyFilter(); };
+                // 切来源时恢复该页自己的分类选择，并换上这一页专属的胶囊集合
+                rb.Checked += (s, e) =>
+                {
+                    _kindFilter = k;
+                    _stateFilter = k >= 0 ? _stateByKind[k] : 0;
+                    BuildChips();
+                    ShowPage(0);
+                    ApplyFilter();
+                };
             }
-            var chips = new Dictionary<RadioButton, int>();
-            chips[Find<RadioButton>("ChipAll")] = 0;
-            chips[Find<RadioButton>("ChipOn")] = 1;
-            chips[Find<RadioButton>("ChipOff")] = 2;
-            chips[Find<RadioButton>("ChipRisk")] = 3;
-            chips[Find<RadioButton>("ChipMissing")] = 4;
-            chips[Find<RadioButton>("ChipDuplicate")] = 5;
-            foreach (var kv in chips)
-            {
-                var rb = kv.Key; int k = kv.Value;
-                if (rb == null) continue;
-                rb.Checked += (s, e) => { _stateFilter = k; ApplyFilter(); };
-            }
+            BuildChips();
 
             // 分组 / 排序 / 批量：选中行后批量启停，选某个分组时还能整组切
             _sortMode = Settings.Current.SortMode;
@@ -681,6 +690,8 @@ namespace QiDian
             HookCardPress(b, delegate
             {
                 _kindFilter = kind;
+                _stateFilter = _stateByKind[kind];
+                BuildChips();
                 ShowPage(0);
                 SyncNavHighlight(0);
                 ApplyFilter();
@@ -1179,6 +1190,76 @@ namespace QiDian
         }
 
         // ================= 过滤 =================
+        /// <summary>按当前来源页重建分类胶囊；总览页不放任何分类，也不显示分组下拉。</summary>
+        void BuildChips()
+        {
+            var bar = Find<WrapPanel>("ChipBar");
+            if (bar == null) return;
+            var hint = Find<TextBlock>("CountHint");
+            bar.Children.Clear();
+            if (_kindFilter >= 0 && _kindFilter < ChipsFor.Length)
+            {
+                var style = _win.TryFindResource("Chip") as Style;
+                foreach (int code in ChipsFor[_kindFilter])
+                {
+                    var rb = new RadioButton { GroupName = "chip", Content = ChipLabel(code), Tag = code };
+                    if (style != null) rb.Style = style;
+                    rb.IsChecked = code == _stateFilter;
+                    int c = code;
+                    rb.Checked += (s, e) =>
+                    {
+                        _stateFilter = c;
+                        if (_kindFilter >= 0 && _kindFilter < _stateByKind.Length) _stateByKind[_kindFilter] = c;
+                        ApplyFilter();
+                    };
+                    bar.Children.Add(rb);
+                }
+            }
+            if (hint != null) bar.Children.Add(hint);
+            var group = Find<ComboBox>("GroupBox");
+            if (group != null) group.Visibility = _kindFilter < 0 ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        /// <summary>分类码对应的五语文案，尽量短，避免长译文把胶囊挤断。</summary>
+        static string ChipLabel(int code)
+        {
+            switch (code)
+            {
+                case 1: return I18n.T("已启用");
+                case 2: return I18n.T("已禁用");
+                case 3: return I18n.T("有风险");
+                case 4: return I18n.T("文件缺失");
+                case 5: return I18n.T("有重复");
+                case 6: return I18n.T("触发启动");
+                case 7: return I18n.T("超阈值");
+                case 10: return I18n.T("自动");
+                case 11: return I18n.T("手动");
+                case 12: return I18n.T("禁用启动");
+                case 13: return I18n.T("延迟启动");
+                case 14: return I18n.T("运行中");
+                case 15: return I18n.T("已停止");
+                default: return I18n.T("全部");
+            }
+        }
+
+        /// <summary>托管项阈值配置读一次、缓存 5 秒，别让每次筛选都重读 hosted.json。</summary>
+        HashSet<string> ThresholdIds()
+        {
+            if (_thresholdIds == null || (DateTime.Now - _thresholdAt).TotalSeconds > 5)
+            {
+                var set = new HashSet<string>();
+                try
+                {
+                    foreach (var it in HostedSource.Load())
+                        if (it.CpuBelow > 0 || it.MemAbove > 0) set.Add(it.Id);
+                }
+                catch { }
+                _thresholdIds = set;
+                _thresholdAt = DateTime.Now;
+            }
+            return _thresholdIds;
+        }
+
         void ApplyFilter()
         {
             // P1-5：列表每次合并后重算重复标记（纯展示，不写任何启动项）
@@ -1213,6 +1294,16 @@ namespace QiDian
                 case 3: q = q.Where(x => x.RiskLevel == "high" || x.RiskLevel == "medium" || x.RiskLevel == "low"); break;
                 case 4: q = q.Where(x => x.Missing || !x.FileExists); break;
                 case 5: q = q.Where(x => x.IsDuplicate); break;
+                case 6: q = q.Where(x => x.Kind == SourceKind.Service
+                    ? (x.Service != null && x.Service.TriggerStart)
+                    : !string.IsNullOrEmpty(x.TaskTrigger)); break;
+                case 7: q = q.Where(x => ThresholdIds().Contains(x.ItemPath)); break;
+                case 10: q = q.Where(x => x.Service != null && x.Service.StartType == 2); break;
+                case 11: q = q.Where(x => x.Service != null && x.Service.StartType == 3); break;
+                case 12: q = q.Where(x => x.Service != null && x.Service.StartType == 4); break;
+                case 13: q = q.Where(x => x.Service != null && x.Service.Delayed); break;
+                case 14: q = q.Where(x => x.Service != null && x.Service.StateKnown && x.Service.State == 4); break;
+                case 15: q = q.Where(x => x.Service != null && x.Service.StateKnown && x.Service.State != 4); break;
             }
             if (_search.Length > 0)
             {
@@ -1789,7 +1880,7 @@ namespace QiDian
             {
                 if (p != 0)
                 {
-                    foreach (var n in new string[] { "NavAll", "NavReg", "NavFolder", "NavTask", "NavHosted" })
+                    foreach (var n in new string[] { "NavAll", "NavReg", "NavFolder", "NavTask", "NavHosted", "NavService" })
                     {
                         var b = Find<RadioButton>(n);
                         if (b != null && b.IsChecked != false) b.IsChecked = false;
@@ -1821,6 +1912,7 @@ namespace QiDian
                 SetStatus(I18n.T(v ? "已开启系统通知" : "已关闭系统通知"));
             });
             Chk("SetCheckUpdate", st.CheckUpdate, v => { st.CheckUpdate = v; st.Save(); ResetUpdateTimer(); RenderUpdate(); });
+            Chk("SetAutoUpdate", st.AutoUpdate, v => { st.AutoUpdate = v; st.Save(); RenderUpdate(); });
             Chk("SetTray", st.CloseToTray, v => { st.CloseToTray = v; st.Save(); });
             Chk("SetMinTray", st.MinimizeToTray, v => { st.MinimizeToTray = v; st.Save(); });
             Chk("SetFollowSystem", st.FollowSystemTheme, v =>
@@ -1914,6 +2006,7 @@ namespace QiDian
             SetChk("SetConfirmDelete", st.ConfirmDelete);
             SetChk("SetNotify", st.Notify);
             SetChk("SetCheckUpdate", st.CheckUpdate);
+            SetChk("SetAutoUpdate", st.AutoUpdate);
             SelectUpdateHours(st.UpdateHours);
             SetChk("SetTray", st.CloseToTray);
             SetChk("SetMinTray", st.MinimizeToTray);
@@ -1943,6 +2036,14 @@ namespace QiDian
             var host = Find<StackPanel>("SnapshotList");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.17.0", new string[]
+            {
+                I18n.T("安装版与便携版数据统一放在软件目录的 QiDianData，旧配置一次性迁入且旧目录保留。"),
+                I18n.T("发现新版本后软件自行下载、校验、替换并重启；可随时暂不更新，设置页能关掉自动升级。"),
+                I18n.T("分类改为每个来源页独立一套，服务页用启动类型与运行状态等专属维度，总览页只做总览。"),
+                I18n.T("托盘图标由程序自动提升显示，不用再去系统设置里手动打开托盘开关。"),
+                I18n.T("使用说明全量重构，按当前功能重新组织，清掉过时内容与堆叠的更新日志。")
+            });
             var list = Snapshot.List();
             if (list.Count == 0)
             {
@@ -2670,6 +2771,10 @@ namespace QiDian
         UpdateChecker.Result _upd;
         DispatcherTimer _updTimer;
         bool _updBusy;
+        int _updPhase;        // 0 空闲 / 1 下载中 / 2 已交付升级脚本，等待重启
+        int _updPct;
+        string _updErr = "";
+        bool _updCancelled;   // 本次启动里用户点过「暂不更新」，不再自动重试
 
         /// <summary>自动检查的可选间隔（小时）。</summary>
         static readonly int[] UpdateIntervals = { 6, 12, 24 };
@@ -2681,8 +2786,8 @@ namespace QiDian
             var nowBtn = Find<Button>("BtnUpdateNow");
             if (nowBtn != null) nowBtn.Click += (s, e) => { UpdatePrimary(); };
             var getBtn = Find<Button>("BtnUpdateGet");
-            if (getBtn != null) getBtn.Click += (s, e) => { if (_upd != null && _upd.Ok && _upd.Newer) OpenUrl(_upd.Page); };
-            // 标题栏右上角那枚常驻状态胶囊：点它有新版就开发布页，否则当场查一次
+            if (getBtn != null) getBtn.Click += (s, e) => { UpdateAction(); };
+            // 标题栏右上角那枚常驻状态胶囊：点它有新版就升级（或开发布页），否则当场查一次
             var badgeBtn = Find<Button>("BtnUpdateBadge");
             if (badgeBtn != null) badgeBtn.Click += (s, e) => { UpdatePrimary(); };
 
@@ -2743,9 +2848,78 @@ namespace QiDian
 
         void UpdatePrimary()
         {
-            if (_updBusy) return;
-            if (_upd != null && _upd.Ok && _upd.Newer) { OpenUrl(_upd.Page); return; }
+            if (_updBusy || _updPhase != 0) return;
+            if (_upd != null && _upd.Ok && _upd.Newer) { UpdateAction(); return; }
             CheckUpdateAsync(false);
+        }
+
+        /// <summary>更新卡的主按钮：自动升级开启时下载并替换自身，关掉时只打开发布页。</summary>
+        void UpdateAction()
+        {
+            if (_updPhase == 1)
+            {
+                AutoUpdater.Cancel();
+                _updPhase = 0;
+                _updCancelled = true;
+                RenderUpdate();
+                SetStatus(I18n.T("已暂不更新"));
+                return;
+            }
+            if (_upd == null || !_upd.Ok || !_upd.Newer) return;
+            if (Settings.Current.AutoUpdate) StartAutoUpdate();
+            else OpenUrl(_upd.Page);
+        }
+
+        /// <summary>发现新版后由软件自己完成下载 → 解压 → 校验 → 交付延时脚本 → 重启。</summary>
+        void StartAutoUpdate()
+        {
+            if (_updPhase != 0 || _upd == null || !_upd.Ok || !_upd.Newer) return;
+            var a = AutoUpdater.Pick(_upd.Assets, _upd.Latest);
+            if (a == null)
+            {
+                _updErr = "新版本还没有可用的便携版资产";
+                RenderUpdate();
+                SetStatus(I18n.T(_updErr));
+                return;
+            }
+            string ver = _upd.Latest;
+            _updPhase = 1; _updPct = 0; _updErr = "";
+            RenderUpdate();
+            Task.Run(delegate ()
+            {
+                string err = AutoUpdater.Download(a, delegate (int pct)
+                {
+                    Ui(delegate () { _updPct = pct; RenderUpdate(); });
+                });
+                if (err == null) err = AutoUpdater.Extract();
+                Ui(delegate ()
+                {
+                    if (err != null)
+                    {
+                        _updPhase = 0;
+                        _updErr = err;
+                        RenderUpdate();
+                        SetStatus(I18n.T("自动更新失败") + " · " + I18n.T(err));
+                        return;
+                    }
+                    _updPhase = 2;
+                    RenderUpdate();
+                    err = AutoUpdater.Apply();
+                    if (err != null)
+                    {
+                        _updPhase = 0;
+                        _updErr = err;
+                        RenderUpdate();
+                        return;
+                    }
+                    Settings.Current.LastUpdated = ver;
+                    Settings.Current.Save();
+                    SetStatus(I18n.T("更新已就绪，即将重启"));
+                    var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+                    t.Tick += (s, e) => { t.Stop(); App.Quit(); };
+                    t.Start();
+                });
+            });
         }
 
         /// <summary>按设置的小时数重设定时器；关掉自动检查就停掉。</summary>
@@ -2782,7 +2956,27 @@ namespace QiDian
             SolidColorBrush col = Theme.TextMuted;
             bool canGet = false;
 
-            if (_updBusy)
+            if (_updPhase == 1)
+            {
+                t = I18n.T("正在下载更新") + " " + _updPct + "%";
+                sub = I18n.T("下载完成后会自动替换并重启，可点「暂不更新」取消");
+                col = Theme.Accent;
+                canGet = true;
+            }
+            else if (_updPhase == 2)
+            {
+                t = I18n.T("更新已就绪，即将重启");
+                sub = I18n.T("新版本会在重启后生效");
+                col = Theme.Accent;
+            }
+            else if (_updErr.Length > 0)
+            {
+                t = I18n.T("自动更新失败");
+                sub = I18n.T(_updErr);
+                col = Theme.RiskMed;
+                if (_upd != null && _upd.Ok && _upd.Newer) canGet = true;
+            }
+            else if (_updBusy)
             {
                 t = I18n.T("正在检查…");
                 sub = I18n.T("正在向 GitHub 查询最新版本");
@@ -2799,7 +2993,8 @@ namespace QiDian
                 else if (_upd.Newer)
                 {
                     t = I18n.T("发现新版本") + " v" + _upd.Latest;
-                    sub = I18n.T("当前版本") + " v" + App.Version + " · " + I18n.T("点「去下载」打开发布页");
+                    sub = I18n.T("当前版本") + " v" + App.Version + " · " +
+                        (Settings.Current.AutoUpdate ? I18n.T("可以自动升级到新版本") : I18n.T("点「去下载」打开发布页"));
                     col = Theme.Accent;
                     canGet = true;
                 }
@@ -2816,10 +3011,15 @@ namespace QiDian
             if (dot != null) dot.Fill = col;
             if (nowBtn != null)
             {
-                nowBtn.IsEnabled = !_updBusy;
+                nowBtn.IsEnabled = !_updBusy && _updPhase == 0;
                 nowBtn.Content = _updBusy ? I18n.T("正在检查…") : I18n.T("立即检查");
             }
-            if (getBtn != null) getBtn.Visibility = canGet ? Visibility.Visible : Visibility.Collapsed;
+            if (getBtn != null)
+            {
+                getBtn.Visibility = canGet ? Visibility.Visible : Visibility.Collapsed;
+                getBtn.Content = _updPhase == 1 ? I18n.T("暂不更新")
+                    : (Settings.Current.AutoUpdate ? I18n.T("立即更新") : I18n.T("去下载"));
+            }
 
             if (last != null)
             {
@@ -2837,7 +3037,9 @@ namespace QiDian
             {
                 string bt;
                 SolidColorBrush bc;
-                if (_updBusy) { bt = I18n.T("正在检查…"); bc = Theme.Accent; }
+                if (_updPhase == 1) { bt = I18n.T("正在下载更新") + " " + _updPct + "%"; bc = Theme.Accent; }
+                else if (_updPhase == 2) { bt = I18n.T("即将重启"); bc = Theme.Accent; }
+                else if (_updBusy) { bt = I18n.T("正在检查…"); bc = Theme.Accent; }
                 else if (_upd == null) { bt = I18n.T("检查更新"); bc = Theme.TextMuted; }
                 else if (!_upd.Ok) { bt = I18n.T("检查失败"); bc = Theme.RiskMed; }
                 else if (_upd.Newer) { bt = I18n.T("发现新版本") + " v" + _upd.Latest; bc = Theme.Accent; }
@@ -2847,7 +3049,7 @@ namespace QiDian
                 var bdot = Find<Ellipse>("UpdBadgeDot");
                 if (bdot != null) bdot.Fill = bc;
                 badge.ToolTip = t + " · " + sub;
-                badge.IsEnabled = !_updBusy;
+                badge.IsEnabled = !_updBusy && _updPhase != 2;
                 badge.Visibility = Visibility.Visible;
             }
 
@@ -2858,8 +3060,10 @@ namespace QiDian
             var abBtn = Find<Button>("BtnCheckUpdate");
             if (abBtn != null)
             {
-                abBtn.IsEnabled = !_updBusy;
-                abBtn.Content = canGet ? I18n.T("去下载") : I18n.T("检查更新");
+                abBtn.IsEnabled = !_updBusy && _updPhase != 2;
+                abBtn.Content = canGet
+                    ? (Settings.Current.AutoUpdate ? I18n.T("立即更新") : I18n.T("去下载"))
+                    : I18n.T("检查更新");
             }
         }
 
@@ -2886,7 +3090,12 @@ namespace QiDian
                     RenderUpdate();
                     ResetUpdateTimer();
                     if (res.Ok && res.Newer)
-                        SetStatus(I18n.T("发现新版本") + " v" + res.Latest + " · " + I18n.T("去「关于」页下载"));
+                    {
+                        if (Settings.Current.AutoUpdate && !_updCancelled && Settings.Current.LastUpdated != res.Latest)
+                            StartAutoUpdate();
+                        else
+                            SetStatus(I18n.T("发现新版本") + " v" + res.Latest + " · " + I18n.T("去「关于」页下载"));
+                    }
                     else if (!silent)
                         SetStatus(res.Ok ? I18n.T("已是最新版本") : I18n.T("检查失败") + " · " + I18n.T(res.Error));
                 });

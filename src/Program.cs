@@ -17,7 +17,7 @@ namespace QiDian
 {
     public static class App
     {
-        public const string Version = "1.16.3";
+        public const string Version = "1.17.0";
         const string MutexName = "QiDianStartupManager.SingleInstance";
         const string WakeName = "QiDianStartupManager.Wake";
         const string QuitName = "QiDianStartupManager.Quit";
@@ -109,6 +109,41 @@ namespace QiDian
             {
                 try { Environment.ExitCode = SelfTest.Run(); }
                 catch (Exception ex) { AppPaths.Log(ex, "自检"); Environment.ExitCode = 2; }
+                return;
+            }
+            if (Has(args, "--selftest-update"))
+            {
+                // 维护开关：拿一个真实便携版压缩包验证自更新的解压与校验链路，不联网、不替换自身
+                try { Environment.ExitCode = SelfTest.UpdateCase(Value(args, "--selftest-update")); }
+                catch (Exception ex) { AppPaths.Log(ex, "更新包自检"); Environment.ExitCode = 2; }
+                return;
+            }
+            if (Has(args, "--selftest-assets"))
+            {
+                // 维护开关：确认 GitHub Release 资产清单能被解析成可直接下载的 URL
+                try
+                {
+                    var r = UpdateChecker.Check(8000);
+                    AppPaths.Log("资产自检 ok=" + r.Ok + " latest=" + r.Latest + " assets=" + r.Assets.Count);
+                    foreach (var a in r.Assets) AppPaths.Log("  asset " + a.Name + " " + a.Size + " " + a.Url);
+                    Environment.ExitCode = r.Ok && r.Assets.Count > 0 ? 0 : 1;
+                    // 顺手把「检查 → 下载 → 解压 → 校验」整条链路真跑一遍，唯独不替换自身
+                    var pick = AutoUpdater.Pick(r.Assets, r.Latest);
+                    if (pick != null)
+                    {
+                        string derr = AutoUpdater.Download(pick, null);
+                        AppPaths.Log("资产自检下载 " + (derr ?? "ok"));
+                        if (derr == null)
+                        {
+                            string eerr = AutoUpdater.Extract();
+                            AppPaths.Log("资产自检解压 " + (eerr ?? "ok") + " exe=" +
+                                (eerr == null ? new System.IO.FileInfo(AutoUpdater.NewExe).Length : 0));
+                            if (eerr != null || !AutoUpdater.LooksValid()) Environment.ExitCode = 1;
+                        }
+                        else Environment.ExitCode = 1;
+                    }
+                }
+                catch (Exception ex) { AppPaths.Log(ex, "资产自检"); Environment.ExitCode = 2; }
                 return;
             }
 
@@ -726,6 +761,7 @@ namespace QiDian
                         " iconSize=" + (_icon == null ? "null" : _icon.Width + "x" + _icon.Height));
                 if (_reRegCount == 1 && ok)
                     AppPaths.Log("托盘图标已创建（" + (AppPaths.Portable ? "便携版" : "安装版") + "），数据目录 " + AppPaths.DataDir);
+                if (ok) PromoteIcon();
             }
             catch (Exception ex)
             {
@@ -737,12 +773,68 @@ namespace QiDian
         /// <summary>托盘图标是否确实注册过。Hide 窗口之前必须用它兜底，避免程序彻底看不见。</summary>
         public bool IsIconVisible { get { return _iconRegistered; } }
 
+        bool _promoting;
+        DateTime _lastPromote = DateTime.MinValue;
+
+        /// <summary>
+        /// Windows 11 外壳按 exe 完整路径在 HKCU\Control Panel\NotifyIconSettings 记 IsPromoted，
+        /// 新路径默认 0（图标被收进 ^ 隐藏面板）。这里把「仅属于自己路径」的键改成 1，
+        /// 再重注册一次让外壳重读缓存；Win7/10 没有这个键时静默跳过。不需要用户手动点开关。
+        /// </summary>
+        public void PromoteIcon()
+        {
+            if (_promoting) return;
+            if ((DateTime.Now - _lastPromote).TotalSeconds < 10) return;
+            _promoting = true;
+            _lastPromote = DateTime.Now;
+            try
+            {
+                int matched = 0, changed = 0;
+                using (var root = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Control Panel\NotifyIconSettings"))
+                {
+                    if (root == null) return;
+                    foreach (string name in root.GetSubKeyNames())
+                    {
+                        try
+                        {
+                            using (var k = root.OpenSubKey(name, true))
+                            {
+                                if (k == null) continue;
+                                string p = k.GetValue("ExecutablePath") as string;
+                                if (string.IsNullOrEmpty(p)) continue;
+                                if (!string.Equals(p.Trim(), AppPaths.ExePath, StringComparison.OrdinalIgnoreCase)) continue;
+                                matched++;
+                                object v = k.GetValue("IsPromoted");
+                                int cur = v == null ? 0 : Convert.ToInt32(v);
+                                if (cur != 1)
+                                {
+                                    k.SetValue("IsPromoted", 1, Microsoft.Win32.RegistryValueKind.DWord);
+                                    changed++;
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+                }
+                if (changed > 0)
+                {
+                    AppPaths.Log("托盘图标已自动提升：匹配 " + matched + " 个外壳缓存键，写入 IsPromoted=1 共 " + changed + " 处");
+                    ReRegister(true);
+                }
+                else if (matched == 0 && _reRegCount <= 2)
+                    AppPaths.Log("托盘策略缓存尚无本程序条目，等待外壳创建后重试");
+            }
+            catch (Exception ex) { AppPaths.Log(ex, "托盘图标自动提升"); }
+            finally { _promoting = false; }
+        }
+
         /// <summary>
         /// 保证图标常在：异常时立即重建；正常状态下每隔 20 秒借窗口事件补一次注册，
         /// 覆盖 Explorer 重启或外壳静默吞掉图标的情况，又不会频繁闪图标。
         /// </summary>
         public void EnsureVisible()
         {
+            PromoteIcon();
             if (!IsIconVisible) { ReRegister(true); return; }
             if ((DateTime.Now - _lastReg).TotalSeconds >= 20) ReRegister(true);
         }

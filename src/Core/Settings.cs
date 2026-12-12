@@ -4,7 +4,7 @@ using System.IO;
 
 namespace QiDian
 {
-    /// <summary>用户偏好，存 %AppData%\QiDian\settings.json。</summary>
+    /// <summary>用户偏好，存软件目录 QiDianData\settings.json（安装版与便携版一致）。</summary>
     public class Settings
     {
         public bool Dark = true;
@@ -27,6 +27,8 @@ namespace QiDian
         public int ThresholdMemAbove = 500;  // 可用物理内存大于该 MB 数
         public int ThresholdTimeout = 60;    // 最长等待秒数
         public bool CheckUpdate = true;      // 启动时静默检查一次新版本
+        public bool AutoUpdate = true;       // 发现新版后自行下载并升级（关掉则只检查、点按钮打开发布页）
+        public string LastUpdated = "";      // 上次成功交付升级的版本号，避免同一版本反复升级
         public int UpdateHours = 6;          // 自动检查间隔（小时）：6 / 12 / 24
         public string LastUpdateCheck = "";  // 上次检查的时刻 yyyy-MM-dd HH:mm
         // 上一次检查的结论也存下来：标题栏那枚胶囊在没有联网检查的启动里也能显示「已是最新」

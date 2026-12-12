@@ -27,12 +27,14 @@ namespace QiDian
             public string Notes = "";
             public string Error = "";
             public DateTime At = DateTime.Now;
+            /// <summary>Release 的资产清单，自动升级靠它拿便携版压缩包的下载地址。</summary>
+            public List<AutoUpdater.Asset> Assets = new List<AutoUpdater.Asset>();
 
             public string StateText()
             {
                 if (!Ok) return "检查失败：" + (Error.Length > 0 ? Error : "未知原因");
                 if (!Newer) return "已是最新版本 v" + App.Version;
-                return "发现新版本 v" + Latest + "，点按钮去下载";
+                return "发现新版本 v" + Latest + "，可以自动升级";
             }
         }
 
@@ -60,6 +62,28 @@ namespace QiDian
                     r.Page = Str(d, "html_url");
                     r.Title = Str(d, "name");
                     r.Notes = Str(d, "body");
+                    object arr;
+                    if (d.TryGetValue("assets", out arr))
+                    {
+                        var items = arr as object[];
+                        if (items != null)
+                            foreach (object it in items)
+                            {
+                                var ad = it as Dictionary<string, object>;
+                                if (ad == null) continue;
+                                var a = new AutoUpdater.Asset();
+                                a.Name = Str(ad, "name");
+                                a.Url = Str(ad, "browser_download_url");
+                                object sz;
+                                if (ad.TryGetValue("size", out sz) && sz != null)
+                                {
+                                    long n;
+                                    long.TryParse(Convert.ToString(sz), out n);
+                                    a.Size = n;
+                                }
+                                if (a.Name.Length > 0 && a.Url.Length > 0) r.Assets.Add(a);
+                            }
+                    }
                     if (r.Page.Length == 0) r.Page = ReleasesPage;
                     if (r.Latest.Length == 0) { r.Error = "返回内容里没有版本号"; return r; }
                     r.Ok = true;

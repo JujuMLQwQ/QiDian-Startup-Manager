@@ -634,5 +634,27 @@ namespace QiDian
             foreach (var it in all) if (!(it.Name == Tag)) keep.Add(it);
             HostedSource.Save(keep);
         }
+
+        /// <summary>维护开关：拿真实便携版压缩包验证自更新的解压与校验链路，不联网、不替换自身。</summary>
+        public static int UpdateCase(string zip)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(zip) || !File.Exists(zip))
+                {
+                    AppPaths.Log("--selftest-update 找不到文件：" + zip);
+                    return 2;
+                }
+                Directory.CreateDirectory(AutoUpdater.WorkDir);
+                File.Copy(zip, AutoUpdater.ZipPath, true);
+                string err = AutoUpdater.Extract();
+                if (err != null) { AppPaths.Log("更新包解压失败：" + err); return 1; }
+                if (!AutoUpdater.LooksValid()) { AppPaths.Log("新主程序校验失败"); return 1; }
+                long size = new FileInfo(AutoUpdater.NewExe).Length;
+                AppPaths.Log("更新包解压自检通过：取出主程序 " + size + " B，PE 头与体积校验正常");
+                return 0;
+            }
+            catch (Exception ex) { AppPaths.Log(ex, "更新包解压自检"); return 2; }
+        }
     }
 }
