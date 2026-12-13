@@ -2664,9 +2664,20 @@ namespace QiDian
             try
             {
                 var asm = typeof(Shell).Assembly;
-                // 中文（简/繁）读中文说明，其余语言一律读英文说明，避免切语言后整页中文残留。
-                bool zh = I18n.Lang == "zh-CN" || I18n.Lang == "zh-TW";
-                using (var s = asm.GetManifestResourceStream(zh ? "Manual.txt" : "Manual.en.txt"))
+                // 七种语言各自读对应的内置说明；繁体中文仍由简中原文做字表转换。
+                // 任何语言都不再回退英文说明书，避免切语言后整页英文或中文残留。
+                string res;
+                switch (I18n.Lang)
+                {
+                    case "zh-CN": res = "Manual.txt"; break;
+                    case "zh-TW": res = "Manual.txt"; break;
+                    case "ja-JP": res = "Manual.ja.txt"; break;
+                    case "ko-KR": res = "Manual.ko.txt"; break;
+                    case "ru-RU": res = "Manual.ru.txt"; break;
+                    case "de-DE": res = "Manual.de.txt"; break;
+                    default: res = "Manual.en.txt"; break;
+                }
+                using (var s = asm.GetManifestResourceStream(res))
                 {
                     if (s == null) return "";
                     using (var r = new StreamReader(s, Encoding.UTF8))
@@ -2784,6 +2795,14 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.23.0", new string[]
+            {
+                I18n.T("德语真译全量补齐：主词条表 862 条逐条给出德语译文，注入后覆盖率 100%，删掉英文回退；德语界面不再出现英文按钮与标签。"),
+                I18n.T("七语内置使用说明各自提供完整真译（日 / 韩 / 俄 / 德），繁体中文仍由字表转换；不再让五种语言共用一份英文说明书。"),
+                I18n.T("安装器三个下拉换成完全自绘的深色圆角控件：收起态自绘三角箭头、展开态自绘列表，去掉系统白底箭头与方角边框。"),
+                I18n.T("清理日语 / 韩语 / 俄语词条里的简体中文残留，并修掉德语真译里混入的「繁體中文」；七语残留审计归零。"),
+                I18n.T("修复跨行词条的残留清理漏网：改用按参数位置的精确替换，德语覆盖与残留审计重新全量复核。")
+            });
             AddLog(host, "v1.22.0", new string[]
             {
                 I18n.T("安装器支持七语界面与安装语言选择：按 Windows 显示语言自动选界面语言，选项页可随时切换，切换后重建窗体并完整保留已选选项。"),

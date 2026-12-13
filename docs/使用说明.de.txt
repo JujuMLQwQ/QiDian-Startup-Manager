@@ -1,0 +1,330 @@
+QiDian Start-Manager - Benutzerhandbuch (v1.23.0)
+=====================================
+Dieses Handbuch ist in die App integriert: Über -> Benutzerhandbuch. Eine
+separate Textdatei wird nicht mehr mitgeliefert.
+
+# 1. Was ist QiDian?
+QiDian fasst alles, was unter Windows beim Systemstart oder bei der Anmeldung
+automatisch gestartet wird, in einem einzigen Fenster zusammen. Sie können jeden
+Eintrag einzeln prüfen, aktivieren, deaktivieren, bearbeiten und löschen und sehen
+dabei, woher er stammt und ob er ein Risiko birgt.
+
+Fünf Quellen werden unterstützt:
+  1. Autostart-Einträge der Registrierung (Run-Schlüssel unter HKCU / HKLM)
+  2. Autostart-Ordner (pro Benutzer und gemeinsam)
+  3. Aufgabenplanung
+  4. QiDian-Hosting (Programme, die QiDian selbst zeitversetzt startet)
+  5. Dienste (Starttyp und Laufzustand von Windows-Diensten)
+
+Zwei Ausgaben mit identischem Funktionsumfang:
+  - Portable: entpacken und starten; im Ordner liegt die Markierung QiDian.portable.
+  - Setup: wird von setup.exe in einen Benutzerordner installiert, inklusive
+    Deinstallationsprogramm und Verknüpfungen.
+
+# 2. Schnellstart
+1. Doppelklick auf die ausführbare Datei. Das Fenster öffnet sich zentriert mit
+   1300x860 Pixeln; das ist zugleich die Mindestgröße. Auf kleineren Bildschirmen
+   wird es leicht an den verfügbaren Arbeitsbereich angepasst. Ziehen am Rand,
+   System-Skalierung oder externes Verkleinern werden korrigiert, sodass das
+   Fenster niemals auf nichts zusammenschrumpfen kann.
+2. Beim ersten Start werden alle fünf Quellen gescannt und nach Quelle gruppiert.
+3. Die Seitenleiste wechselt die Quellenseiten, die Chips oben filtern die
+   jeweilige Seite, „Gruppieren / Sortieren" rechts ordnet die Liste neu.
+4. Jede Zeile hat Schaltflächen zum Aktivieren/Deaktivieren, Bearbeiten, Anzeigen
+   der Details und Löschen.
+5. Klick auf das X oben rechts: das Fenster verschwindet in den Infobereich, die
+   Taskleistenschaltfläche verschwindet, das Programm läuft weiter. Minimieren
+   folgt dem Standardverhalten von Windows und behält die Taskleistenschaltfläche.
+   Doppelklick auf das Tray-Symbol stellt das Fenster wieder her, Rechtsklick
+   öffnet das Menü. Das Symbol wird automatisch sichtbar gemacht: Es muss weder
+   in den Windows-Einstellungen freigeschaltet noch die App einmal neu gestartet
+   werden.
+
+# 3. Wo liegen die Daten?
+Setup- und Portable-Ausgabe sind identisch: Alle Daten liegen im Ordner
+QiDianData neben der ausführbaren Datei.
+  settings.json      Einstellungen
+  qidian.log         Protokoll des aktuellen Laufs
+  qidian.1.log ...   archivierte Protokolle (Rotation bei jedem Start und ab 512 KB)
+  entries.json       Metadaten der Einträge
+  hosted.json        verwaltete Einträge
+  backups/           Sicherungen
+  quarantine/        gelöschte Einträge zur Wiederherstellung
+  icons/             Symbol-Cache
+  updates/           temporäre Downloads und Skripte des automatischen Updates
+
+Kopieren Sie den gesamten Programmordner, wandern Einstellungen und Protokolle
+mit; löschen Sie den Ordner, ist alles entfernt. Bei einem Upgrade einer alten
+Setup-Installation werden die alten Daten aus %APPDATA%\QiDian einmalig kopiert,
+der alte Ordner bleibt als Rückfalloption erhalten. Wird das Programm an einem
+nicht beschreibbaren Ort installiert (z. B. C:\Program Files), erkennt die App
+das, weicht auf den Benutzerordner aus und schreibt den Grund ins Protokoll.
+
+Unter Einstellungen -> Daten & Protokolle lässt sich festlegen, wie viele
+archivierte Protokolle behalten werden (1 / 3 / 5 / 10 / 20). Bei jedem Start wird
+das vorherige Protokoll zu qidian.1.log umbenannt und Überzähliges gelöscht,
+sodass nach einem Neustart immer ein frisches Protokoll beginnt, während ältere
+lesbar bleiben.
+
+# 4. Rundgang durch die Oberfläche
+Seitenleiste (6 Seiten)
+  Alle Einträge: Überblick über alle fünf Quellen mit Statistik-Karten. Diese Seite
+                 hat bewusst keine Filter-Chips und kein Gruppen-Auswahlfeld -
+                 gefiltert wird auf den einzelnen Quellenseiten.
+  Registrierung / Autostart-Ordner / Aufgabenplanung / QiDian-Hosting / Dienste.
+
+Sechs Statistik-Karten
+  Anzahl der Einträge der fünf Quellen plus Systemlaufzeit. Die ersten fünf
+  springen zur passenden Quellenseite; die sechste wechselt die Laufzeit zwischen
+  HH:MM:SS und Tagen. Karten haben Druckfeedback und einen Überblendeffekt.
+
+Filter-Chips (ein eigener Satz pro Quellenseite)
+  Registrierung, Autostart-Ordner: Alle / Aktiviert / Deaktiviert / Riskant /
+                                   Datei fehlt / Duplikat
+  Aufgabenplanung:                 Alle / Aktiviert / Deaktiviert / Riskant /
+                                   Trigger-Start
+  QiDian-Hosting:                  Alle / Aktiviert / Deaktiviert / Riskant /
+                                   Über Schwellwert
+  Dienste:                         Alle / Automatisch / Manuell / Deaktiviert /
+                                   Verzögert / Wird ausgeführt / Beendet /
+                                   Trigger-Start
+  Dienste haben einen eigenen Satz, weil es bei ihnen weder „Datei fehlt" noch
+  „Duplikat" gibt, dafür aber Starttyp, Laufzustand, verzögerter Start,
+  Trigger-Start und umgekehrte Abhängigkeiten. Jede Seite merkt sich den zuletzt
+  gewählten Chip.
+
+Informationen pro Zeile
+  Name, Quellen-Badge, Befehl, Speicherort, Auswirkung auf den Start, Risikostufe,
+  Status-Chip; Duplikate tragen ein Inline-Badge, fehlende Ziele den Hinweis
+  „Datei fehlt". Klick auf eine Zeile klappt Details auf: vollständige
+  Befehlszeile, Symbol, Herausgeber, Signatur und Dienst-Details.
+
+# 5. Häufige Vorgänge
+Aktivieren / Deaktivieren: Schalter in der Zeile; ändert nur den Zustand, löscht
+                           nie Dateien.
+Löschen: nach Rückfrage in quarantine/ verschieben, von dort wiederherstellbar.
+Bearbeiten: Befehl, Argumente, Arbeitsverzeichnis, Verzögerung, Fensterstil usw.;
+            die Felder hängen von der Quelle ab.
+Eintrag hinzufügen: oben rechts „Eintrag hinzufügen", Quelle wählen, Felder füllen.
+Gruppe: Einträge einer eigenen Gruppe zuordnen; die Gruppe erscheint im
+        Filter-Auswahlfeld und erlaubt das gemeinsame Umschalten.
+Sortieren: Quelle+Name / Name / Startauswirkung / Status.
+Suche: das Feld oben filtert in Echtzeit nach Name, Befehl, Herausgeber und Ort.
+Stapel: mehrere Zeilen markieren zeigt die Stapelleiste für alle aktivieren /
+        alle deaktivieren / Auswahl aufheben.
+Kontextmenü: Befehl kopieren, Speicherort öffnen, Details anzeigen; erweiterte
+             Einträge lassen sich in den Einstellungen abschalten.
+
+# 6. Dienste im Detail
+Die Seite „Dienste" zeigt Starttyp (automatisch / manuell / deaktiviert),
+verzögerten Autostart, Laufzustand und PID, Anzeigename und Beschreibung,
+Host-DLL, Abhängigkeiten und umgekehrte Abhängigkeiten, Konto, Trigger-Start sowie
+Verwaltbarkeit. Starttyp und verzögerter Autostart lassen sich ändern, Dienste
+können gestartet, beendet und neu gestartet werden.
+
+Sicherheitsgrenzen (im Code erzwungen, nicht nur Hinweise):
+  - Der Starttyp wird ausschließlich über die Werte Start und DelayedAutoStart von
+    HKLM\SYSTEM\CurrentControlSet\Services\<Name> geschrieben. Kein sc.exe, kein
+    Löschen von Diensten, keine Änderung von ImagePath.
+  - Befehle mit erhöhten Rechten sind positivlistengeprüft: svc.start (Starttyp /
+    Verzögerung) und svc.control (starten / beenden / neu starten).
+  - Eine Positivliste kritischer Dienste wird an mehreren Stellen geprüft;
+    Deaktivieren sowie Beenden/Neustart erfordern eine zweite Bestätigung, bei
+    Beenden/Neustart werden zusätzlich betroffene umgekehrte Abhängigkeiten
+    aufgelistet.
+  - Treiberdienste sind ausgeschlossen; von QiDian geänderte Dienste werden in
+    services.txt festgehalten.
+  - Die reine Lesenumeration kann unter normalen Rechten keinen SCM-Zustand
+    liefern - das ist erwartbar; Schreibvorgänge laufen über den Broker.
+
+# 7. Rechte und erhöhte Ausführung
+Seit v1.18.0 deklariert das Manifest highestAvailable: Auf einem Administratorkonto
+startet die App mit dem vollständigen Token, sodass systemweite Schreibvorgänge
+(HKLM, Aufgabenplanung, Dienste) sofort funktionieren - ohne manuelles „Als
+Administrator ausführen" und ohne wiederholte UAC-Abfragen.
+Auf einem Standardkonto startet sie weiterhin mit normalen Rechten und greift nur
+bei einem systemweiten Schreibvorgang auf den Rechte-Broker zurück (Named Pipe,
+beim Logon gestartet); in den Einstellungen lässt sich dessen Logon-Start
+umschalten.
+Die Berechtigungskarte in der Seitenleiste zeigt, ob das aktuelle Token erhöht ist
+und welche Quellen verwaltet werden können. Blockiert eine Sicherheits-Suite
+schtasks.exe, schlagen die zugehörigen Selbsttestpunkte fehl oder werden
+übersprungen: deaktivieren und erneut versuchen; das Protokoll nennt den Grund.
+
+# 8. Automatische Updates
+Die Karte „Nach Updates suchen" in den Einstellungen enthält drei Schalter:
+  Automatisch prüfen: GitHub alle 6 / 12 / 24 Stunden nach der neuesten Version
+                      abfragen.
+  Automatisch upgraden: standardmäßig an. Bei einer neuen Version wird das
+                      passende Portable-ZIP geladen, die ausführbare Datei
+                      entpackt, PE-Header und Größe geprüft und anschließend ein
+                      zeitversetztes Skript übergeben, das die Datei ersetzt und
+                      neu startet. „Später" bricht den Download ab; ein fehl-
+                      geschlagener Download zeigt nur einen Hinweis und rührt das
+                      laufende Programm nie an.
+  Prüfintervall: Stunden zwischen automatischen Prüfungen.
+Ist automatisches Upgrade aus, bleibt es manuell: Es wird nur „Neue Version
+vX.Y.Z gefunden" gemeldet und die Schaltfläche öffnet die Release-Seite.
+
+Das Upgrade ersetzt ausschließlich die ausführbare Datei. Einstellungen,
+Protokolle, Snapshots und Quarantäne in QiDianData bleiben unangetastet. Ein
+Status-Chip oben rechts in der Titelleiste zeigt durchgehend Aktuell / Neue
+Version gefunden / Prüfung fehlgeschlagen / Lade xx% / Neustart in Kürze; ein
+Klick prüft oder upgraded sofort.
+
+Open Source und Veröffentlichungen
+  Das Projekt ist vollständig quelloffen; Code, Versionsnotizen und Installer
+  liegen unter:
+    https://github.com/JujuMLQwQ/QiDian-Startup-Manager
+  - Releases bieten QiDian-<Version>-portable.zip und QiDian-<Version>-setup.exe;
+    das automatische Upgrade lädt genau diese Dateien.
+  - Wird setup.exe bei bestehender Installation gestartet, liest es den vorhandenen
+    Installationsordner und die Version und bietet Aktualisieren / Reparieren /
+    Deinstallieren; der Ordner lässt sich dann nicht ändern. Nur eine Erst-
+    installation fragt nach dem Ziel und prüft Vollständigkeit, Schreibrecht und
+    freien Speicher, bevor Dateien atomar ersetzt werden.
+  - Die vollständige Historie steht in CHANGELOG.md und unter Über -> Änderungen.
+  - Projektinhaber: JujuMLQwQ. Entwurf und Umsetzung: DeepSeek & WorkBuddy,
+    getrennt ausgewiesen unter Über -> Projektinfo.
+  - Probleme bitte als GitHub Issue melden. Der Unterstützungs-QR-Code erscheint
+    unter Über -> Projektinfo sowie in der README des Repositories.
+
+# 9. Snapshots und Wiederherstellung
+Einstellungen -> Start-Snapshots erfasst alle aktuellen Einträge und kann einen
+gespeicherten Zustand wiederherstellen.
+  - Umfasst Registrierung, Autostart-Ordner, Aufgabenplanung und QiDian-Hosting;
+    keine Dienste.
+  - Vor einer Wiederherstellung wird automatisch ein frischer Snapshot angelegt.
+  - Die zweite Bestätigung listet jeden zu löschenden oder wiederherzustellenden
+    Eintrag auf.
+  - Aufgaben der Aufgabenplanung werden nur von gleichnamigen Aufgaben
+    überschrieben; der Run-Wert, der QiDian selbst am Leben hält, wird nie
+    entfernt.
+  - Schreibvorgänge mit erhöhten Rechten laufen über den vorhandenen Broker; es
+    kommt kein neuer UAC-Pfad hinzu.
+
+# 10. Erkennung und Systemcheck
+Duplikat-/Verwaist-Erkennung: Gruppierung nach normalisiertem Ziel, Markierung von
+Einträgen, die auf dasselbe Programm zeigen; Dienste sowie doppelte HKCU/HKLM-
+Registrierungen sind ausgenommen, ein Chip „Duplikat" steht bereit.
+Schwellwert-Trigger beim Hosting: ein verwalteter Eintrag startet nur, wenn die
+CPU unter einem Prozentwert und der freie RAM über einem MB-Wert liegt; eine
+maximale Wartezeit lässt ihn immer passieren.
+Sicherheitscheck: Risikozusammenfassung und Empfehlungen auf den Seiten Über /
+Einstellungen.
+Gemessene Startzeit: verwaltete Einträge nutzen reale Startzeiten, andere Quellen
+schätzen die Startauswirkung aus der Dateigröße.
+
+# 11. Einstellungen im Überblick
+Darstellung: dunkel/hell, Systemdesign folgen, Sprache (vereinfachtes Chinesisch,
+             traditionelles Chinesisch, Englisch, Japanisch, Koreanisch,
+             Russisch, Deutsch), Seitenübergänge, automatisches Scrollen des
+             Protokolls, Fenstergröße und maximierter Zustand.
+Verhalten: vor dem Löschen bestätigen, Tray-Hinweise, beim Minimieren in den Tray
+           (standardmäßig aus, Taskleistenschaltfläche bleibt), beim Schließen in
+           den Tray (standardmäßig an), erweitertes Kontextmenü, alle Dienste
+           anzeigen (auch manuelle/deaktivierte).
+Start: bei der Anmeldung starten, ohne Fenster in den Tray starten,
+       Administrator-Residenz, Broker automatisch starten.
+Updates: automatisch prüfen, automatisch upgraden, Prüfintervall.
+Scan: beim Start scannen, Gruppenfilter, Sortierreihenfolge.
+Daten & Protokolle: Datenordner öffnen, Protokoll ansehen oder leeren, Anzahl der
+                    aufbewahrten Protokollarchive wählen.
+
+# 12. Befehlszeilenoptionen (nur für die Wartung)
+  --selftest              vollständiger Funktionstest, schreibt QiDianData\selftest.log
+  --selftest-pure         nur reine Funktionen, ohne Registrierung/Aufgaben/Dateisystem (CI)
+  --shot=<png>            echtes Fenster aufbauen, scannen, als png rendern, beenden
+  --selftest-update=<zip> Kette aus Extraktion und Prüfung des Auto-Updates testen
+  --selftest-assets       GitHub-Assetliste, Download und Extraktion prüfen
+  --minimized / --tray    minimiert im Infobereich starten
+  --broker-quit           laufenden Rechte-Broker zum Beenden auffordern
+  --admin-task=on|off     Administrator-Logon-Aufgabe anlegen/entfernen
+
+# 13. Kompatibilität und Fehlersuche
+Ziel: Windows 7 SP1 oder neuer + .NET Framework 4.x, keine Fremdbibliotheken.
+Verwendet werden nur Win32-APIs und .NET-4.0-Referenzassemblys, die seit Win7 SP1
+verfügbar sind; APIs, die erst nach 4.6.1 eingeführt wurden, werden gemieden.
+
+  - Tray-Symbol fehlt: Die App setzt IsPromoted=1 für ihren eigenen Pfad und
+    meldet das Symbol neu an; beim ersten Start wird wiederholt, bis die Shell
+    ihren Cache-Schlüssel angelegt hat. Unter Windows 11 das ^-Panel einmal
+    aufklappen, danach bleibt das Symbol sichtbar. Ein Verschieben des Portable-
+    Ordners wird ebenso behandelt.
+  - Selbsttest-Aufgabenpunkte schlagen fehl oder werden übersprungen: meist
+    blockiert eine Sicherheits-Suite oder Sandbox schtasks.exe; deaktivieren und
+    erneut versuchen. Das Protokoll erklärt die Umgebungsgrenze.
+  - Dienstzustand „Unbekannt": SCM-Enumeration ist unter normalen Rechten
+    eingeschränkt; erhöhte Rechte zeigen das vollständige Bild.
+  - Fenster lässt sich nicht verkleinern: 1300x860 ist die beabsichtigte
+    Mindestgröße, kein Fehler; beim ersten Öffnen wird das Fenster zentriert.
+  - Daten scheinen zu fehlen: in QiDianData neben der exe nachsehen, nicht im
+    alten Ordner %APPDATA%\QiDian.
+
+# 14. Deinstallation und Aufräumen
+Setup-Ausgabe: Startmenü oder Deinstallationsprogramm im Installationsordner
+verwenden. Es entfernt den Deinstallationsschlüssel, die Desktopverknüpfung und
+den Autostart-Eintrag, behält QiDianData aber bewusst, damit Einstellungen,
+Protokolle und Snapshots eine Neuinstallation überstehen; für die vollständige
+Reinigung manuell löschen. Das Deinstallationsprogramm löscht sich nach etwa
+10 Sekunden selbst.
+Portable-Ausgabe: gesamten Ordner löschen, QiDianData eingeschlossen.
+Zum Erhalt der Einstellungen QiDianData sichern und später an denselben Ort
+zurückkopieren.
+
+# 15. Häufige Fragen
+1. Löscht das Deaktivieren eines Eintrags ihn?
+   Nein. Einträge aus Registrierung und Autostart-Ordner wandern in die Quarantäne
+   und lassen sich unverändert wieder aktivieren; erst „Löschen" entfernt sie
+   wirklich.
+
+2. Warum steht bei einem Eintrag „Datei fehlt"?
+   Sein Befehl zeigt auf ein Programm, das es nicht mehr gibt - meist ein Rest
+   nach einer Deinstallation. Löschen wird empfohlen, sonst versucht Windows es
+   bei jedem Start erneut.
+
+3. Wozu dient „Immer als Administrator ausführen"?
+   Es verwaltet systemweite Einträge und geplante Aufgaben. Seit v1.18.0 startet
+   die App mit highestAvailable, Administratorkonten brauchen es daher nicht
+   mehr; Standardkonten können weiterhin die Logon-Aufgabe zur stillen Erhöhung
+   nutzen.
+
+4. Warum startet die App beim Erhöhen der Rechte neu?
+   Windows legt das Token eines Prozesses beim Start fest; es kann während des
+   Laufs nicht angehoben werden. QiDian startet sich selbst mit erhöhten Rechten
+   neu, das alte Fenster beendet sich.
+
+5. Portable oder Setup?
+   Identischer Funktionsumfang, beide schreiben nach QiDianData neben der exe.
+   Portable wird nur entpackt; Setup ergänzt Verknüpfungen und einen
+   Deinstallationseintrag, ein erneuter Aufruf des Installers verwendet den
+   ursprünglichen Ordner und bietet Aktualisieren / Reparieren / Deinstallieren,
+   und der Deinstaller behält QiDianData (mit Option zum vollständigen Löschen).
+
+6. Warum kann ich geplante Aufgaben nicht bearbeiten?
+   Aufgaben gehören der System-Aufgabenplanung; Trigger ändert man in der Windows
+   Aufgabenplanung. QiDian listet, aktiviert, deaktiviert und löscht sie.
+
+7. Wohin verschwindet die App beim Schließen des Fensters?
+   Standardmäßig in den Infobereich, die Hosting-Überwachung läuft weiter;
+   Doppelklick auf das Tray-Symbol kehrt zurück, Rechtsklick beendet ganz.
+   Minimieren behält wie gewohnt die Taskleistenschaltfläche.
+
+8. Wohin ist die txt-Datei mit dem Handbuch verschwunden?
+   Sie ist eingebaut: Über -> Benutzerhandbuch, mit der alten FAQ zusammengeführt.
+   Das Portable-ZIP enthält keine separate Textdatei mehr.
+
+9. Wie kann ich das Projekt unterstützen?
+   Unterstützungs-QR-Code unten unter Über -> Projektinfo scannen oder dasselbe
+   Bild in der GitHub-README verwenden.
+
+10. Wo sind Quellcode und neue Versionen? Wer hat es gebaut?
+    Quellcode, Versionsnotizen und beide Ausgaben liegen unter
+    https://github.com/JujuMLQwQ/QiDian-Startup-Manager (Releases-Seite);
+    Über -> Benutzerhandbuch -> 8. Automatische Updates sagt dasselbe.
+    Projektinhaber: JujuMLQwQ. Entwurf und Umsetzung: DeepSeek & WorkBuddy.
+
+------------------------------------------------------------
+Projekt: https://github.com/JujuMLQwQ/QiDian-Startup-Manager
+Inhaber: JujuMLQwQ   -   Entwurf & Umsetzung: DeepSeek & WorkBuddy
+Quellcode, jede Veröffentlichung und das Auto-Update-Paket stammen aus diesem Repository.

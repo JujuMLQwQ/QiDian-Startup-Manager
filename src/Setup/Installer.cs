@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -14,7 +15,7 @@ namespace QiDianSetup
     static class Program
     {
         public const string AppName = "启点启动管理器";
-        public const string Version = "1.22.0";
+        public const string Version = "1.23.0";
         public const string Publisher = "启点工作室";
         public const string PayloadName = "QiDianApp.exe";
         public const string ExeName = "启点启动管理器.exe";
@@ -522,22 +523,6 @@ namespace QiDianSetup
             catch { return new Font("Microsoft YaHei", size, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Point); }
         }
 
-        /// <summary>下拉框自绘：系统默认白底会跟深色主题打架。</summary>
-        public static void ComboDraw(object sender, DrawItemEventArgs e)
-        {
-            if (e.Index < 0) return;
-            var cb = sender as ComboBox;
-            if (cb == null) return;
-            bool sel = (e.State & DrawItemState.Selected) != 0;
-            using (SolidBrush bg = new SolidBrush(sel ? T.Card : T.Panel))
-                e.Graphics.FillRectangle(bg, e.Bounds);
-            using (SolidBrush fg = new SolidBrush(T.Text))
-                e.Graphics.DrawString(cb.Items[e.Index].ToString(), e.Font, fg,
-                    new RectangleF(e.Bounds.X + 4, e.Bounds.Y, e.Bounds.Width - 6, e.Bounds.Height),
-                    new StringFormat { LineAlignment = StringAlignment.Center });
-            if (sel) e.DrawFocusRectangle();
-        }
-
         public static GraphicsPath Round(Rectangle r, int radius)
         {
             var p = new GraphicsPath();
@@ -548,6 +533,168 @@ namespace QiDianSetup
             p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
             p.CloseFigure();
             return p;
+        }
+    }
+
+    /// <summary>完全自绘的深色下拉：圆角边框 + 自绘三角箭头 + 深色弹出列表。
+    /// 原生 ComboBox 的控件本体由系统绘制，方角边框与右侧白色箭头方块改不掉，
+    /// 因此整个控件自己画；对外保持 ComboBox 常用子集（Items / SelectedIndex /
+    /// SelectedIndexChanged / Bounds / Visible）兼容，DumpLayout 仍可读取。</summary>
+    class ComboField : Control
+    {
+        readonly List<string> _items = new List<string>();
+        int _sel = -1;
+        bool _hover, _open;
+        ToolStripDropDown _drop;
+        ToolStripControlHost _host;
+        ListBox _list;
+
+        public ComboField()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
+                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            Height = 26;
+            BackColor = T.Card;
+            ForeColor = T.Text;
+            Font = T.F(9f);
+            Cursor = Cursors.Hand;
+            TabStop = true;
+        }
+
+        public List<string> Items { get { return _items; } }
+        public int SelectedIndex
+        {
+            get { return _sel; }
+            set
+            {
+                int n = (value >= 0 && value < _items.Count) ? value : -1;
+                if (_sel == n) return;
+                _sel = n;
+                Invalidate();
+                if (SelectedIndexChanged != null) SelectedIndexChanged(this, EventArgs.Empty);
+            }
+        }
+        public event EventHandler SelectedIndexChanged;
+
+        string Current { get { return _sel >= 0 && _sel < _items.Count ? _items[_sel] : ""; } }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var r = new Rectangle(0, 0, Width - 1, Height - 1);
+            using (var path = T.Round(r, 6))
+            {
+                using (var bg = new SolidBrush(_hover || _open ? T.Line : T.Card))
+                    g.FillPath(bg, path);
+                using (var pen = new Pen(_open || _hover ? T.Accent : T.Line, 1))
+                    g.DrawPath(pen, path);
+            }
+            using (var fg = new SolidBrush(T.Text))
+            using (var sf = new StringFormat
+            { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter })
+                g.DrawString(Current, Font, fg, new RectangleF(10, 0, Width - 32, Height), sf);
+            int cx = Width - 17, cy = Height / 2;
+            using (var b = new SolidBrush(_open ? T.Accent : T.Sub))
+                g.FillPolygon(b, new[] {
+                    new Point(cx - 4, cy - 2), new Point(cx + 4, cy - 2), new Point(cx, cy + 3) });
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnClick(EventArgs e) { Toggle(); base.OnClick(e); }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (!_open && (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space || e.KeyCode == Keys.Down))
+            { Toggle(); e.Handled = true; return; }
+            base.OnKeyDown(e);
+        }
+
+        void Toggle()
+        {
+            if (_open) { Close(); return; }
+            if (_items.Count == 0 || IsDisposed) return;
+            EnsureDrop();
+            _list.Items.Clear();
+            foreach (string item in _items) _list.Items.Add(item);
+            int rows = Math.Min(_items.Count, 8);
+            int h = rows * 24;
+            _host.Size = new Size(Width, h);
+            _drop.Size = new Size(Width, h);
+            if (_sel >= 0 && _sel < _list.Items.Count) _list.SelectedIndex = _sel;
+            _drop.Show(this, new Point(0, Height + 2));
+            _open = true;
+            _list.Focus();
+            Invalidate();
+        }
+
+        void EnsureDrop()
+        {
+            if (_drop != null) return;
+            _list = new ListBox
+            {
+                BorderStyle = BorderStyle.None, BackColor = T.Panel, ForeColor = T.Text,
+                Font = Font, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 24,
+                IntegralHeight = false, Dock = DockStyle.Fill
+            };
+            _list.DrawItem += ListDraw;
+            _list.Click += delegate { Commit(); };
+            _list.KeyDown += delegate(object s, KeyEventArgs k)
+            {
+                if (k.KeyCode == Keys.Enter) Commit();
+                else if (k.KeyCode == Keys.Escape) Close();
+            };
+            _host = new ToolStripControlHost(_list)
+            { AutoSize = false, Margin = Padding.Empty, Padding = Padding.Empty };
+            _drop = new ToolStripDropDown
+            { AutoSize = false, BackColor = T.Panel, Padding = Padding.Empty };
+            _drop.Items.Add(_host);
+            _drop.Closed += delegate { if (!IsDisposed) { _open = false; Invalidate(); } };
+        }
+
+        void ListDraw(object sender, DrawItemEventArgs e)
+        {
+            if (e.Index < 0) return;
+            bool sel = (e.State & DrawItemState.Selected) != 0;
+            using (var bg = new SolidBrush(sel ? T.Card : T.Panel))
+                e.Graphics.FillRectangle(bg, e.Bounds);
+            using (var fg = new SolidBrush(T.Text))
+                e.Graphics.DrawString(_items[e.Index], Font, fg,
+                    new RectangleF(e.Bounds.X + 8, e.Bounds.Y, e.Bounds.Width - 10, e.Bounds.Height),
+                    new StringFormat { LineAlignment = StringAlignment.Center });
+        }
+
+        void Commit()
+        {
+            int idx = _list == null ? -1 : _list.SelectedIndex;
+            ReleaseDrop();
+            Invalidate();
+            // 事件可能触发安装器切语言并销毁旧窗体，所以放在释放下拉之后。
+            if (idx >= 0) SelectedIndex = idx;
+        }
+
+        void Close()
+        {
+            ReleaseDrop();
+            Invalidate();
+        }
+
+        void ReleaseDrop()
+        {
+            _open = false;
+            if (_drop != null)
+            {
+                var d = _drop;
+                _drop = null; _host = null; _list = null;
+                try { d.Close(); } catch { }
+                try { d.Dispose(); } catch { }
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) ReleaseDrop();
+            base.Dispose(disposing);
         }
     }
 
@@ -934,7 +1081,7 @@ namespace QiDianSetup
         readonly InstallInfo _info;
         readonly PathField _dir;
         readonly Toggle _desktop, _startMenu, _autostart, _purge, _launch;
-        readonly ComboBox _appLang, _theme, _uiLang;
+        readonly ComboField _appLang, _theme, _uiLang;
         readonly FlatBtn _browse, _ok, _cancel, _back;
         readonly Label _stateText, _stateDir, _pathInfo, _status, _done, _dirNote, _hint, _uninstInfo;
         readonly Bar _bar;
@@ -1112,14 +1259,11 @@ namespace QiDianSetup
                 Text = SI18n.S("软件默认语言"), Font = T.F(9f), ForeColor = T.Text, AutoSize = true,
                 Location = new Point(PadX, 236), BackColor = T.Bg
             });
-            _appLang = new ComboBox
+            _appLang = new ComboField
             {
-                DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat,
                 BackColor = T.Card, ForeColor = T.Text, Font = T.F(9f),
-                Location = new Point(PadX + 180, 231), Size = new Size(200, 26),
-                DrawMode = DrawMode.OwnerDrawFixed
+                Location = new Point(PadX + 180, 231), Size = new Size(200, 26)
             };
-            _appLang.DrawItem += T.ComboDraw;
             _appLang.Items.Add(SI18n.S("跟随系统"));
             foreach (string n in SI18n.Names) _appLang.Items.Add(n);
             _appLang.SelectedIndex = 0;
@@ -1135,14 +1279,11 @@ namespace QiDianSetup
                 Text = SI18n.S("主题偏好"), Font = T.F(9f), ForeColor = T.Text, AutoSize = true,
                 Location = new Point(PadX, 268), BackColor = T.Bg
             });
-            _theme = new ComboBox
+            _theme = new ComboField
             {
-                DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat,
                 BackColor = T.Card, ForeColor = T.Text, Font = T.F(9f),
-                Location = new Point(PadX + 180, 263), Size = new Size(200, 26),
-                DrawMode = DrawMode.OwnerDrawFixed
+                Location = new Point(PadX + 180, 263), Size = new Size(200, 26)
             };
-            _theme.DrawItem += T.ComboDraw;
             _theme.Items.Add(SI18n.S("跟随系统主题"));
             _theme.Items.Add(SI18n.S("深色"));
             _theme.Items.Add(SI18n.S("浅色"));
@@ -1154,14 +1295,11 @@ namespace QiDianSetup
                 Text = SI18n.S("安装器语言"), Font = T.F(9f), ForeColor = T.Text, AutoSize = true,
                 Location = new Point(PadX, 300), BackColor = T.Bg
             });
-            _uiLang = new ComboBox
+            _uiLang = new ComboField
             {
-                DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat,
                 BackColor = T.Card, ForeColor = T.Text, Font = T.F(9f),
-                Location = new Point(PadX + 180, 295), Size = new Size(200, 26),
-                DrawMode = DrawMode.OwnerDrawFixed
+                Location = new Point(PadX + 180, 295), Size = new Size(200, 26)
             };
-            _uiLang.DrawItem += T.ComboDraw;
             foreach (string n in SI18n.Names) _uiLang.Items.Add(n);
             _uiLang.SelectedIndex = SI18n.Index;
             _uiLang.SelectedIndexChanged += delegate
@@ -1476,7 +1614,7 @@ namespace QiDianSetup
             sb.AppendLine("form client=" + ClientSize + " step=" + _step + " mode=" + _mode);
             sb.AppendLine("installed=" + _info.Installed + " ver=" + _info.Version + " dir=" + _info.Dir);
             sb.AppendLine("body=" + _body.Bounds + " footer=" + _footer.Bounds);
-            sb.AppendLine("uiLang=" + _uiLang.Bounds + " visible=" + _uiLang.Visible + " draw=" + _uiLang.DrawMode + " idx=" + _uiLang.SelectedIndex + " parent=" + (_uiLang.Parent == null ? "null" : _uiLang.Parent.GetType().Name));
+            sb.AppendLine("uiLang=" + _uiLang.Bounds + " visible=" + _uiLang.Visible + " draw=OwnerDrawFixed(self)" + " idx=" + _uiLang.SelectedIndex + " parent=" + (_uiLang.Parent == null ? "null" : _uiLang.Parent.GetType().Name));
             sb.AppendLine("dir=" + _dir.Bounds + " value=" + _dir.Value + " readOnly=" + _dir.Box.ReadOnly);
             sb.AppendLine("stateText=" + _stateText.Text);
             sb.AppendLine("ok=" + _ok.Bounds + " text=" + _ok.Text + " cancel=" + _cancel.Bounds);

@@ -106,6 +106,9 @@ namespace QiDian
                     Console.WriteLine("TRAYSTRICTDONE");
                     try { _win.Close(); } catch { }
                     app.Shutdown();
+                    // 外部鼠标输入（例如用户同时在打游戏）可能让 Popup 的嵌套帧不退干净，
+                    // app.Run() 因此不返回。判定日志已写完，强制退出避免探针挂住。
+                    Environment.Exit(0);
                 };
                 ts.Start();
                 app.Run();

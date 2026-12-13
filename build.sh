@@ -45,6 +45,8 @@ dotnet "$CSC" -nologo -nostdlib+ -target:winexe -langversion:7.3 -codepage:65001
   -win32icon:"$ICON" \
   -resource:src/UI/MainWindow.xaml,MainWindow.xaml -resource:_assets/avatar.png,avatar.png \
   -resource:_assets/reward.png,reward.png -resource:docs/使用说明.txt,Manual.txt -resource:docs/使用说明.en.txt,Manual.en.txt \
+  -resource:docs/使用说明.ja.txt,Manual.ja.txt -resource:docs/使用说明.ko.txt,Manual.ko.txt \
+  -resource:docs/使用说明.ru.txt,Manual.ru.txt -resource:docs/使用说明.de.txt,Manual.de.txt \
   -resource:"$ICON",app.ico \
   -r:"$FW/mscorlib.dll" -r:"$FW/System.dll" -r:"$FW/System.Core.dll" -r:"$FW/System.Xml.dll" \
   -r:"$FW/System.Drawing.dll" -r:"$FW/System.Xaml.dll" -r:"$FW/System.Web.Extensions.dll" \
