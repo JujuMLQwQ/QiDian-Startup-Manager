@@ -17,7 +17,7 @@ dotnet "$CSC" -nologo -nostdlib+ -target:winexe -langversion:7.3 -codepage:65001
   -out:"$TMPOUT" -win32icon:build/icon-1.2.3.ico -win32manifest:src/app.manifest \
   -resource:"$APP",QiDianApp.exe \
   -r:"$FW/mscorlib.dll" -r:"$FW/System.dll" -r:"$FW/System.Core.dll" -r:"$FW/System.Drawing.dll" -r:"$FW/System.Windows.Forms.dll" \
-  src/Setup/Installer.cs
+  src/Setup/Installer.cs src/Setup/InstallerI18n.cs
 
 mkdir -p "$(dirname "$OUT")"
 rm -f "$OUT"

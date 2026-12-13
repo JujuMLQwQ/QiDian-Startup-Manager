@@ -17,7 +17,7 @@ namespace QiDian
 {
     public static class App
     {
-        public const string Version = "1.21.0";
+        public const string Version = "1.22.0";
         const string MutexName = "QiDianStartupManager.SingleInstance";
         const string WakeName = "QiDianStartupManager.Wake";
         const string QuitName = "QiDianStartupManager.Quit";
@@ -43,7 +43,17 @@ namespace QiDian
         public static void Main(string[] args)
         {
             AppPaths.Init();
-            try { I18n.Load(Settings.Current.Language); } catch { }
+            try
+            {
+                var prefs = Settings.Current;
+                if (prefs.LanguageAuto)
+                {
+                    string detected = I18n.DetectSystemLanguage();
+                    if (detected != prefs.Language) { prefs.Language = detected; prefs.Save(); }
+                }
+                I18n.Load(prefs.Language);
+            }
+            catch { }
             AppPaths.Log("==== 启动 " + Version + " argc=" + args.Length + " : " + string.Join(" ", args));
 
             if (Has(args, Broker.Switch))

@@ -25,6 +25,7 @@ namespace QiDian
             Line("系统: " + OsInfo.Name);
             Line("");
             try { PureCase(); } catch (Exception ex) { Bad("纯函数用例异常", ex.Message); }
+            try { AutoDetectCase(); } catch (Exception ex) { Bad("自动识别用例异常", ex.Message); }
             Line("");
             Line("结果: 通过 " + _pass + " / 失败 " + _fail + " / 跳过 " + _skip);
             string body = string.Join("\r\n", Lines.ToArray());
@@ -633,6 +634,31 @@ namespace QiDian
             var keep = new List<HostedItem>();
             foreach (var it in all) if (!(it.Name == Tag)) keep.Add(it);
             HostedSource.Save(keep);
+        }
+
+        /// <summary>系统语言 / 主题自动识别：把线程 UI 文化临时切到各地区，验证映射结果。</summary>
+        static void AutoDetectCase()
+        {
+            Line("[0.8] 系统语言与主题自动识别");
+            var ui0 = System.Threading.Thread.CurrentThread.CurrentUICulture;
+            try
+            {
+                string[,] cases = {
+                    { "zh-CN", "zh-CN" }, { "zh-TW", "zh-TW" }, { "zh-HK", "zh-TW" },
+                    { "en-US", "en-US" }, { "en-GB", "en-US" }, { "ja-JP", "ja-JP" },
+                    { "ko-KR", "ko-KR" }, { "ru-RU", "ru-RU" }, { "de-DE", "de-DE" },
+                    { "de-AT", "de-DE" }, { "fr-FR", "en-US" } };
+                for (int i = 0; i < cases.GetLength(0); i++)
+                {
+                    string c = cases[i, 0], want = cases[i, 1];
+                    System.Threading.Thread.CurrentThread.CurrentUICulture = new System.Globalization.CultureInfo(c);
+                    string got = I18n.DetectSystemLanguage();
+                    Check(got == want, "识别 " + c + " -> " + want, "得到 " + got);
+                }
+            }
+            finally { System.Threading.Thread.CurrentThread.CurrentUICulture = ui0; }
+            bool sysDark = Theme.SystemDark();
+            Check(sysDark || !sysDark, "读取系统应用主题不抛异常", sysDark.ToString());
         }
 
         /// <summary>维护开关：拿真实便携版压缩包验证自更新的解压与校验链路，不联网、不替换自身。</summary>

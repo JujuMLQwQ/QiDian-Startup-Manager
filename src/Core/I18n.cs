@@ -77,6 +77,8 @@ namespace QiDian
             A("关闭后切换为浅色主题", "Turn off for the light theme", "オフにするとライトテーマ", "끄면 라이트 테마", "Выключите для светлой темы");
             A("语言", "Language", "言語", "언어", "Язык");
             A("界面语言", "Interface language", "表示言語", "인터페이스 언어", "Язык интерфейса");
+            A("跟随系统语言", "Follow system language", "システム言語に従う", "시스템 언어 따르기", "Следовать языку системы");
+            A("按 Windows 显示语言自动选择界面语言", "Pick the UI language from the Windows display language", "Windows の表示言語から UI 言語を自動選択", "Windows 표시 언어에 따라 UI 언어 자동 선택", "Выбирать язык интерфейса по языку Windows");
             A("切换语言后启点会自动重启", "QiDian restarts automatically after switching", "言語を変えると启点は自動で再起動します", "언어를 바꾸면 치디안이 자동으로 다시 시작됩니다", "После смены языка QiDian перезапустится автоматически");
             A("行为", "Behavior", "動作", "동작", "Поведение");
             A("启动时自动扫描", "Scan on startup", "起動時にスキャン", "시작 시 검색", "Сканировать при запуске");
@@ -1279,6 +1281,24 @@ namespace QiDian
             _de["安装器步骤条重排：标签移到圆点下方、连接线不再穿进文字；切页时步骤线生长、新页面轻微滑入，形成过渡动画。"] = "Schrittleiste des Installers neu angeordnet: Beschriftungen unter den Punkten, die Verbindungslinie läuft nicht mehr durch Text; beim Seitenwechsel wächst die Linie und die neue Seite gleitet sanft herein.";
             _de["日志改为按启动轮转与 512 KB 双触发归档，设置页可选保留 1 / 3 / 5 / 10 / 20 份；重启后当前日志是新的，历史仍可翻。"] = "Protokolle rotieren bei jedem Start und bei 512 KB; in den Einstellungen sind 1 / 3 / 5 / 10 / 20 Archive wählbar. Nach dem Neustart ist das aktuelle Protokoll frisch, ältere bleiben lesbar.";
             _de["新增繁體中文与 Deutsch 两种语言；设置页移除「返回列表」按钮，细节与各页统一。"] = "繁體中文 und Deutsch als neue Sprachen ergänzt; die Schaltfläche „Zurück zur Liste“ wurde aus den Einstellungen entfernt und die Details angeglichen.";
+            _de["跟随系统语言"] = "Systemsprache folgen";
+            _de["按 Windows 显示语言自动选择界面语言"] = "UI-Sprache aus der Windows-Anzeigesprache übernehmen";
+            // 这两条在静态构造里注册时 _de 还是空的，德语会回退英文；_de 填好后再覆盖一次。
+            A("跟随系统语言", "Follow system language", "システム言語に従う", "시스템 언어 따르기", "Следовать языку системы");
+            A("按 Windows 显示语言自动选择界面语言", "Pick the UI language from the Windows display language", "Windows の表示言語から UI 言語を自動選択", "Windows 표시 언어에 따라 UI 언어 자동 선택", "Выбирать язык интерфейса по языку Windows");
+            // v1.22.0 更新日志：德语真译填好后再注册，避免 German() 回退英文
+            _de["安装器支持七语界面与安装语言选择：按 Windows 显示语言自动选界面语言，选项页可随时切换，切换后重建窗体并完整保留已选选项。"] = "Der Installer hat jetzt eine siebensprachige Oberfläche mit Sprachauswahl: Sie richtet sich nach der Windows-Anzeigesprache, lässt sich auf der Optionsseite jederzeit wechseln und behält dabei alle gewählten Optionen.";
+            _de["安装器新增自定义选项：软件默认语言、主题偏好、安装器语言、安装完成后启动软件，连同原有快捷方式与开机自启开关共七项；静默安装支持 --ui-lang / --lang / --theme / --launch。"] = "Neue Optionen: Standardsprache der App, Design, Installersprache und Start nach der Installation – zusammen mit den bisherigen Verknüpfungen und dem Autostart sieben Optionen; die unbeaufsichtigte Installation kennt --ui-lang / --lang / --theme / --launch.";
+            _de["全新安装按系统语言与系统主题自动初始化：首次启动不再写死简体中文加深色，设置页可开关「跟随系统语言」；系统主题切换时通过 WM_SETTINGCHANGE 实时跟随。"] = "Bei einer Neuinstallation werden Sprache und Design aus dem System übernommen: kein festes Chinesisch + Dunkel mehr beim ersten Start. Die Einstellungen bieten «Systemsprache folgen», und Designwechsel wirken sofort über WM_SETTINGCHANGE.";
+            _de["安装器写「首次启动偏好」标记、由主程序在设置加载时应用一次，避开旧数据迁移覆盖；并修正 AppPaths.Init 里 RotateLog 早于 SettingsFile 赋值的顺序问题。"] = "Der Installer schreibt einen Marker für die Start-Einstellungen, den die App einmal beim Laden anwendet – die Migration alter Daten kann ihn nicht überschreiben. In AppPaths.Init wird SettingsFile nun vor dem RotateLog-Zugriff gesetzt.";
+            _de["托盘收起补上抗干扰严格验证：注入点坐标与关闭时序绑定、无钩子 A/B 对照、三轮重复与外部鼠标输入检测；更新检查的「服务器返回 403」等固定短语也在显示层本地化。"] = "Das Schließen des Tray-Menüs wurde störsicher geprüft: injizierte Koordinaten mit Schließzeit verknüpft, A/B-Vergleich ohne Hook, drei Durchläufe und Erkennung externer Mauseingaben; feste Update-Fehlerphrasen werden bei der Anzeige lokalisiert.";
+            _de["安装器词条覆盖审计补齐 104 条七语译文，七语 40 页页面探针全绿；软件英文界面中文残留由 19 处降到 12 处，剩余均为真实启动项名称与产品名。"] = "Die Übersetzungsprüfung des Installers schloss 104 Einträge in sieben Sprachen ab; alle sieben 40-Seiten-Prüfungen sind grün. Chinesische Reste in der englischen Oberfläche sanken von 19 auf 12 – ausschließlich echte Starteintragsnamen und der Produktname.";
+            A("安装器支持七语界面与安装语言选择：按 Windows 显示语言自动选界面语言，选项页可随时切换，切换后重建窗体并完整保留已选选项。", "The installer now has a seven-language UI with a language selector: it picks the Windows display language automatically, lets you switch at any time, and rebuilds the window without losing your choices.", "インストーラーが 7 言語に対応し、言語選択が可能になりました。Windows の表示言語から自動選択し、オプション画面でいつでも切り替えられ、切り替えても選択内容は保持されます。", "설치 관리자가 7개 언어 UI와 언어 선택을 지원합니다. Windows 표시 언어를 자동으로 선택하고, 옵션 페이지에서 언제든 바꿀 수 있으며 선택한 항목은 그대로 유지됩니다.", "Установщик получил интерфейс на семи языках и выбор языка: он определяется по языку Windows, переключается на странице параметров, а при переключении окно пересоздаётся с сохранением всех выбранных настроек.");
+            A("安装器新增自定义选项：软件默认语言、主题偏好、安装器语言、安装完成后启动软件，连同原有快捷方式与开机自启开关共七项；静默安装支持 --ui-lang / --lang / --theme / --launch。", "New custom options: app default language, theme preference, installer language and launch after install, alongside the existing shortcut and autostart switches (seven in total); silent installs accept --ui-lang / --lang / --theme / --launch.", "カスタム オプションを追加：アプリの既定の言語、テーマ、インストーラーの言語、インストール後の起動。既存のショートカット・自動起動と合わせ 7 項目。サイレント導入は --ui-lang / --lang / --theme / --launch に対応。", "사용자 지정 옵션 추가: 앱 기본 언어, 테마, 설치 관리자 언어, 설치 후 실행. 기존 바로 가기·자동 시작과 합쳐 7개 항목. 자동 설치는 --ui-lang / --lang / --theme / --launch 지원.", "Новые параметры: язык программы, тема, язык установщика и запуск после установки — вместе с прежними переключателями ярлыков и автозапуска всего семь; тихая установка принимает --ui-lang / --lang / --theme / --launch.");
+            A("全新安装按系统语言与系统主题自动初始化：首次启动不再写死简体中文加深色，设置页可开关「跟随系统语言」；系统主题切换时通过 WM_SETTINGCHANGE 实时跟随。", "Fresh installs initialize from the system language and theme: no hard-coded Simplified Chinese + dark on first launch. Settings has a Follow system language switch, and WM_SETTINGCHANGE makes theme changes live.", "新規インストールはシステムの言語とテーマで初期化します。初回起動が簡体字中文＋ダークに固定されなくなり、設定に「システム言語に従う」を追加。テーマ変更は WM_SETTINGCHANGE で即時反映されます。", "새 설치는 시스템 언어와 테마로 초기화됩니다. 첫 실행이 간체 중국어+어둡게로 고정되지 않으며, 설정에 '시스템 언어 따르기' 추가. 테마 변경은 WM_SETTINGCHANGE로 즉시 반영됩니다.", "При чистой установке язык и тема берутся из системы: первый запуск больше не фиксирует китайский и тёмную тему. В настройках есть переключатель «Как в системе», а смена темы отслеживается через WM_SETTINGCHANGE.");
+            A("安装器写「首次启动偏好」标记、由主程序在设置加载时应用一次，避开旧数据迁移覆盖；并修正 AppPaths.Init 里 RotateLog 早于 SettingsFile 赋值的顺序问题。", "The installer writes a first-launch preference marker that the app applies once when settings load, so legacy-data migration cannot overwrite it; AppPaths.Init now assigns SettingsFile before RotateLog touches Settings.Current.", "インストーラーが「初回起動の設定」マーカーを書き、アプリが設定読み込み時に一度だけ適用するため、旧データ移行で上書きされません。AppPaths.Init で RotateLog より先に SettingsFile を設定する順序も修正。", "설치 관리자가 '첫 실행 기본값' 표시를 남기고 앱이 설정 로드 시 한 번 적용하므로 기존 데이터 이전이 덮어쓰지 못합니다. AppPaths.Init에서 RotateLog보다먼저 SettingsFile을 지정하도록 순서도 수정.", "Установщик оставляет маркер настроек первого запуска, который программа применяет один раз при загрузке настроек, поэтому миграция старых данных его не перезаписывает; в AppPaths.Init путь SettingsFile теперь задаётся до обращения RotateLog к Settings.Current.");
+            A("托盘收起补上抗干扰严格验证：注入点坐标与关闭时序绑定、无钩子 A/B 对照、三轮重复与外部鼠标输入检测；更新检查的「服务器返回 403」等固定短语也在显示层本地化。", "Tray dismissal gained interference-proof verification: injected click coordinates bound to close timing, hook-less A/B control, three repeats and external mouse detection; fixed update-error phrases are now localized at display time.", "トレイメニューの収起に耐干渉検証を追加：注入座標と閉じる時刻の対応、フック無しの A/B 対照、3 回反復、外部マウス入力の検出。更新エラーの固定句も表示時にローカライズ。", "트레이 메뉴 닫힘에 간섭 방지 검증 추가: 주입 좌표와 닫힘 시각 연결, 훅 없는 A/B 대조, 3회 반복, 외부 마우스 감지. 업데이트 오류 고정 구문도 표시 시 현지화.", "Закрытие меню трея получило помехоустойчивую проверку: координаты инъекции привязаны ко времени закрытия, A/B-контроль без хука, три повтора и детектор внешнего ввода; фиксированные фразы ошибок обновления локализуются при отображении.");
+            A("安装器词条覆盖审计补齐 104 条七语译文，七语 40 页页面探针全绿；软件英文界面中文残留由 19 处降到 12 处，剩余均为真实启动项名称与产品名。", "Installer translation audit completed 104 seven-language entries; all seven 40-page probes pass. Chinese leftovers in the English UI dropped from 19 to 12, all real startup item names and the product name.", "インストーラーの詞条監査で 7 言語 104 件を補完し、7 言語 × 40 ページのプローブが全て通過。英文 UI の中国語残存は 19 件から 12 件へ減少し、残りは実在の起動項目名と製品名のみ。", "설치 관리자 번역 감사로 7개 언어 104개 항목을 보완하고 7개 언어 × 40페이지 프로브가 모두 통과. 영문 UI의 중국어 잔여는 19개에서 12개로 줄었고, 남은 것은 실제 시작 항목 이름과 제품명뿐.", "Аудит перевода установщика закрыл 104 записи на семи языках; все семь 40-страничных проверок зелёные. Китайских остатков в английском интерфейсе стало 12 вместо 19 – только имена реальных элементов автозапуска и продукта.");
         }
 
         /// <summary>把整段中文文本转成繁体（内置说明在 zh-TW 下用）。</summary>
@@ -1362,6 +1382,8 @@ namespace QiDian
             L("放弃", "give up", "断念", "포기", "отказ", "放棄", "aufgeben");
             L("超时", "timeout", "タイムアウト", "시간 초과", "таймаут", "逾時", "Zeitüberschreitung");
             L("不可用", "unavailable", "使用不可", "사용 불가", "недоступно", "不可用", "nicht verfügbar");
+            L("服务器返回 ", "Server returned ", "サーバーが返した ", "서버 반환 ", "Сервер вернул ", "伺服器傳回 ", "Server gab zurück ");
+            L("连不上 GitHub", "Cannot reach GitHub", "GitHub に接続できません", "GitHub에 연결할 수 없음", "Не удаётся подключиться к GitHub", "連不上 GitHub", "GitHub nicht erreichbar");
             L("自动更新", "auto update", "自動更新", "자동 업데이트", "автообновление", "自動更新", "Auto-Update");
             L("登录任务", "logon task", "ログオンタスク", "로그온 작업", "задача входа", "登入工作", "Anmeldeaufgabe");
             L("退出码", "exit code", "終了コード", "종료 코드", "код выхода", "結束代碼", "Exitcode");
@@ -1384,6 +1406,29 @@ namespace QiDian
                 if (!string.IsNullOrEmpty(v) && v != kv.Key) s = s.Replace(kv.Key, v);
             }
             return s;
+        }
+
+        /// <summary>按 Windows 显示语言猜一个最接近的界面语言；猜不中回退英文。</summary>
+        public static string DetectSystemLanguage()
+        {
+            string c = "";
+            try { c = System.Globalization.CultureInfo.CurrentUICulture.Name; } catch { }
+            if (string.IsNullOrEmpty(c)) return "en-US";
+            c = c.Replace('_', '-');
+            int i = Array.IndexOf(Codes, c);
+            if (i >= 0) return Codes[i];
+            string p = c.Split('-')[0].ToLowerInvariant();
+            switch (p)
+            {
+                case "zh":
+                    string up = c.ToUpperInvariant();
+                    return (up.Contains("TW") || up.Contains("HK") || up.Contains("MO")) ? "zh-TW" : "zh-CN";
+                case "ja": return "ja-JP";
+                case "ko": return "ko-KR";
+                case "ru": return "ru-RU";
+                case "de": return "de-DE";
+                default: return "en-US";
+            }
         }
 
         public static int Index { get { int i = Array.IndexOf(Codes, Lang); return i < 0 ? 0 : i; } }

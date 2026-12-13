@@ -433,6 +433,22 @@ namespace QiDian
 
         IntPtr MaxWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
+            // 系统主题（Windows 设置里切深浅色）会广播 WM_SETTINGCHANGE，
+            // 开着「跟随系统深浅色」时立刻跟上，不用重启软件。绝不吞消息。
+            if (msg == 0x001A)
+            {
+                try
+                {
+                    var st = Settings.Current;
+                    if (st.FollowSystemTheme)
+                    {
+                        bool d = Theme.SystemDark();
+                        if (d != st.Dark) { st.Dark = d; st.Save(); ApplyTheme(); }
+                    }
+                }
+                catch { }
+                return IntPtr.Zero;
+            }
             // 第二道防线：用户拖拽边框时系统发 WM_SIZING，直接把矩形夹到最小尺寸。
             // 拖左边/上边时改 Left/Top 而不是 Right/Bottom，窗口才不会一边缩一边漂移。
             if (msg == WM_SIZING)
@@ -2109,6 +2125,23 @@ namespace QiDian
             Chk("SetAutoUpdate", st.AutoUpdate, v => { st.AutoUpdate = v; st.Save(); RenderUpdate(); });
             Chk("SetTray", st.CloseToTray, v => { st.CloseToTray = v; st.Save(); });
             Chk("SetMinTray", st.MinimizeToTray, v => { st.MinimizeToTray = v; st.Save(); });
+            Chk("SetLangAuto", st.LanguageAuto, v =>
+            {
+                st.LanguageAuto = v;
+                if (v)
+                {
+                    string d = I18n.DetectSystemLanguage();
+                    if (d != st.Language)
+                    {
+                        st.Language = d;
+                        st.Save();
+                        SetStatus(I18n.T("切换语言后启点会自动重启"));
+                        App.Restart();
+                        return;
+                    }
+                }
+                st.Save();
+            });
             Chk("SetFollowSystem", st.FollowSystemTheme, v =>
             {
                 st.FollowSystemTheme = v; st.Save();
@@ -2224,6 +2257,7 @@ namespace QiDian
             SetChk("SetTray", st.CloseToTray);
             SetChk("SetMinTray", st.MinimizeToTray);
             SetChk("SetFollowSystem", st.FollowSystemTheme);
+            SetChk("SetLangAuto", st.LanguageAuto);
             SetChk("SetSelfStart", SelfStart.IsEnabled());
             SetChk("SetStartHidden", st.AutoStartHidden);
             SetChk("SetAnimate", st.Animate);
@@ -2475,6 +2509,7 @@ namespace QiDian
             if (idx < 0 || idx >= I18n.Codes.Length) return;
             if (I18n.Codes[idx] == st.Language) return;
             st.Language = I18n.Codes[idx];
+            st.LanguageAuto = false;   // 手选过就不再跟随系统
             st.Save();
             SetStatus(I18n.T("切换语言后启点会自动重启"));
             App.Restart();
@@ -2749,6 +2784,15 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.22.0", new string[]
+            {
+                I18n.T("安装器支持七语界面与安装语言选择：按 Windows 显示语言自动选界面语言，选项页可随时切换，切换后重建窗体并完整保留已选选项。"),
+                I18n.T("安装器新增自定义选项：软件默认语言、主题偏好、安装器语言、安装完成后启动软件，连同原有快捷方式与开机自启开关共七项；静默安装支持 --ui-lang / --lang / --theme / --launch。"),
+                I18n.T("全新安装按系统语言与系统主题自动初始化：首次启动不再写死简体中文加深色，设置页可开关「跟随系统语言」；系统主题切换时通过 WM_SETTINGCHANGE 实时跟随。"),
+                I18n.T("安装器写「首次启动偏好」标记、由主程序在设置加载时应用一次，避开旧数据迁移覆盖；并修正 AppPaths.Init 里 RotateLog 早于 SettingsFile 赋值的顺序问题。"),
+                I18n.T("托盘收起补上抗干扰严格验证：注入点坐标与关闭时序绑定、无钩子 A/B 对照、三轮重复与外部鼠标输入检测；更新检查的「服务器返回 403」等固定短语也在显示层本地化。"),
+                I18n.T("安装器词条覆盖审计补齐 104 条七语译文，七语 40 页页面探针全绿；软件英文界面中文残留由 19 处降到 12 处，剩余均为真实启动项名称与产品名。")
+            });
             AddLog(host, "v1.21.0", new string[]
             {
                 I18n.T("托盘菜单点空白处或按 Esc 会立刻收起：菜单期间挂全局低级鼠标与键盘钩子，同步关掉弹窗并清掉监听状态。"),
@@ -3350,7 +3394,7 @@ namespace QiDian
                 if (!_upd.Ok)
                 {
                     t = I18n.T("检查失败");
-                    sub = I18n.T(_upd.Error);
+                    sub = I18n.LogText(I18n.T(_upd.Error));
                     col = Theme.RiskMed;
                 }
                 else if (_upd.Newer)

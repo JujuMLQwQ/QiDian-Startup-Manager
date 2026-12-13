@@ -4,6 +4,21 @@
 
 ---
 
+## v1.22.0 安装器多语言、自定义选项与系统自动识别
+
+按用户「全方位自检 + 安装器多语言/多选项 + 软件自动识别」反馈收口，仍由 **DeepSeek 与 WorkBuddy 共同推进**。
+
+- **先做可信度复核**：从发布提交 `a8d5d44` 导出一行未改的纯净 v1.21.0 源码，只升级测试工具重跑全套。用户反馈「测试时正在打游戏点鼠标可能误判」，查到托盘专项确实用 `Cursor.Position` + `mouse_event` 全局注入点击，外部鼠标会被 `WH_MOUSE_LL` 一起收进去，旧断言可能假绿。新增 `traystrict` 专项：注入点坐标与关闭时序绑定、无程序钩子的 A/B 对照、三轮重复、注入前后光标稳定性与外部点击检测。实测 **3 轮 ×（点空白 + Esc）全 PASS**，无钩子对照菜单保持打开，挂回钩子后 15~31 ms 内关闭，外部点击 0 次、光标全程稳定。中途还发现 `Application.DoEvents()` 会把 WinForms 消息泵塞进 WPF Popup 的嵌套帧造成假失败，已改为纯 Sleep 让 WPF 自己的 Popup 帧泵消息。
+- **安装器支持七语**：新增独立的 `InstallerI18n.cs`（104 条词条，七语全量译文），按 Windows 显示语言自动选界面语言，也提供 `--ui-lang=<code>` 与选项页「安装器语言」下拉随时切换。切换语言会重建窗体并用 `UiState` 快照带走全部已选选项；`--switch-lang=<code>` 测试开关实测英文→德语后状态与页码保留、文案全变。
+- **安装器自定义选项**：在原有桌面快捷方式 / 开始菜单快捷方式 / 开机自启三个开关之外，新增**软件默认语言**、**主题偏好**、**安装器语言**、**安装完成后启动软件**，共七项；静默安装支持 `--ui-lang` / `--lang` / `--theme` / `--launch` / `--no-launch`。三个下拉改深色自绘，步骤条标签区加宽到 160px 并居中于圆点，修掉英文 "Location & options" 被裁成 "Location & opt" 与德语「浏览」按钮换行。
+- **软件自动识别**：全新安装不再写死「简体中文 + 深色」——`I18n.DetectSystemLanguage()` 按 `CultureInfo.CurrentUICulture` 映射到七语（含 zh-HK→繁中、en-GB→英语、de-AT→德语等，猜不中回退英语），首次启动默认「跟随系统深浅色」；设置页新增「跟随系统语言」开关，手动选语言后自动关闭跟随。系统主题切换由 `WM_SETTINGCHANGE` 实时跟随，无需重启。老配置由 `LanguageAutoMigrated` 一次性迁移，尊重既有语言选择。
+- **两个真 bug 根因修复**：① 安装器原本直接写 `settings.json`，会被主程序启动时的旧数据迁移灌入历史配置覆盖；改为写 `QiDianData/install-prefs.txt` 标记，由 `Settings.Load()` 应用一次后删除。② `AppPaths.Init()` 里 `RotateLog(Settings.Current.LogKeepCount)` 早于 `SettingsFile` 赋值，导致 `Settings.Load/Save` 写到错误位置并吞掉偏好；已把所有路径赋值提前。端到端实测 `--lang=de-DE --theme=light` 安装后 `settings.json` 为 `Language=de-DE / LanguageAuto=false / FollowSystemTheme=false / Dark=false`，软件首次启动即德语浅色界面。
+- **翻译复查**：安装器 `SI18n.S()` 调用 102 处与词条表 104 条做覆盖审计，补齐「写入默认偏好…」；软件英文界面中文残留由 19 处降到 **12 处**，剩余全部是用户真实启动项/服务名称与产品名（应保留）；「服务器返回 403」等更新错误固定短语走 `I18n.LogText` 显示层替换。
+
+**完整回归**：白盒 `--selftest-pure` **78 通过 / 0 失败 / 0 跳过**；`--selftest` **128 通过 / 1 失败 / 1 跳过**（唯一失败与跳过均为运行沙箱禁用 `schtasks.exe`）；七语各 40 页 `CLIPSUM clipped=0`、`ALIGNSUM off=0`、`ALLDONE`；`dark anim` 全绿、灰盒 `geom` **16/16**、`tray` 与 `traystrict` 专项通过；安装器七语真实截图 + 语言切换对照；隔离安装回归（Probe 键名）安装/沿用升级/改目录/卸载退出码全 0，PowerShell 复核测试键、Run 项、桌面快捷方式干净、真机 `D:\Stftware\QiDian` 未动；便携版 `--selftest-pure`（78/0/0）与 `--shot`、安装形态静默安装/升级/改目录/卸载及安装后主程序 `--shot` 退出码全 0。
+
+> 已知限制沿用 v1.17.0：`Restore` 成功路径、C 层服务启停成功路径与 Win7 SP1 真机验证仍待管理员环境确认；本版不涉及这些链路的代码改动。 另：自检新发现德语真译表 `_de` 仅覆盖 131/862 条（15.2%），缺词条回退英文，德语界面仍有较多英文按钮与标签；繁中走字符表自动转换不受影响，已列入 v1.23 德语全量真译专项。
+
 ## v1.21.0 托盘收起、动画矫正、七语翻译复查、安装器动画与日志轮转
 
 按用户八点反馈一次收口，仍由 **DeepSeek 与 WorkBuddy 共同推进**。

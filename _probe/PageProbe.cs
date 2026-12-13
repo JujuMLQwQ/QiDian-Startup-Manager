@@ -95,6 +95,24 @@ namespace QiDian
                 return;
             }
 
+            if (args.Length > 3 && args[3] == "traystrict")
+            {
+                var ts = new DispatcherTimer();
+                ts.Interval = TimeSpan.FromMilliseconds(300);
+                ts.Tick += (s, e) =>
+                {
+                    ts.Stop();
+                    StrictTray();
+                    Console.WriteLine("TRAYSTRICTDONE");
+                    try { _win.Close(); } catch { }
+                    app.Shutdown();
+                };
+                ts.Start();
+                app.Run();
+                Console.WriteLine("EXIT");
+                return;
+            }
+
             if (args.Length > 3 && args[3] == "geom")
             {
                 GeometryStart(app);
@@ -752,6 +770,171 @@ namespace QiDian
                 Console.WriteLine("  TRAY built");
             }
             return _tray;
+        }
+
+        // ───── 严格托盘验证：不依赖外部鼠标是否安静，验证「注入点 → 钩子 → 关闭」因果链 ─────
+        delegate IntPtr LowLevelProc(int nCode, IntPtr wParam, IntPtr lParam);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern IntPtr SetWindowsHookEx(int idHook, LowLevelProc lpfn, IntPtr hMod, uint threadId);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool UnhookWindowsHookEx(IntPtr hhk);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Auto)]
+        static extern IntPtr GetModuleHandle(string name);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool GetCursorPos(out PCURSORPOINT p);
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        struct PCURSORPOINT { public int X; public int Y; }
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        struct MSLL { public int X; public int Y; public int MouseData; public int Flags; public int Time; public IntPtr Extra; }
+
+        static IntPtr _recHook;
+        static LowLevelProc _recProc;
+        static readonly List<string> _recEvents = new List<string>();
+        static int _strictPass, _strictInconclusive;
+
+        static IntPtr RecHook(int nCode, IntPtr wParam, IntPtr lParam)
+        {
+            if (nCode >= 0 && wParam.ToInt32() == 0x0201)
+            {
+                try
+                {
+                    var m = (MSLL)System.Runtime.InteropServices.Marshal.PtrToStructure(lParam, typeof(MSLL));
+                    _recEvents.Add(m.X + "," + m.Y + "@" + Environment.TickCount);
+                }
+                catch { }
+            }
+            return CallNextHookEx(_recHook, nCode, wParam, lParam);
+        }
+
+        static void Pump(int ms)
+        {
+            // 绝不用 Application.DoEvents()：它会把 WinForms 消息泵塞进 WPF Popup 的嵌套
+            // DispatcherFrame，Popup 自己就把菜单关了，A/B 对照会假失败。
+            // 只 Sleep，让 WPF 自己的 Popup 帧泵消息，与真机一致。
+            System.Threading.Thread.Sleep(ms);
+        }
+
+        static bool CursorAt(int px, int py)
+        {
+            PCURSORPOINT p;
+            if (!GetCursorPos(out p)) return false;
+            return Math.Abs(p.X - px) <= 2 && Math.Abs(p.Y - py) <= 2;
+        }
+
+        static void SetCursor(int px, int py)
+        {
+            System.Windows.Forms.Cursor.Position = new System.Drawing.Point(px, py);
+            Pump(60);
+        }
+
+        static void InjectClick()
+        {
+            mouse_event(0x0002, 0, 0, 0, IntPtr.Zero);
+            mouse_event(0x0004, 0, 0, 0, IntPtr.Zero);
+        }
+
+        static void InjectEsc()
+        {
+            keybd_event(0x1B, 0, 0, IntPtr.Zero);
+            keybd_event(0x1B, 0, 2, IntPtr.Zero);
+        }
+
+        static bool NearP(string s, int px, int py)
+        {
+            var a = s.Split(',', '@');
+            if (a.Length < 2) return false;
+            int x, y;
+            if (!int.TryParse(a[0], out x) || !int.TryParse(a[1], out y)) return false;
+            return Math.Abs(x - px) <= 4 && Math.Abs(y - py) <= 4;
+        }
+
+        /// <summary>每轮做 A/B 对照：不挂钩子点外部→菜单应保持打开；挂回钩子点同一处→应关闭。</summary>
+        static bool StrictRound(int round, bool esc)
+        {
+            string kind = esc ? "ESC" : "CLICK";
+            string tag = "TRAYSTRICT r=" + round + " " + kind;
+            OpenTrayMenu();
+            Pump(350);
+            var tray = Tray();
+            var mf = typeof(TrayHost).GetField("_menu", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            var cm = mf == null ? null : mf.GetValue(tray) as System.Windows.Controls.ContextMenu;
+            if (cm == null || !cm.IsOpen) { Console.WriteLine(tag + " OPENFAIL"); return false; }
+
+            var wp = _win.PointToScreen(new Point(_win.ActualWidth - 80, _win.ActualHeight - 90));
+            int px = (int)wp.X, py = (int)wp.Y;
+            var rm = typeof(TrayHost).GetMethod("RemoveDismissHook", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            var im = typeof(TrayHost).GetMethod("InstallDismissHook", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            if (rm == null || im == null) { Console.WriteLine(tag + " NOHOOKMETHOD"); return false; }
+
+            // A：不挂程序钩子，注入同样的输入，菜单必须仍打开
+            int closedTicks = 0;
+            System.Windows.RoutedEventHandler onClosed = delegate { closedTicks++; Console.WriteLine(tag + " CLOSED_EVENT at " + Environment.TickCount); };
+            cm.Closed += onClosed;
+            rm.Invoke(tray, null);
+            var fWatch = typeof(TrayHost).GetField("_dismissWatch", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            var fMouse = typeof(TrayHost).GetField("_mouseHook", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            var fKey = typeof(TrayHost).GetField("_keyHook", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            Console.WriteLine(tag + " A-before open=" + cm.IsOpen + " stays=" + cm.StaysOpen
+                + " watch=" + (fWatch != null && fWatch.GetValue(tray) != null)
+                + " mhook=" + (fMouse != null && fMouse.GetValue(tray).ToString() != "0")
+                + " khook=" + (fKey != null && fKey.GetValue(tray).ToString() != "0"));
+            _recEvents.Clear();
+            if (!esc) SetCursor(px, py);
+            bool stable0 = esc || CursorAt(px, py);
+            if (esc) InjectEsc(); else InjectClick();
+            Console.WriteLine(tag + " A-injected open=" + cm.IsOpen + " rec=" + _recEvents.Count);
+            Pump(350);
+            bool controlOpen = mf.GetValue(tray) != null && cm.IsOpen;
+            Console.WriteLine(tag + " A-after open=" + cm.IsOpen + " menuNull=" + (mf.GetValue(tray) == null)
+                + " closedEvents=" + closedTicks + " rec=" + _recEvents.Count);
+            cm.Closed -= onClosed;
+
+            // B：挂回程序钩子，注入同一处输入，菜单应在 400ms 内关闭
+            im.Invoke(tray, new object[] { cm });
+            _recEvents.Clear();
+            if (!esc) SetCursor(px, py);
+            bool stable1 = esc || CursorAt(px, py);
+            int t0 = Environment.TickCount;
+            if (esc) InjectEsc(); else InjectClick();
+            int closedAt = -1;
+            for (int i = 0; i < 30; i++)
+            {
+                Pump(15);
+                if (mf.GetValue(tray) == null) { closedAt = Environment.TickCount - t0; break; }
+            }
+            bool closed = closedAt >= 0 && closedAt < 400;
+            bool stable2 = esc || CursorAt(px, py);
+            bool injectedSeen = esc || _recEvents.Exists(e => NearP(e, px, py));
+            int externalClicks = esc ? 0 : _recEvents.FindAll(e => !NearP(e, px, py)).Count;
+
+            if (!stable0 || !stable1 || !stable2)
+            {
+                Console.WriteLine(tag + " INCONCLUSIVE cursor_moved stable=" + stable0 + "/" + stable1 + "/" + stable2);
+                _strictInconclusive++;
+                return false;
+            }
+            bool ok = controlOpen && closed && injectedSeen;
+            Console.WriteLine(tag + " ctrl_open=" + controlOpen + " hook_closed=" + closed
+                + " latency=" + closedAt + "ms injected_seen=" + injectedSeen
+                + " external_clicks=" + externalClicks + " cursor_stable=true => " + (ok ? "PASS" : "FAIL"));
+            return ok;
+        }
+
+        static void StrictTray()
+        {
+            _recProc = RecHook;
+            _recHook = SetWindowsHookEx(14, _recProc, GetModuleHandle(null), 0);
+            Console.WriteLine("TRAYSTRICT recorder_hook=" + (_recHook != IntPtr.Zero));
+            _strictPass = 0; _strictInconclusive = 0;
+            for (int r = 1; r <= 3; r++)
+            {
+                if (StrictRound(r, false) && StrictRound(r, true)) _strictPass++;
+            }
+            if (_recHook != IntPtr.Zero) UnhookWindowsHookEx(_recHook);
+            _recHook = IntPtr.Zero;
+            Console.WriteLine("TRAYSTRICT_SUM rounds=3 pass=" + _strictPass + " inconclusive=" + _strictInconclusive);
         }
 
         /// <summary>点菜单外面：菜单应当自己关掉。</summary>

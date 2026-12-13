@@ -1,4 +1,4 @@
-QiDian Startup Manager - User Guide (v1.21.0)
+QiDian Startup Manager - User Guide (v1.22.0)
 =====================================
 This guide is built into the app: About -> User Guide. No separate txt file is needed.
 

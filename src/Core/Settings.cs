@@ -41,6 +41,8 @@ namespace QiDian
         public int SortMode;                 // 0 来源+名称（默认）1 名称 2 启动影响 3 状态
         public string GroupFilter = "";      // "" 全部；"\u0001" 未分组；其他为组名
         public string Language = "zh-CN";
+        public bool LanguageAuto = true;      // 跟随系统界面语言（首次启动自动识别；手动选语言后自动关掉）
+        public bool LanguageAutoMigrated;    // 一次性迁移：老配置尊重既有语言选择，不自动改
         public double WindowW = 1300;
         public double WindowH = 860;
         public bool Maximized;
@@ -60,12 +62,27 @@ namespace QiDian
             Settings s = null;
             try { s = Json.Load<Settings>(AppPaths.SettingsFile); }
             catch { }
-            if (s == null) return new Settings { TrayBehaviorMigrated = true };
+            if (s == null)
+            {
+                // 全新安装 / 首次启动：按系统显示语言与系统主题自动初始化，不写死中文 + 深色。
+                var n = new Settings { TrayBehaviorMigrated = true, AnimateMigrated = true,
+                    LanguageAutoMigrated = true, LanguageAuto = true, FollowSystemTheme = true };
+                try { n.Language = I18n.DetectSystemLanguage(); } catch { }
+                try { n.Dark = Theme.SystemDark(); } catch { }
+                ApplyInstallPrefs(n);
+                return n;
+            }
             bool dirty = false;
             if (!s.TrayBehaviorMigrated)
             {
                 s.TrayBehaviorMigrated = true;
                 s.MinimizeToTray = false;
+                dirty = true;
+            }
+            if (!s.LanguageAutoMigrated)
+            {
+                s.LanguageAutoMigrated = true;
+                s.LanguageAuto = false;   // 老配置里用户已经手选过语言，别擅自改
                 dirty = true;
             }
             if (!s.AnimateMigrated)
@@ -77,13 +94,47 @@ namespace QiDian
                 dirty = true;
             }
             if (dirty) { try { s.Save(); } catch { } }
+            ApplyInstallPrefs(s);
             return s;
+        }
+
+        /// <summary>
+        /// 安装器在全新安装时留下的首次启动偏好：只应用一次，之后删除标记。
+        /// 放在 Load 末尾而不是安装器里直接写 settings.json，是为了避开旧数据迁移的覆盖。
+        /// </summary>
+        static void ApplyInstallPrefs(Settings s)
+        {
+            try
+            {
+                string f = Path.Combine(AppPaths.DataDir, "install-prefs.txt");
+                if (!File.Exists(f)) return;
+                string lang = "", theme = "";
+                foreach (string l in File.ReadAllLines(f, System.Text.Encoding.UTF8))
+                {
+                    if (l.StartsWith("lang=", StringComparison.OrdinalIgnoreCase)) lang = l.Substring(5).Trim();
+                    else if (l.StartsWith("theme=", StringComparison.OrdinalIgnoreCase)) theme = l.Substring(6).Trim();
+                }
+                bool auto = string.IsNullOrEmpty(lang) || lang == "auto";
+                if (auto) s.LanguageAuto = true;
+                else { s.Language = lang; s.LanguageAuto = false; }
+                s.LanguageAutoMigrated = true;
+                bool follow = string.IsNullOrEmpty(theme) || theme == "system";
+                s.FollowSystemTheme = follow;
+                s.Dark = follow ? Theme.SystemDark() : (theme == "dark");
+                s.Save();
+                // 确认落盘成功再删标记，避免 Save 内部吞了异常导致偏好永久丢失
+                if (!string.IsNullOrEmpty(AppPaths.SettingsFile) && File.Exists(AppPaths.SettingsFile))
+                    try { File.Delete(f); } catch { }
+            }
+            catch { }
         }
 
         /// <summary>恢复出厂偏好并落盘。</summary>
         public static void Reset()
         {
-            _cur = new Settings { TrayBehaviorMigrated = true, AnimateMigrated = true };
+            _cur = new Settings { TrayBehaviorMigrated = true, AnimateMigrated = true, LanguageAutoMigrated = true, LanguageAuto = true, FollowSystemTheme = true };
+            try { _cur.Language = I18n.DetectSystemLanguage(); } catch { }
+            try { _cur.Dark = Theme.SystemDark(); } catch { }
             _cur.Save();
         }
 

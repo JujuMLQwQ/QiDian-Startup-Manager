@@ -38,16 +38,18 @@ namespace QiDian
             DataDir = Writable(preferred) ? preferred : FallbackDir;
             try { Directory.CreateDirectory(DataDir); } catch { }
 
+            // 所有路径先赋值再碰 Settings.Current：RotateLog 会取 LogKeepCount，
+            // 若此时 SettingsFile 还是 null，Settings.Load/Save 会写到错误位置并吞掉安装偏好。
             LogFile = Path.Combine(DataDir, "qidian.log");
-            // 每次启动归档上一份日志：qidian.log → qidian.1.log → qidian.2.log …
-            // 用户可在设置里改保留份数；重启后当前日志是新的，历史仍可翻。
-            try { RotateLog(Settings.Current.LogKeepCount); } catch { }
             BackupDir = Path.Combine(DataDir, "backups");
             QuarantineDir = Path.Combine(DataDir, "quarantine");
             SettingsFile = Path.Combine(DataDir, "settings.json");
             HostedFile = Path.Combine(DataDir, "hosted.json");
             MetaFile = Path.Combine(DataDir, "entries.json");
             IconCacheDir = Path.Combine(DataDir, "icons");
+            // 每次启动归档上一份日志：qidian.log → qidian.1.log → qidian.2.log …
+            // 用户可在设置里改保留份数；重启后当前日志是新的，历史仍可翻。
+            try { RotateLog(Settings.Current.LogKeepCount); } catch { }
             try { Directory.CreateDirectory(BackupDir); } catch { }
             try { Directory.CreateDirectory(QuarantineDir); } catch { }
             try { Directory.CreateDirectory(IconCacheDir); } catch { }
