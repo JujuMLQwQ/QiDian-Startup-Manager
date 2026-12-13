@@ -17,7 +17,7 @@ namespace QiDian
 {
     public static class App
     {
-        public const string Version = "1.19.0";
+        public const string Version = "1.20.0";
         const string MutexName = "QiDianStartupManager.SingleInstance";
         const string WakeName = "QiDianStartupManager.Wake";
         const string QuitName = "QiDianStartupManager.Quit";
@@ -923,8 +923,10 @@ namespace QiDian
                 cm.Background = Theme.Card;
                 cm.BorderBrush = Theme.Border;
                 cm.FontFamily = Theme.FontUI;
-                // 先按鼠标弹出，Opened 里再按工作区收边，避免掉到任务栏下面或贴边被切
-                cm.Placement = PlacementMode.MousePoint;
+                // 不用 MousePoint：WPF 弹层在「手动 IsOpen + StaysOpen」下取不到可靠的鼠标基准，
+                // 菜单会固定在第一次的位置。改成 Absolute，由 PlaceMenu 把 GetCursorPos 的
+                // 物理坐标换算成 DIP 后写绝对偏移，右键落在哪儿菜单就出现在哪儿。
+                cm.Placement = PlacementMode.Absolute;
                 // 托盘菜单没有真正的“菜单宿主”窗口，WPF 默认那套失活/捕获逻辑会让它刚弹出就自己关掉，
                 // 所以改成常开：关不关由我们决定（选项点击、外面按下、Esc、再次右键）。
                 // 常开：弹出时不抢前台（抢了前台 WPF 会立刻把它自己关掉），收不收由下面三个入口决定——
@@ -964,28 +966,39 @@ namespace QiDian
             RemoveDismissHook();   // 任何一条收起路径都先把轮询停掉，退出时不留后台定时器
         }
 
-        /// <summary>菜单跟着鼠标走，但按工作区收边：托盘在屏幕下沿时往上翻，点完自动消失（WPF 菜单自己捕获鼠标）。</summary>
+        /// <summary>
+        /// Absolute 模式下 HorizontalOffset/VerticalOffset 就是屏幕左上角起的 DIP 绝对坐标。
+        /// 每次右键都重新取光标位置并按工作区收边，菜单才会跟着鼠标，且不会掉到任务栏下面。
+        /// </summary>
         void PlaceMenu(ContextMenu cm)
         {
             try
             {
                 double w = cm.ActualWidth, h = cm.ActualHeight;
                 if (w < 4 || h < 4) return;
+                // 不用 VisualTreeHelper.GetDpi（.NET 4.6.2+ 才有），改用 4.0 已有的
+                // CompositionTarget.TransformToDevice，保住 Win7 SP1 + .NET 4.x 兼容底线。
+                double k = 1.0;
                 var win = System.Windows.Application.Current.MainWindow;
-                double k = win != null ? VisualTreeHelper.GetDpi(win).DpiScaleX : 1.0;
-                if (k <= 0) k = 1.0;
-                var p = System.Windows.Forms.Cursor.Position;
-                double cx = p.X / k, cy = p.Y / k;
-                var wa = SystemParameters.WorkArea;
-                double dx = 10, dy = -h - 10;                 // 默认落在指针上方（托盘区常见）
-                if (cy < wa.Top + wa.Height / 2) dy = 10;      // 屏幕上半部分就往下弹
-                double x = cx + dx, y = cy + dy;
+                if (win != null)
+                {
+                    var ps = System.Windows.PresentationSource.FromVisual(win);
+                    if (ps != null && ps.CompositionTarget != null && ps.CompositionTarget.TransformToDevice.M11 > 0)
+                        k = ps.CompositionTarget.TransformToDevice.M11;
+                }
+                CursorPoint cp;
+                if (!GetCursorPos(out cp)) return;
+                double cx = cp.X / k, cy = cp.Y / k;          // 物理像素 → DIP
+                var wa = SystemParameters.WorkArea;             // WPF 系统参数本身就是 DIP
+                double x = cx + 10;
+                double y = cy - h - 10;                          // 默认落在指针上方（托盘区常见）
+                if (cy < wa.Top + wa.Height / 2) y = cy + 10;   // 屏幕上半部分就往下弹
                 if (x + w > wa.Right - 8) x = wa.Right - w - 8;
                 if (x < wa.Left + 8) x = wa.Left + 8;
                 if (y < wa.Top + 8) y = wa.Top + 8;
                 if (y + h > wa.Bottom - 8) y = wa.Bottom - h - 8;
-                cm.HorizontalOffset = x - cx;
-                cm.VerticalOffset = y - cy;
+                cm.HorizontalOffset = x;
+                cm.VerticalOffset = y;
             }
             catch { }
         }

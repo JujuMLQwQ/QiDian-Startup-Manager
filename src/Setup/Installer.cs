@@ -10,13 +10,14 @@ using Microsoft.Win32;
 
 namespace QiDianSetup
 {
-    /// <summary>启点启动管理器 · 安装 / 卸载程序（自带载荷，无需外部依赖）。</summary>
+    /// <summary>启点启动管理器 · 安装 / 升级 / 修复 / 卸载（自带载荷，无需外部依赖）。</summary>
     static class Program
     {
         public const string AppName = "启点启动管理器";
-        public const string Version = "1.19.0";
+        public const string Version = "1.20.0";
         public const string Publisher = "启点工作室";
         public const string PayloadName = "QiDianApp.exe";
+        public const string ExeName = "启点启动管理器.exe";
         public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\QiDianStartupManager";
         public const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
         public const string RunValue = "QiDian";
@@ -30,14 +31,23 @@ namespace QiDianSetup
         static int Main(string[] args)
         {
             bool silent = false, uninstall = false, noShortcuts = false;
-            string dir = null;
+            bool forceDir = false, purge = false, demo = false, demoDone = false;
+            string dir = null, shot = null, dump = null;
+            int debugStep = -1;
             foreach (string a in args)
             {
                 string s = a.Trim();
                 if (s.Equals("--silent", StringComparison.OrdinalIgnoreCase) || s.Equals("/S", StringComparison.OrdinalIgnoreCase)) silent = true;
                 else if (s.Equals("--uninstall", StringComparison.OrdinalIgnoreCase) || s.Equals("/uninstall", StringComparison.OrdinalIgnoreCase)) uninstall = true;
                 else if (s.Equals("--no-shortcuts", StringComparison.OrdinalIgnoreCase)) noShortcuts = true;
+                else if (s.Equals("--force-dir", StringComparison.OrdinalIgnoreCase)) forceDir = true;
+                else if (s.Equals("--purge", StringComparison.OrdinalIgnoreCase)) purge = true;
+                else if (s.Equals("--progress", StringComparison.OrdinalIgnoreCase)) demo = true;
+                else if (s.Equals("--done", StringComparison.OrdinalIgnoreCase)) demoDone = true;
                 else if (s.StartsWith("--dir=", StringComparison.OrdinalIgnoreCase)) dir = s.Substring(6).Trim('"');
+                else if (s.StartsWith("--shot=", StringComparison.OrdinalIgnoreCase)) shot = a.Substring(7).Trim('"');
+                else if (s.StartsWith("--dump=", StringComparison.OrdinalIgnoreCase)) dump = a.Substring(7).Trim('"');
+                else if (s.StartsWith("--step=", StringComparison.OrdinalIgnoreCase)) int.TryParse(s.Substring(7), out debugStep);
             }
 
             if (!uninstall)
@@ -50,8 +60,16 @@ namespace QiDianSetup
             {
                 try
                 {
-                    if (uninstall) { Setup.Remove(dir, false); return 0; }
-                    Setup.Install(dir ?? DefaultDir, !noShortcuts, !noShortcuts, false, null);
+                    if (uninstall) { Setup.Remove(dir, purge); return 0; }
+                    var info = Setup.Probe();
+                    // 已经装过就自动沿用原目录；--force-dir 才允许静默改目录。
+                    string target = (info.Installed && !forceDir) ? info.Dir : (string.IsNullOrEmpty(dir) ? Program.DefaultDir : dir);
+                    if (info.Installed && !forceDir && Setup.Compare(info.Version, Program.Version) > 0)
+                    {
+                        Console.Error.WriteLine("已安装更新版本 " + info.Version + "，不执行降级安装");
+                        return 2;
+                    }
+                    Setup.Install(target, !noShortcuts, !noShortcuts, false, null);
                     return 0;
                 }
                 catch (Exception ex) { Console.Error.WriteLine(ex.Message); return 1; }
@@ -60,20 +78,14 @@ namespace QiDianSetup
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
-            string shot = null;
-            foreach (string a in args)
-                if (a.StartsWith("--shot=", StringComparison.OrdinalIgnoreCase)) shot = a.Substring(7).Trim('"');
             if (shot != null)
             {
                 using (SetupForm f = new SetupForm(uninstall, dir))
                 {
                     f.Show();
-                    bool demo = false;
-                    foreach (string a in args) if (a.Equals("--progress", StringComparison.OrdinalIgnoreCase)) demo = true;
+                    if (debugStep >= 0 && debugStep <= 4) f.DebugStep(debugStep);
                     if (demo) f.DebugProgress();
-                    foreach (string a in args) if (a.Equals("--done", StringComparison.OrdinalIgnoreCase)) f.DebugDone();
-                    string dump = null;
-                    foreach (string a in args) if (a.StartsWith("--dump=", StringComparison.OrdinalIgnoreCase)) dump = a.Substring(7).Trim('"');
+                    if (demoDone) f.DebugDone();
                     if (dump != null) File.WriteAllText(dump, f.DumpLayout());
                     Application.DoEvents();
                     using (Bitmap bmp = new Bitmap(f.Width, f.Height))
@@ -91,45 +103,202 @@ namespace QiDianSetup
         }
     }
 
+    /// <summary>卸载键里读出来的当前安装状态，类比 Inno Setup 的 AppID 检测。</summary>
+    sealed class InstallInfo
+    {
+        public bool Installed;
+        public string Version = "";
+        public string Dir = "";
+        public string UninstallString = "";
+        public bool HasExe;
+    }
+
     // ───────────────────────── 安装逻辑 ─────────────────────────
     static class Setup
     {
+        /// <summary>登录计划任务的名称，与主程序 SelfStart.TaskName 保持一致。</summary>
+        public const string BrokerTask = "QiDian Startup Manager";
+
+        /// <summary>
+        /// 检测是否已经安装：以卸载键为主线索，且必须能在 InstallLocation 里找到主程序，
+        /// 避免残留的陈旧注册表项把安装器骗进「升级」模式。
+        /// </summary>
+        public static InstallInfo Probe()
+        {
+            var r = new InstallInfo();
+            try
+            {
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(Program.UninstallKey, false))
+                {
+                    if (k == null) return r;
+                    object v = k.GetValue("DisplayVersion"), d = k.GetValue("InstallLocation"), u = k.GetValue("UninstallString");
+                    r.Version = v == null ? "" : v.ToString();
+                    r.Dir = d == null ? "" : d.ToString();
+                    r.UninstallString = u == null ? "" : u.ToString();
+                }
+                if (!string.IsNullOrEmpty(r.Dir))
+                {
+                    string exe = Path.Combine(r.Dir, Program.ExeName);
+                    r.HasExe = File.Exists(exe);
+                    r.Installed = r.HasExe;
+                }
+            }
+            catch { }
+            return r;
+        }
+
+        /// <summary>语义化版本比较：a&gt;b 返回 1，相等 0，小于 -1；非数字段按 0 处理。</summary>
+        public static int Compare(string a, string b)
+        {
+            string[] x = (a ?? "").Split('.'), y = (b ?? "").Split('.');
+            for (int i = 0; i < Math.Max(x.Length, y.Length); i++)
+            {
+                int xi = 0, yi = 0;
+                int.TryParse(i < x.Length ? x[i] : "0", out xi);
+                int.TryParse(i < y.Length ? y[i] : "0", out yi);
+                if (xi > yi) return 1;
+                if (xi < yi) return -1;
+            }
+            return 0;
+        }
+
+        /// <summary>当前版本是否可以安装（已装更高版本时禁止降级）。</summary>
+        public static bool CanInstall(InstallInfo info)
+        {
+            return info == null || !info.Installed || Compare(info.Version, Program.Version) <= 0;
+        }
+
+        /// <summary>返回 null 表示路径可用，否则返回给用户看的原因。</summary>
+        public static string ValidateDir(string dir)
+        {
+            if (string.IsNullOrEmpty(dir) || string.IsNullOrEmpty(dir.Trim())) return "请填写安装位置。";
+            dir = dir.Trim();
+            if (!Path.IsPathRooted(dir)) return "安装位置必须是完整路径（例如 C:\\Users\\…\\QiDian）。";
+            foreach (char c in Path.GetInvalidPathChars())
+                if (dir.IndexOf(c) >= 0) return "路径里含有非法字符。";
+            string full;
+            try { full = Path.GetFullPath(dir); }
+            catch { return "路径格式不正确。"; }
+            string root = Path.GetPathRoot(full);
+            if (string.Equals(full.TrimEnd('\\'), root.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+                return "不能把安装位置设为磁盘根目录。";
+            // 卸载器会清空安装目录里的文件，绝不能指向系统或程序文件的根目录
+            string win = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+            string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            foreach (string bad in new string[] { win, pf, Path.Combine(win, "System32") })
+            {
+                if (string.IsNullOrEmpty(bad)) continue;
+                if (string.Equals(full.TrimEnd('\\'), bad.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+                    return "该目录是系统目录，不能作为安装位置。";
+            }
+            try
+            {
+                Directory.CreateDirectory(dir);
+                string probe = Path.Combine(dir, ".writetest");
+                using (FileStream fs = new FileStream(probe, FileMode.Create, FileAccess.Write, FileShare.None)) fs.WriteByte(0);
+                File.Delete(probe);
+            }
+            catch { return "没有写入该目录的权限，请换一个位置（例如当前用户的应用数据目录）。"; }
+            try
+            {
+                var di = new DriveInfo(root);
+                if (di.IsReady && di.AvailableFreeSpace < PayloadLength() + 8L * 1024 * 1024)
+                    return "磁盘可用空间不足，请清理后再安装。";
+            }
+            catch { }
+            return null;
+        }
+
+        static long PayloadLength()
+        {
+            try
+            {
+                using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream(Program.PayloadName))
+                    return s == null ? 4L * 1024 * 1024 : s.Length;
+            }
+            catch { return 4L * 1024 * 1024; }
+        }
+
+        /// <summary>已安装时静默/向导都自动沿用原目录，除非显式要求改目录。</summary>
+        public static string ResolveDir(string preferred, bool forceDir)
+        {
+            var info = Probe();
+            if (info.Installed && !forceDir) return info.Dir;
+            return string.IsNullOrEmpty(preferred) ? Program.DefaultDir : preferred.Trim();
+        }
+
         public static void Install(string dir, bool desktop, bool startMenu, bool autostart, Action<int, string> report)
         {
-            if (string.IsNullOrEmpty(dir)) throw new ArgumentException("安装路径为空");
-            Step(report, 6, "创建安装目录…");
-            Directory.CreateDirectory(dir);
+            Step(report, 3, "检查安装位置…");
+            string bad = ValidateDir(dir);
+            if (bad != null) throw new Exception(bad);
+            dir = dir.Trim();
 
-            Step(report, 26, "释放主程序…");
-            string exe = Path.Combine(dir, "启点启动管理器.exe");
-            Assembly asm = Assembly.GetExecutingAssembly();
-            using (Stream s = asm.GetManifestResourceStream(Program.PayloadName))
+            Step(report, 8, "读取已有安装…");
+            var info = Probe();
+            if (info.Installed && Compare(info.Version, Program.Version) > 0)
+                throw new Exception("已安装更新版本 " + info.Version + "，不能降级安装。");
+
+            Step(report, 14, "准备程序文件…");
+            string exe = Path.Combine(dir, Program.ExeName);
+            Kill(exe);                       // 覆盖安装时先释放被占用的旧主程序
+            byte[] payload;
+            using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream(Program.PayloadName))
             {
                 if (s == null) throw new InvalidOperationException("安装包缺少主程序载荷");
-                using (FileStream fs = new FileStream(exe, FileMode.Create, FileAccess.Write, FileShare.None))
+                using (MemoryStream ms = new MemoryStream())
                 {
                     byte[] buf = new byte[81920];
                     int n;
-                    while ((n = s.Read(buf, 0, buf.Length)) > 0) fs.Write(buf, 0, n);
+                    while ((n = s.Read(buf, 0, buf.Length)) > 0) ms.Write(buf, 0, n);
+                    payload = ms.ToArray();
                 }
             }
 
-            Step(report, 52, "生成卸载程序…");
+            Step(report, 38, "释放主程序…");
+            // 先写临时文件再原子替换：装到一半失败也不会留下半个 exe，旧版本还能用
+            string tmp = Path.Combine(dir, Program.ExeName + ".new");
+            string bak = Path.Combine(dir, Program.ExeName + ".bak");
+            try
+            {
+                File.WriteAllBytes(tmp, payload);
+                if (File.Exists(exe))
+                {
+                    try { if (File.Exists(bak)) File.Delete(bak); } catch { }
+                    File.Replace(tmp, exe, bak);
+                }
+                else File.Move(tmp, exe);
+            }
+            catch
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                throw;
+            }
+            finally
+            {
+                try { if (File.Exists(bak)) File.Delete(bak); } catch { }
+            }
+
+            Step(report, 58, "生成卸载程序…");
             string me = Assembly.GetExecutingAssembly().Location;
             string un = Path.Combine(dir, "卸载.exe");
             try { File.Copy(me, un, true); } catch { }
 
-            Step(report, 66, "创建快捷方式…");
-            if (desktop) Shortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Program.AppName + ".lnk"), exe, dir);
+            Step(report, 70, "创建快捷方式…");
+            string lnkDesktop = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Program.AppName + ".lnk");
+            string sm = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), Program.AppName);
+            // 尊重选项：取消勾选时把上一版留下的快捷方式一起清掉
+            try { if (File.Exists(lnkDesktop)) File.Delete(lnkDesktop); } catch { }
+            if (desktop) Shortcut(lnkDesktop, exe, dir);
+            try { if (Directory.Exists(sm)) Directory.Delete(sm, true); } catch { }
             if (startMenu)
             {
-                string sm = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), Program.AppName);
                 Directory.CreateDirectory(sm);
                 Shortcut(Path.Combine(sm, Program.AppName + ".lnk"), exe, dir);
                 Shortcut(Path.Combine(sm, "卸载 " + Program.AppName + ".lnk"), un, dir, "--uninstall");
             }
 
-            Step(report, 80, "写入卸载信息…");
+            Step(report, 82, "写入卸载信息…");
             using (RegistryKey k = Registry.CurrentUser.CreateSubKey(Program.UninstallKey))
             {
                 k.SetValue("DisplayName", Program.AppName, RegistryValueKind.String);
@@ -142,10 +311,10 @@ namespace QiDianSetup
                 k.SetValue("NoRepair", 1, RegistryValueKind.DWord);
                 k.SetValue("EstimatedSize", (int)(new FileInfo(exe).Length / 1024), RegistryValueKind.DWord);
                 k.SetValue("UninstallString", "\"" + un + "\" --uninstall", RegistryValueKind.String);
-                k.SetValue("QuietUninstallString", "\"" + un + "\" --uninstall", RegistryValueKind.String);
+                k.SetValue("QuietUninstallString", "\"" + un + "\" --silent --uninstall", RegistryValueKind.String);
             }
 
-            Step(report, 92, autostart ? "设置开机自动托管…" : "清理开机启动项…");
+            Step(report, 90, autostart ? "设置开机自动托管…" : "清理开机启动项…");
             using (RegistryKey run = Registry.CurrentUser.OpenSubKey(Program.RunKey, true))
             {
                 if (run != null)
@@ -163,14 +332,10 @@ namespace QiDianSetup
             Step(report, 100, "安装完成");
         }
 
-        /// <summary>登录计划任务的名称，与主程序 SelfStart.TaskName 保持一致。</summary>
-        public const string BrokerTask = "QiDian Startup Manager";
-
         static void CreateBrokerTask(string exe)
         {
             try
             {
-                // 让主程序自己登记：任务目标路径、参数与权限设置都在它那边，避免两处定义漂移
                 var psi = new ProcessStartInfo(exe, "--admin-task=on");
                 psi.UseShellExecute = false;
                 psi.CreateNoWindow = true;
@@ -196,8 +361,8 @@ namespace QiDianSetup
         public static void Remove(string dir, bool purgeData)
         {
             string root = Program.DefaultDir;
-            using (RegistryKey k = Registry.CurrentUser.OpenSubKey(Program.UninstallKey, false))
-                if (k != null && k.GetValue("InstallLocation") != null) root = k.GetValue("InstallLocation").ToString();
+            var info = Probe();
+            if (info.Installed && !string.IsNullOrEmpty(info.Dir)) root = info.Dir;
             if (!string.IsNullOrEmpty(dir)) root = dir;
 
             try
@@ -210,7 +375,7 @@ namespace QiDianSetup
             // 先撤掉登录任务，否则卸载后它会指向一个不存在的 exe
             DeleteBrokerTask();
 
-            Kill(Path.Combine(root, "启点启动管理器.exe"));
+            Kill(Path.Combine(root, Program.ExeName));
 
             string lnkDesktop = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Program.AppName + ".lnk");
             string sm = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), Program.AppName);
@@ -227,7 +392,6 @@ namespace QiDianSetup
                     if (string.Equals(Path.GetFullPath(f), Path.GetFullPath(self), StringComparison.OrdinalIgnoreCase)) continue;
                     try { File.Delete(f); } catch { }
                 }
-                string selfName = Path.GetFileName(self);
                 string tmp = Path.Combine(Path.GetTempPath(), "qidian_uninstall_self.bat");
                 File.WriteAllText(tmp, "@echo off\r\ntimeout /t 2 /nobreak >nul 2>&1\r\nping -n 2 127.0.0.1 >nul\r\ndel /f /q \"" + self + "\"\r\nrmdir \"" + root + "\" 2>nul\r\ndel /f /q \"%~f0\"\r\n");
                 Process.Start(new ProcessStartInfo("cmd.exe", "/c \"" + tmp + "\"") { WindowStyle = ProcessWindowStyle.Hidden, CreateNoWindow = true, UseShellExecute = false });
@@ -236,8 +400,12 @@ namespace QiDianSetup
 
             if (purgeData)
             {
-                string data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "QiDian");
-                try { if (Directory.Exists(data)) Directory.Delete(data, true); } catch { }
+                // v1.17.0 起数据统一放在安装目录的 QiDianData；旧版曾放 %APPDATA%\QiDian
+                string[] olds = new string[] {
+                    Path.Combine(root, "QiDianData"),
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "QiDian") };
+                foreach (string d in olds)
+                    try { if (Directory.Exists(d)) Directory.Delete(d, true); } catch { }
             }
         }
 
@@ -421,7 +589,12 @@ namespace QiDianSetup
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
             using (GraphicsPath p = T.Round(r, 8))
             {
-                if (Primary)
+                if (!Enabled)
+                {
+                    using (SolidBrush br = new SolidBrush(T.Panel)) g.FillPath(br, p);
+                    using (Pen pen = new Pen(T.Line)) g.DrawPath(pen, p);
+                }
+                else if (Primary)
                 {
                     Color a = _down ? ColorTranslator.FromHtml("#6A58F0") : (_hover ? ColorTranslator.FromHtml("#8C7CFF") : T.Accent);
                     Color b = _down ? ColorTranslator.FromHtml("#3F87E8") : T.Accent2;
@@ -435,7 +608,8 @@ namespace QiDianSetup
             }
             using (Font f = T.F(9f, Primary))
             using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                g.DrawString(Text, f, new SolidBrush(Primary ? Color.White : T.Text), r, sf);
+            using (SolidBrush tb = new SolidBrush(!Enabled ? T.Muted : (Primary ? Color.White : T.Text)))
+                g.DrawString(Text, f, tb, r, sf);
         }
 
         protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); }
@@ -578,31 +752,116 @@ namespace QiDianSetup
         }
     }
 
+    // ───────────────────────── 向导控件 ─────────────────────────
+    /// <summary>大厂安装器常见的「操作选择」卡片：升级 / 修复 / 卸载，整块可点。</summary>
+    class ModeCard : Control
+    {
+        public bool Selected;
+        public string Desc = "";
+        public event EventHandler Picked;
+        public ModeCard(string title, string desc)
+        {
+            Text = title; Desc = desc; Height = 44;
+            Cursor = Cursors.Hand;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(T.Bg);
+            Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
+            using (GraphicsPath p = T.Round(r, 8))
+            {
+                using (SolidBrush br = new SolidBrush(Selected ? T.Card : T.Panel)) g.FillPath(br, p);
+                using (Pen pen = new Pen(Selected ? T.Accent : T.Line, Selected ? 1.6f : 1f)) g.DrawPath(pen, p);
+            }
+            // 单选圆点
+            Rectangle dot = new Rectangle(14, 15, 14, 14);
+            using (SolidBrush br = new SolidBrush(Selected ? T.Accent : T.Card)) g.FillEllipse(br, dot);
+            using (Pen pen = new Pen(Selected ? T.Accent : T.Line, 1.4f)) g.DrawEllipse(pen, dot);
+            if (Selected)
+                using (SolidBrush br = new SolidBrush(Color.White)) g.FillEllipse(br, new Rectangle(18, 19, 6, 6));
+            using (Font f = T.F(9.5f, true))
+            using (SolidBrush br2 = new SolidBrush(Selected ? T.Text : T.Sub))
+                g.DrawString(Text, f, br2, new PointF(38, 7));
+            using (Font f2 = T.F(8.5f))
+            using (SolidBrush br3 = new SolidBrush(Selected ? T.Sub : T.Hint))
+                g.DrawString(Desc, f2, br3, new PointF(38, 25));
+        }
+        protected override void OnMouseClick(MouseEventArgs e)
+        {
+            if (Picked != null) Picked(this, EventArgs.Empty);
+        }
+        protected override void OnMouseEnter(EventArgs e) { Cursor = Cursors.Hand; }
+    }
+
+    /// <summary>三步进度指示：概览 → 位置与选项 → 完成。</summary>
+    class StepBar : Control
+    {
+        public int Step;
+        readonly string[] _labels = new string[] { "概览", "位置与选项", "完成" };
+        public StepBar()
+        {
+            Height = 44;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(T.Bg);
+            using (Pen pen = new Pen(T.Line)) g.DrawLine(pen, 30, Height - 1, Width - 30, Height - 1);
+            int cw = (Width - 60) / 3;
+            for (int i = 0; i < 3; i++)
+            {
+                int x = 30 + cw * i;
+                bool on = i <= Step;
+                Rectangle dot = new Rectangle(x, 14, 16, 16);
+                using (SolidBrush br = new SolidBrush(on ? T.Accent : T.Line)) g.FillEllipse(br, dot);
+                using (Font f = T.F(8.5f, true))
+                using (SolidBrush tb = new SolidBrush(Color.White))
+                using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                    g.DrawString((i + 1).ToString(), f, tb, dot, sf);
+                using (Font f2 = T.F(9f, i == Step))
+                using (SolidBrush lb = new SolidBrush(i == Step ? T.Text : T.Muted))
+                    g.DrawString(_labels[i], f2, lb, new PointF(x + 24, 14));
+                if (i < 2)
+                    using (Pen p2 = new Pen(i < Step ? T.Accent : T.Line, 1f))
+                        g.DrawLine(p2, x + 16, 22, x + cw - 10, 22);
+            }
+        }
+    }
+
     // ───────────────────────── 主窗口 ─────────────────────────
     class SetupForm : Form
     {
-        const int PadX = 32;
-        const int ContentW = 536;
+        const int PadX = 30;
+        const int ContentW = 540;
 
         readonly bool _uninstallMode;
+        readonly InstallInfo _info;
         readonly PathField _dir;
-        FlatBtn _browse;
         readonly Toggle _desktop, _startMenu, _autostart, _purge;
-        readonly FlatBtn _ok, _cancel;
-        readonly Label _status, _hint, _done, _pathLabel;
+        readonly FlatBtn _browse, _ok, _cancel, _back;
+        readonly Label _stateText, _stateDir, _pathInfo, _status, _done, _dirNote, _hint, _uninstInfo;
         readonly Bar _bar;
-        readonly Panel _body;
-        readonly Panel _footer;
+        readonly Panel _body, _footer;
+        readonly StepBar _steps;
+        readonly Panel[] _pages;
+        readonly ModeCard[] _cards;
         string _installedExe;
-        bool _installed;
+        int _step;    // 0 概览 / 1 位置与选项 / 2 进度 / 3 完成 / 4 卸载确认
+        int _mode;    // 0 安装或升级 / 1 修复 / 2 卸载
 
         public SetupForm(bool uninstallMode, string presetDir)
         {
             _uninstallMode = uninstallMode;
+            _info = Setup.Probe();
             Text = Program.AppName + (uninstallMode ? " 卸载" : " 安装");
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(600, uninstallMode ? 316 : 456);
+            ClientSize = new Size(600, 520);
             AutoScaleMode = AutoScaleMode.Dpi;
             AutoScaleDimensions = new SizeF(96f, 96f);
             BackColor = T.Bg;
@@ -610,8 +869,10 @@ namespace QiDianSetup
             DoubleBuffered = true;
             try { Icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location); } catch { }
 
-            TitleBar bar = new TitleBar(this, uninstallMode);
-            Controls.Add(bar);
+            Controls.Add(new TitleBar(this, uninstallMode));
+
+            _steps = new StepBar { Location = new Point(0, 46), Width = 600 };
+            Controls.Add(_steps);
 
             _footer = new Panel { Dock = DockStyle.Bottom, Height = 68, BackColor = T.Bg };
             _footer.Paint += delegate (object s, PaintEventArgs ev)
@@ -620,114 +881,262 @@ namespace QiDianSetup
             };
             Controls.Add(_footer);
 
-            _body = new Panel { Dock = DockStyle.Fill, BackColor = T.Bg };
+            _body = new Panel { Location = new Point(0, 90), Size = new Size(600, 362), BackColor = T.Bg };
             Controls.Add(_body);
             _body.BringToFront();
 
-            Label h1 = new Label
+            _pages = new Panel[5];
+            for (int i = 0; i < _pages.Length; i++)
             {
-                Text = uninstallMode ? "卸载 " + Program.AppName : "安装 " + Program.AppName,
-                Font = T.F(16f, true), ForeColor = T.Text, AutoSize = true,
-                Location = new Point(PadX - 2, 16), BackColor = T.Bg
+                _pages[i] = new Panel { Location = new Point(0, 0), Size = _body.Size, BackColor = T.Bg, Visible = false };
+                _body.Controls.Add(_pages[i]);
+            }
+
+            // ── 页 0：概览 / 状态 / 操作选择 ──
+            Panel w = _pages[0];
+            w.Controls.Add(new Label
+            {
+                Text = _info.Installed ? Program.AppName + " 已安装" : "安装 " + Program.AppName,
+                Font = T.F(16f, true), ForeColor = T.Text, AutoSize = true, Location = new Point(PadX, 10), BackColor = T.Bg
+            });
+            w.Controls.Add(new Label
+            {
+                Text = "四种起点统一管理：注册表 · 启动文件夹 · 任务计划 · 起点托管",
+                Font = T.F(9f), ForeColor = T.Sub, AutoSize = true, Location = new Point(PadX, 44), BackColor = T.Bg
+            });
+
+            var stateCard = new Panel { Location = new Point(PadX, 76), Size = new Size(ContentW, 76), BackColor = T.Card };
+            stateCard.Paint += delegate (object s, PaintEventArgs ev)
+            {
+                ev.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using (GraphicsPath p = T.Round(new Rectangle(0, 0, stateCard.Width - 1, stateCard.Height - 1), 8))
+                using (Pen pen = new Pen(T.Line)) ev.Graphics.DrawPath(pen, p);
             };
-            Label sub = new Label
+            stateCard.Controls.Add(new Label
             {
-                Text = uninstallMode ? "将移除程序文件、快捷方式与开机启动项。" : "四种起点统一管理：注册表 · 启动文件夹 · 任务计划 · 起点托管",
-                Font = T.F(9f), ForeColor = T.Sub, AutoSize = true,
-                Location = new Point(PadX, 58), BackColor = T.Bg
+                Text = "当前安装状态", Font = T.F(8.5f), ForeColor = T.Muted, AutoSize = true,
+                Location = new Point(14, 10), BackColor = T.Card
+            });
+            _stateText = new Label
+            {
+                Text = "", Font = T.F(10.5f, true), ForeColor = T.Text, AutoSize = false,
+                Location = new Point(14, 28), Size = new Size(ContentW - 28, 20), BackColor = T.Card
             };
-            _body.Controls.Add(h1);
-            _body.Controls.Add(sub);
-
-            int statusY;
-            if (!uninstallMode)
+            _stateDir = new Label
             {
-                _pathLabel = new Label
-                {
-                    Text = "安装位置", Font = T.F(9f), ForeColor = T.Sub, AutoSize = true,
-                    Location = new Point(PadX, 100), BackColor = T.Bg
-                };
-                _body.Controls.Add(_pathLabel);
+                Text = "", Font = T.F(8.5f), ForeColor = T.Sub, AutoSize = false,
+                Location = new Point(14, 50), Size = new Size(ContentW - 28, 18), BackColor = T.Card
+            };
+            stateCard.Controls.Add(_stateText);
+            stateCard.Controls.Add(_stateDir);
+            w.Controls.Add(stateCard);
 
-                _dir = new PathField(string.IsNullOrEmpty(presetDir) ? Program.DefaultDir : presetDir)
-                {
-                    Location = new Point(PadX, 122),
-                    Size = new Size(ContentW - 102, 34)
-                };
-                _body.Controls.Add(_dir);
+            w.Controls.Add(new Label
+            {
+                Text = "选择操作", Font = T.F(9f), ForeColor = T.Sub, AutoSize = true,
+                Location = new Point(PadX, 164), BackColor = T.Bg
+            });
+            _cards = new ModeCard[3];
+            string[] titles = new string[] { "升级到 v" + Program.Version, "修复当前安装", "卸载已安装版本" };
+            string[] descs = new string[] { "保留配置与数据，替换为新版本", "用本次安装包重新写入当前版本", "移除程序、快捷方式与开机启动项" };
+            for (int i = 0; i < 3; i++)
+            {
+                int idx = i;
+                _cards[i] = new ModeCard(titles[i], descs[i]) { Location = new Point(PadX, 190 + i * 50), Width = ContentW };
+                _cards[i].Picked += delegate { _mode = idx; RefreshCards(); };
+                w.Controls.Add(_cards[i]);
+            }
+            _hint = new Label
+            {
+                Text = "", Font = T.F(8.5f), ForeColor = T.Hint, AutoSize = false,
+                Location = new Point(PadX, 344), Size = new Size(ContentW, 18), BackColor = T.Bg
+            };
+            w.Controls.Add(_hint);
 
-                _browse = new FlatBtn("浏览…", false)
-                {
-                    Location = new Point(PadX + ContentW - 92, 122),
-                    Width = 92,
-                    Height = 34
-                };
-                _browse.Click += delegate { Browse(); };
-                _body.Controls.Add(_browse);
+            // ── 页 1：位置与选项 ──
+            Panel o = _pages[1];
+            o.Controls.Add(new Label
+            {
+                Text = "安装位置", Font = T.F(9f), ForeColor = T.Sub, AutoSize = true,
+                Location = new Point(PadX, 8), BackColor = T.Bg
+            });
+            _dirNote = new Label
+            {
+                Text = "", Font = T.F(8.5f), ForeColor = T.Hint, AutoSize = false,
+                Location = new Point(PadX, 30), Size = new Size(ContentW, 18), BackColor = T.Bg
+            };
+            o.Controls.Add(_dirNote);
+            _dir = new PathField(Setup.ResolveDir(presetDir, false))
+            {
+                Location = new Point(PadX, 54), Size = new Size(ContentW - 102, 34)
+            };
+            o.Controls.Add(_dir);
+            _browse = new FlatBtn("浏览…", false) { Location = new Point(PadX + ContentW - 92, 54), Width = 92, Height = 34 };
+            _browse.Click += delegate { Browse(); };
+            o.Controls.Add(_browse);
+            _pathInfo = new Label
+            {
+                Text = "", Font = T.F(8.5f), ForeColor = T.Hint, AutoSize = false,
+                Location = new Point(PadX, 94), Size = new Size(ContentW, 20), BackColor = T.Bg
+            };
+            o.Controls.Add(_pathInfo);
+            _desktop = new Toggle("创建桌面快捷方式", true) { Location = new Point(PadX, 132), Width = ContentW };
+            _startMenu = new Toggle("创建开始菜单快捷方式（含卸载入口）", true) { Location = new Point(PadX, 164), Width = ContentW };
+            _autostart = new Toggle("开机自动启动托管守护（推荐）", true) { Location = new Point(PadX, 196), Width = ContentW };
+            o.Controls.Add(_desktop); o.Controls.Add(_startMenu); o.Controls.Add(_autostart);
+            o.Controls.Add(new Label
+            {
+                Text = "安装到当前用户目录，无需管理员权限；升级与修复会保留 QiDianData 里的配置、快照与隔离区。\n程序基于 .NET Framework 4.x，Windows 7 SP1 及以上系统自带，无需额外运行库。",
+                Font = T.F(8.5f), ForeColor = T.Hint, AutoSize = false,
+                Location = new Point(PadX, 246), Size = new Size(ContentW, 60), BackColor = T.Bg
+            });
 
-                _desktop = new Toggle("创建桌面快捷方式", true) { Location = new Point(PadX, 176), Width = ContentW };
-                _startMenu = new Toggle("创建开始菜单快捷方式（含卸载入口）", true) { Location = new Point(PadX, 206), Width = ContentW };
-                _autostart = new Toggle("开机自动启动托管守护（推荐）", true) { Location = new Point(PadX, 236), Width = ContentW };
-                _body.Controls.Add(_desktop);
-                _body.Controls.Add(_startMenu);
-                _body.Controls.Add(_autostart);
+            // ── 页 2：进度 ──
+            Panel p2 = _pages[2];
+            _status = new Label
+            {
+                Text = "", Font = T.F(9f), ForeColor = T.Sub, AutoSize = false,
+                Location = new Point(PadX, 130), Size = new Size(ContentW, 24), BackColor = T.Bg
+            };
+            _bar = new Bar { Location = new Point(PadX, 164), Width = ContentW };
+            p2.Controls.Add(new Label
+            {
+                Text = "正在安装", Font = T.F(15f, true), ForeColor = T.Text, AutoSize = true,
+                Location = new Point(PadX, 96), BackColor = T.Bg
+            });
+            p2.Controls.Add(_status);
+            p2.Controls.Add(_bar);
 
-                _hint = new Label
-                {
-                    Text = "安装到当前用户目录，无需管理员权限；程序基于 .NET Framework 4.x，Windows 7 SP1 及以上系统自带，无需额外运行库。",
-                    Font = T.F(8.5f), ForeColor = T.Hint, AutoSize = false,
-                    Location = new Point(PadX, 278), Size = new Size(ContentW, 44), BackColor = T.Bg
-                };
-                _body.Controls.Add(_hint);
-                statusY = 278;
+            // ── 页 3：完成 ──
+            Panel d = _pages[3];
+            _done = new Label
+            {
+                Text = "", Font = T.F(14f, true), ForeColor = ColorTranslator.FromHtml("#46C08A"),
+                AutoSize = false, Location = new Point(PadX, 112), Size = new Size(ContentW, 26), BackColor = T.Bg
+            };
+            d.Controls.Add(_done);
+            d.Controls.Add(new Label
+            {
+                Text = "程序文件、快捷方式与卸载入口已就位。点击「立即运行」马上开始，或「完成」关闭安装器。",
+                Font = T.F(9f), ForeColor = T.Sub, AutoSize = false,
+                Location = new Point(PadX, 152), Size = new Size(ContentW, 40), BackColor = T.Bg
+            });
+
+            // ── 页 4：卸载确认 ──
+            Panel u = _pages[4];
+            u.Controls.Add(new Label
+            {
+                Text = "卸载 " + Program.AppName, Font = T.F(16f, true), ForeColor = T.Text,
+                AutoSize = true, Location = new Point(PadX, 10), BackColor = T.Bg
+            });
+            _uninstInfo = new Label
+            {
+                Text = "", Font = T.F(9.5f), ForeColor = T.Sub, AutoSize = false,
+                Location = new Point(PadX, 48), Size = new Size(ContentW, 60), BackColor = T.Bg
+            };
+            u.Controls.Add(_uninstInfo);
+            _purge = new Toggle("同时删除配置、备份与隔离区数据", false) { Location = new Point(PadX, 124), Width = ContentW };
+            u.Controls.Add(_purge);
+            u.Controls.Add(new Label
+            {
+                Text = "程序文件、快捷方式与开机启动项会被移除。勾选上一项会连同 QiDianData 一并删除，之后无法再从启点还原被禁用的启动项。",
+                Font = T.F(8.5f), ForeColor = T.Hint, AutoSize = false,
+                Location = new Point(PadX, 164), Size = new Size(ContentW, 60), BackColor = T.Bg
+            });
+
+            // ── 底部按钮 ──
+            _back = new FlatBtn("上一步", false) { Width = 92, Height = 36, Visible = false };
+            _ok = new FlatBtn("下一步", true) { Width = 118, Height = 36 };
+            _cancel = new FlatBtn("取消", false) { Width = 92, Height = 36 };
+            _footer.Controls.Add(_back); _footer.Controls.Add(_ok); _footer.Controls.Add(_cancel);
+            _ok.Click += OnOk;
+            _back.Click += delegate { if (_step == 1) ShowStep(0); else if (_step == 4 && !_uninstallMode) ShowStep(0); };
+            _cancel.Click += delegate { Close(); };
+            _footer.Layout += delegate { PlaceButtons(); };
+            PlaceButtons();
+
+            // 状态与模式初始化
+            if (_info.Installed)
+            {
+                int cmp = Setup.Compare(_info.Version, Program.Version);
+                _stateText.Text = "已安装 v" + _info.Version + (cmp > 0 ? "（比本安装包更新）" : cmp == 0 ? "（与本安装包相同）" : "");
+                _stateDir.Text = _info.Dir;
+                _cards[0].Text = cmp > 0 ? "重新安装 v" + Program.Version : "升级到 v" + Program.Version;
+                _cards[0].Desc = cmp > 0 ? "当前版本更新，通常不需要这一步" : "保留配置与数据，替换为新版本";
+                if (!Setup.CanInstall(_info)) _mode = 2;   // 防降级：默认落在卸载
+                _hint.Text = Setup.CanInstall(_info)
+                    ? "已自动读取现有安装目录；升级与修复不需要也不允许更改位置。"
+                    : "已安装更高版本，不能降级；可选择卸载后重新安装。";
+                RefreshCards();
             }
             else
             {
-                _purge = new Toggle("同时删除配置、备份与隔离区数据", false) { Location = new Point(PadX, 106), Width = ContentW };
-                _body.Controls.Add(_purge);
-                _hint = new Label
-                {
-                    Text = "程序文件、快捷方式与开机启动项会被移除。勾选上一项会连同配置、备份与隔离区一并删除，之后无法再从启点还原被禁用的启动项。",
-                    Font = T.F(8.5f), ForeColor = T.Hint, AutoSize = false,
-                    Location = new Point(PadX, 146), Size = new Size(ContentW, 44), BackColor = T.Bg
-                };
-                _body.Controls.Add(_hint);
-                statusY = 146;
+                _stateText.Text = "未检测到已安装版本 · 本次为全新安装";
+                _stateDir.Text = "默认位置：" + Program.DefaultDir;
+                _cards[0].Text = "全新安装 v" + Program.Version;
+                _cards[0].Desc = "把程序安装到下方选择的目录";
+                _cards[1].Visible = false;
+                _cards[2].Visible = false;
+                _hint.Text = "安装到当前用户目录，无需管理员权限。";
+                RefreshCards();
             }
+            _uninstInfo.Text = _info.Installed
+                ? "当前版本：v" + _info.Version + "\r\n安装位置：" + _info.Dir
+                : "未检测到已安装版本，无需卸载。";
 
-            _status = new Label
+            ShowStep(_uninstallMode ? 4 : 0);
+        }
+
+        void RefreshCards()
+        {
+            for (int i = 0; i < _cards.Length; i++) if (_cards[i] != null) { _cards[i].Selected = (i == _mode); _cards[i].Invalidate(); }
+            if (!Setup.CanInstall(_info) && _mode != 2)
+                _hint.Text = "已安装更高版本，不能降级；可选择卸载后重新安装。";
+        }
+
+        void ShowStep(int s)
+        {
+            _step = s;
+            for (int i = 0; i < _pages.Length; i++) _pages[i].Visible = (i == s);
+            _steps.Step = s == 4 ? 0 : (s == 2 ? 1 : Math.Min(2, s));
+            _steps.Invalidate();
+            _back.Visible = (s == 1 || (s == 4 && !_uninstallMode));
+            _cancel.Visible = true;
+            _cancel.Text = "取消";
+            _cancel.Enabled = true;
+            _ok.Enabled = true;
+            if (s == 0)
             {
-                Text = "", Font = T.F(8.5f), ForeColor = T.Sub, AutoSize = false,
-                Location = new Point(PadX, statusY), Size = new Size(ContentW, 18), BackColor = T.Bg,
-                Visible = false
-            };
-            _bar = new Bar { Location = new Point(PadX, statusY + 26), Width = ContentW, Visible = false };
-            _done = new Label
+                _ok.Text = _uninstallMode ? "开始卸载" : "下一步";
+                if (_mode == 2) _ok.Text = "卸载…";
+            }
+            else if (s == 1)
             {
-                Text = "", Font = T.F(12f, true), ForeColor = ColorTranslator.FromHtml("#46C08A"),
-                AutoSize = true, Location = new Point(PadX, 180), BackColor = T.Bg, Visible = false
-            };
-            _body.Controls.Add(_status);
-            _body.Controls.Add(_bar);
-            _body.Controls.Add(_done);
-
-            _ok = new FlatBtn(uninstallMode ? "开始卸载" : "开始安装", true) { Width = 118, Height = 36 };
-            _cancel = new FlatBtn("取消", false) { Width = 92, Height = 36 };
-            _footer.Controls.Add(_ok);
-            _footer.Controls.Add(_cancel);
-            _ok.Click += OnOk;
-            _cancel.Click += delegate { Close(); };
-
-            _footer.Layout += delegate { PlaceButtons(); };
+                _ok.Text = _mode == 1 ? "开始修复" : (_info.Installed ? "开始升级" : "开始安装");
+                bool locked = _info.Installed && _mode != 2;
+                _dir.Box.ReadOnly = locked;
+                _browse.Enabled = !locked;
+                _dirNote.Text = locked
+                    ? "已自动读取现有安装目录，升级 / 修复时不可更改。"
+                    : "可自定义安装目录，需有写入权限与足够磁盘空间。";
+                _pathInfo.Text = locked ? "沿用当前安装位置：" + _info.Dir : "所需空间约 " + (PayloadMb()) + " MB。";
+            }
+            else if (s == 2) { _ok.Enabled = false; _cancel.Enabled = false; _cancel.Text = "请稍候…"; _ok.Text = "安装中…"; }
+            else if (s == 3) { _ok.Text = "立即运行"; _cancel.Text = "完成"; }
+            else if (s == 4) { _ok.Text = "开始卸载"; }
             PlaceButtons();
         }
 
-        void OnOk(object sender, EventArgs e)
+        double PayloadMb()
         {
-            if (_installed) { Launch(); return; }
-            Run();
+            try
+            {
+                using (Stream st = Assembly.GetExecutingAssembly().GetManifestResourceStream(Program.PayloadName))
+                    if (st != null) return Math.Round(st.Length / 1024.0 / 1024.0, 1);
+            }
+            catch { }
+            return 1.2;
         }
-
 
         void PlaceButtons()
         {
@@ -735,8 +1144,8 @@ namespace QiDianSetup
             int y = (_footer.ClientSize.Height - 36) / 2;
             _cancel.Location = new Point(w - PadX - 92, y);
             _ok.Location = new Point(w - PadX - 92 - 12 - 118, y);
+            _back.Location = new Point(PadX, y);
         }
-
 
         void Browse()
         {
@@ -744,130 +1153,109 @@ namespace QiDianSetup
             {
                 d.Description = "选择安装位置";
                 d.SelectedPath = _dir.Value;
-                if (d.ShowDialog(this) == DialogResult.OK) _dir.Value = d.SelectedPath;
+                if (d.ShowDialog(this) == DialogResult.OK) { _dir.Value = d.SelectedPath; _pathInfo.Text = "目录已更改，点击「下一步」校验。"; }
             }
         }
 
-        void HideForProgress()
+        void OnOk(object sender, EventArgs e)
         {
-            if (_hint != null) _hint.Visible = false;
-            if (_desktop != null) _desktop.Enabled = false;
-            if (_startMenu != null) _startMenu.Enabled = false;
-            if (_autostart != null) _autostart.Enabled = false;
-            if (_purge != null) _purge.Enabled = false;
-            if (_browse != null) { _browse.Visible = false; }
-            _status.Visible = true;
+            if (_step == 3) { Launch(); return; }
+            if (_step == 2) { if (_ok.Text == "重试") RunInstall(); return; }
+            if (_step == 4) { RunUninstall(); return; }
+            if (_step == 0)
+            {
+                if (_mode == 2) { ShowStep(4); return; }
+                if (!Setup.CanInstall(_info))
+                {
+                    MessageBox.Show(this, "已安装更高版本 v" + _info.Version + "，不能降级安装。可选择卸载后重新安装。", Program.AppName);
+                    return;
+                }
+                ShowStep(1);
+                return;
+            }
+            if (_step == 1) { RunInstall(); return; }
+        }
+
+        void RunInstall()
+        {
+            string dir = _info.Installed && _mode != 2 ? _info.Dir : _dir.Value.Trim();
+            string bad = Setup.ValidateDir(dir);
+            if (bad != null) { _pathInfo.Text = "✖ " + bad; _pathInfo.ForeColor = ColorTranslator.FromHtml("#FF7A7A"); return; }
+            _status.ForeColor = T.Sub;
+            ShowStep(2);
+            _bar.Value = 0;
+            Action<int, string> report = (pct, text) => { _bar.Value = pct; _status.Text = text; Application.DoEvents(); };
+            try
+            {
+                Setup.Install(dir, _desktop.Checked, _startMenu.Checked, _autostart.Checked, report);
+                _installedExe = Path.Combine(dir, Program.ExeName);
+                ShowDone();
+            }
+            catch (Exception ex)
+            {
+                _status.Text = "安装失败：" + ex.Message;
+                _status.ForeColor = ColorTranslator.FromHtml("#FF7A7A");
+                _ok.Enabled = true; _ok.Text = "重试";
+                _cancel.Enabled = true; _cancel.Text = "取消";
+            }
+        }
+
+        void RunUninstall()
+        {
+            _ok.Enabled = false; _cancel.Enabled = false;
+            try
+            {
+                Setup.Remove(null, _purge != null && _purge.Checked);
+                MessageBox.Show(this, "已卸载。", Program.AppName);
+                Close();
+            }
+            catch (Exception ex)
+            {
+                _ok.Enabled = true; _cancel.Enabled = true;
+                MessageBox.Show(this, "卸载失败：" + ex.Message, Program.AppName);
+            }
         }
 
         public string DumpLayout()
         {
             var sb = new System.Text.StringBuilder();
-            sb.AppendLine("form client=" + ClientSize);
-            sb.AppendLine("body=" + _body.Bounds + " client=" + _body.ClientSize);
-            sb.AppendLine("footer=" + _footer.Bounds);
-            if (_hint != null) sb.AppendLine("hint=" + _hint.Bounds + " pref=" + _hint.PreferredSize + " fontH=" + _hint.Font.Height);
-            if (_pathLabel != null) sb.AppendLine("pathLabel=" + _pathLabel.Bounds);
-            if (_dir != null) sb.AppendLine("dir=" + _dir.Bounds);
-            sb.AppendLine("status=" + _status.Bounds + " bar=" + _bar.Bounds);
-            sb.AppendLine("ok=" + _ok.Bounds + " cancel=" + _cancel.Bounds);
+            sb.AppendLine("form client=" + ClientSize + " step=" + _step + " mode=" + _mode);
+            sb.AppendLine("installed=" + _info.Installed + " ver=" + _info.Version + " dir=" + _info.Dir);
+            sb.AppendLine("body=" + _body.Bounds + " footer=" + _footer.Bounds);
+            sb.AppendLine("dir=" + _dir.Bounds + " value=" + _dir.Value + " readOnly=" + _dir.Box.ReadOnly);
+            sb.AppendLine("stateText=" + _stateText.Text);
+            sb.AppendLine("ok=" + _ok.Bounds + " text=" + _ok.Text + " cancel=" + _cancel.Bounds);
             return sb.ToString();
         }
 
         public void DebugDone()
         {
-            _installedExe = Program.DefaultDir + "\\启点启动管理器.exe";
+            _installedExe = Path.Combine(Setup.ResolveDir(null, false), Program.ExeName);
             ShowDone();
         }
 
         public void DebugProgress()
         {
-            HideForProgress();
+            ShowStep(2);
             _status.Text = "正在创建快捷方式…";
-            _bar.Visible = true;
             _bar.Value = 66;
         }
 
-        void Report(int pct, string text)
-        {
-            _bar.Visible = true;
-            _bar.Value = pct;
-            _status.Text = text;
-            Application.DoEvents();
-        }
-
-        void Run()
-        {
-            string dir = _uninstallMode ? null : _dir.Value.Trim();
-            if (!_uninstallMode && string.IsNullOrEmpty(dir)) { MessageBox.Show(this, "请填写安装位置。", Program.AppName); return; }
-            HideForProgress();
-            _ok.Enabled = false;
-            _cancel.Text = "请稍候…";
-            _cancel.Enabled = false;
-
-            try
-            {
-                if (_uninstallMode)
-                {
-                    Setup.Remove(null, _purge != null && _purge.Checked);
-                    _status.Text = "卸载完成";
-                    _bar.Visible = true; _bar.Value = 100;
-                    MessageBox.Show(this, "已卸载。", Program.AppName);
-                    Close();
-                }
-                else
-                {
-                    Setup.Install(dir, _desktop.Checked, _startMenu.Checked, _autostart.Checked, Report);
-                    _installedExe = Path.Combine(dir, "启点启动管理器.exe");
-                    ShowDone();
-                }
-            }
-            catch (UnauthorizedAccessException)
-            {
-                _ok.Enabled = true; _cancel.Text = "取消"; _cancel.Enabled = true;
-                MessageBox.Show(this, "没有写入该目录的权限，请换一个位置（例如当前用户的应用数据目录）。", Program.AppName);
-            }
-            catch (Exception ex)
-            {
-                _ok.Enabled = true; _cancel.Text = "取消"; _cancel.Enabled = true;
-                MessageBox.Show(this, "安装失败：" + ex.Message, Program.AppName);
-            }
-        }
+        /// <summary>截图/探针专用：直接切到指定向导页，不执行任何安装动作。</summary>
+        public void DebugStep(int s) { ShowStep(s); }
 
         void ShowDone()
         {
-            _installed = true;
-
-            if (_desktop != null) _desktop.Visible = false;
-            if (_startMenu != null) _startMenu.Visible = false;
-            if (_autostart != null) _autostart.Visible = false;
-            if (_hint != null) _hint.Visible = false;
-            if (_browse != null) _browse.Visible = false;
-            if (_dir != null && _installedExe != null)
-            {
-                _dir.Visible = true;
-                _dir.Value = Path.GetDirectoryName(_installedExe);
-                _dir.Box.ReadOnly = true;
-            }
-
-            _done.Text = "✔  " + Program.AppName + " 已安装";
-            _done.Location = new Point(PadX, 182);
-            _done.Visible = true;
-
-            _bar.Visible = false;
-            _status.Location = new Point(PadX, 218);
-            _status.Size = new Size(ContentW, 40);
-            _status.Text = "程序文件、快捷方式与卸载入口已就位，点击「立即运行」马上开始。";
-            _status.Visible = true;
-
-            _ok.Text = "立即运行";
-            _ok.Enabled = true;
-            _cancel.Text = "完成";
-            _cancel.Enabled = true;
+            ShowStep(3);
+            _done.Text = "✔  " + Program.AppName + " v" + Program.Version + " 已就位";
+            if (_installedExe != null) _dir.Value = Path.GetDirectoryName(_installedExe);
+            _dir.Box.ReadOnly = true;
+            _steps.Step = 2; _steps.Invalidate();
         }
 
         void Launch()
         {
-            try { Process.Start(_installedExe); } catch { }
+            try { if (_installedExe != null) Process.Start(_installedExe); } catch { }
             Close();
         }
 

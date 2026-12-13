@@ -334,6 +334,72 @@ namespace QiDian
             return sb.ToString();
         }
 
+        // ── 窗口尺寸灰盒量测：直接问 HWND 的 WM_GETMINMAXINFO，再强行缩到极小看是否被夹紧 ──
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        struct GP { public int X, Y; }
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        struct GMMI { public GP Reserved, MaxSize, MaxPosition, MaxTrackSize, MinTrackSize; }
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        struct GR { public int L, T, R, B; }
+        static class Win
+        {
+            [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Auto)]
+            public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);
+            [System.Runtime.InteropServices.DllImport("user32.dll")]
+            public static extern bool GetWindowRect(IntPtr h, out GR r);
+            [System.Runtime.InteropServices.DllImport("user32.dll")]
+            public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint f);
+            [System.Runtime.InteropServices.DllImport("user32.dll")]
+            public static extern bool SetCursorPos(int x, int y);
+        }
+        static void GeometryMinSize()
+        {
+            IntPtr h = new System.Windows.Interop.WindowInteropHelper(_win).Handle;
+            if (h == IntPtr.Zero) { GCheck(false, "拿到窗口 HWND", "null"); return; }
+            var mmi = new GMMI();
+            IntPtr p = System.Runtime.InteropServices.Marshal.AllocHGlobal(System.Runtime.InteropServices.Marshal.SizeOf(typeof(GMMI)));
+            try
+            {
+                System.Runtime.InteropServices.Marshal.StructureToPtr(mmi, p, false);
+                Win.SendMessage(h, 0x0024, IntPtr.Zero, p);
+                mmi = (GMMI)System.Runtime.InteropServices.Marshal.PtrToStructure(p, typeof(GMMI));
+            }
+            finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(p); }
+            double sx = 1, sy = 1;
+            var ps = PresentationSource.FromVisual(_win);
+            if (ps != null && ps.CompositionTarget != null)
+            { sx = ps.CompositionTarget.TransformToDevice.M11; sy = ps.CompositionTarget.TransformToDevice.M22; }
+            int ew = (int)Math.Ceiling(_win.MinWidth * sx), eh = (int)Math.Ceiling(_win.MinHeight * sy);
+            GCheck(mmi.MinTrackSize.X >= ew - 2 && mmi.MinTrackSize.Y >= eh - 2,
+                "WM_GETMINMAXINFO 报告最小尺寸",
+                "minTrack=" + mmi.MinTrackSize.X + "x" + mmi.MinTrackSize.Y
+                + " expect>=" + ew + "x" + eh + " MinWidth=" + _win.MinWidth + " MinHeight=" + _win.MinHeight
+                + " dpi=" + sx.ToString("0.00"));
+            // 模拟用户拖右下角把窗口拖到极小：系统拖拽时发 WM_SIZING，lParam 是可改写的 RECT
+            GR r0; Win.GetWindowRect(h, out r0);
+            GR sr = new GR { L = r0.L, T = r0.T, R = r0.L + 200, B = r0.T + 140 };
+            IntPtr sp = System.Runtime.InteropServices.Marshal.AllocHGlobal(System.Runtime.InteropServices.Marshal.SizeOf(typeof(GR)));
+            try
+            {
+                System.Runtime.InteropServices.Marshal.StructureToPtr(sr, sp, false);
+                Win.SendMessage(h, 0x0214, (IntPtr)8, sp);   // WMSZ_BOTTOMRIGHT
+                sr = (GR)System.Runtime.InteropServices.Marshal.PtrToStructure(sp, typeof(GR));
+            }
+            finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(sp); }
+            GCheck(sr.R - sr.L >= ew - 4 && sr.B - sr.T >= eh - 4, "模拟拖拽到极小时被夹紧",
+                "request=200x140 clamped=" + (sr.R - sr.L) + "x" + (sr.B - sr.T) + " expect>=" + ew + "x" + eh);
+
+            GR r0b; Win.GetWindowRect(h, out r0b);
+            Win.SetWindowPos(h, IntPtr.Zero, r0b.L, r0b.T, 200, 140, 0x0004 | 0x0010);
+            _win.UpdateLayout();
+            Application.Current.Dispatcher.Invoke(DispatcherPriority.Render, new Action(delegate { }));
+            GR r1; Win.GetWindowRect(h, out r1);
+            int w1 = r1.R - r1.L, h1 = r1.B - r1.T;
+            GCheck(w1 >= ew - 4 && h1 >= eh - 4, "程序化缩小后 WPF 兜底拉回",
+                "request=200x140 actual=" + w1 + "x" + h1 + " expect>=" + ew + "x" + eh);
+            Win.SetWindowPos(h, IntPtr.Zero, r0b.L, r0b.T, r0b.R - r0b.L, r0b.B - r0b.T, 0x0004 | 0x0010);
+        }
+
         static void GeometryCheck()
         {
             _shell.ShowPage(0);
@@ -387,6 +453,9 @@ namespace QiDian
                 "w=" + (img == null ? -1 : img.Width) + " h=" + (img == null ? -1 : img.Height));
             var an = _win.FindName("AboutAuthorName") as TextBlock;
             GCheck(an != null && an.Text == "JujuMLQwQ", "作者卡写项目所有者", an == null ? "null" : an.Text);
+            GCheck(img != null && img.Width >= 300, "赞赏二维码达到可扫码尺寸",
+                "w=" + (img == null ? -1 : img.Width) + " h=" + (img == null ? -1 : img.Height));
+            GeometryMinSize();
 
             // 触发关于页内容构建；页签动画在下一阶段检查
             _shell.ShowPage(2); Tab(2);
@@ -396,8 +465,9 @@ namespace QiDian
         {
             var host = _win.FindName("AboutChanges") as StackPanel;
             string s = FlattenText(host);
-            GCheck(s.IndexOf("v1.17.0") >= 0 && s.IndexOf("v1.18.0") >= 0 && s.IndexOf("v1.19.0") >= 0,
-                "更新日志补回缺失版本", "len=" + s.Length);
+            GCheck(s.IndexOf("v1.17.0") >= 0 && s.IndexOf("v1.18.0") >= 0
+                && s.IndexOf("v1.19.0") >= 0 && s.IndexOf("v1.20.0") >= 0,
+                "更新日志含最近四个版本", "len=" + s.Length);
             var snaps = _win.FindName("SnapshotList") as StackPanel;
             string t = FlattenText(snaps);
             var re = new System.Text.RegularExpressions.Regex(@"v\d+\.\d+\.\d+");
@@ -410,6 +480,39 @@ namespace QiDian
             string inf = FlattenText(info);
             GCheck(inf.IndexOf("github.com/JujuMLQwQ/QiDian-Startup-Manager") >= 0,
                 "项目信息列出 GitHub 主页", "len=" + inf.Length);
+            GeometryTrayMenu();
+        }
+
+        /// <summary>真实弹出两次托盘菜单，把光标放在不同位置，量测菜单是否跟着走。</summary>
+        static void GeometryTrayMenu()
+        {
+            try
+            {
+                var th = new TrayHost(() => { }, () => { }, () => { }, () => { }, () => { }, () => { });
+                var show = typeof(TrayHost).GetMethod("ShowMenu", BindingFlags.NonPublic | BindingFlags.Instance);
+                var fld = typeof(TrayHost).GetField("_menu", BindingFlags.NonPublic | BindingFlags.Instance);
+                if (show == null || fld == null) { GCheck(false, "拿到托盘菜单入口", "no-reflection"); return; }
+                var got = new List<Point>();
+                foreach (var pos in new[] { new Point(400, 300), new Point(900, 700) })
+                {
+                    Win.SetCursorPos((int)pos.X, (int)pos.Y);
+                    show.Invoke(th, null);
+                    Application.Current.Dispatcher.Invoke(DispatcherPriority.Render, new Action(delegate { }));
+                    var cm = fld.GetValue(th) as ContextMenu;
+                    if (cm == null) { GCheck(false, "托盘菜单已弹出", "null"); return; }
+                    if (got.Count == 0)
+                        GCheck(cm.Placement == System.Windows.Controls.Primitives.PlacementMode.Absolute,
+                            "托盘菜单用绝对坐标定位", "placement=" + cm.Placement);
+                    got.Add(cm.PointToScreen(new Point(0, 0)));
+                }
+                double d = got[1].X - got[0].X;
+                GCheck(Math.Abs(d - 500) < 40 && Math.Abs(got[0].X - 410) < 24,
+                    "托盘菜单跟随鼠标位置",
+                    "pos1=" + got[0].X.ToString("0") + "," + got[0].Y.ToString("0")
+                    + " pos2=" + got[1].X.ToString("0") + "," + got[1].Y.ToString("0")
+                    + " dx=" + d.ToString("0") + " expect≈500");
+            }
+            catch (Exception ex) { GCheck(false, "托盘菜单自检异常", ex.GetType().Name + ": " + ex.Message); }
         }
 
         static void ShowDetail()

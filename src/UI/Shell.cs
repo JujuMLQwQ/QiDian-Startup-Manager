@@ -76,6 +76,19 @@ namespace QiDian
             // HWND 建好时再补一次；显示后的第一次激活也补一次，免得 DWM 在 ShowWindow 时把偏好丢掉
             _win.SourceInitialized += (s, e) => { ApplyCorner(_win); HookMaximize(); };
             _win.Activated += FirstActivateCorner;
+            // 第三道防线：任何绕过 Win32 尺寸约束的路径（外部 SetWindowPos、DWM、远程桌面改分辨率）
+            // 让 ActualWidth/Height 掉到 MinWidth/MinHeight 以下时，WPF 层直接拉回来。
+            _win.SizeChanged += (s, e) =>
+            {
+                try
+                {
+                    if (_win.WindowState != WindowState.Normal) return;
+                    double mw = _win.MinWidth, mh = _win.MinHeight;
+                    if (mw > 0 && _win.ActualWidth < mw - 1) _win.Width = mw;
+                    if (mh > 0 && _win.ActualHeight < mh - 1) _win.Height = mh;
+                }
+                catch { }
+            };
             foreach (var n in new[] { "BtnTheme", "BtnMin", "BtnMax", "BtnClose", "BtnUpdateBadge" })
             {
                 var b = Find<Button>(n);
@@ -347,6 +360,7 @@ namespace QiDian
         // 底边因此落到任务栏下面，状态栏最下面几个像素就被切掉一点。
         // 在 WM_GETMINMAXINFO 里把最大化尺寸钉死在显示器工作区，切边问题消失。
         const int WM_GETMINMAXINFO = 0x0024;
+        const int WM_SIZING = 0x0214;
         const int MONITOR_DEFAULTTONEAREST = 2;
 
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
@@ -396,8 +410,56 @@ namespace QiDian
             catch (Exception ex) { AppPaths.Log(ex, "最大化钩子"); }
         }
 
+        /// <summary>
+        /// 窗口最小尺寸（物理像素）。MinWidth/MinHeight 是 DIP，Win32 的尺寸约束都是设备像素，
+        /// 必须按当前 PresentationSource 的缩放换算；取不到时按 100% 处理并留一道下限兜底。
+        /// </summary>
+        void MinTrackPx(out int w, out int h)
+        {
+            double sx = 1, sy = 1;
+            var ps = System.Windows.PresentationSource.FromVisual(_win);
+            if (ps != null && ps.CompositionTarget != null)
+            {
+                var m = ps.CompositionTarget.TransformToDevice;
+                if (m.M11 > 0) sx = m.M11;
+                if (m.M22 > 0) sy = m.M22;
+            }
+            double mw = _win.MinWidth, mh = _win.MinHeight;
+            if (double.IsNaN(mw) || mw < 900) mw = 1300;
+            if (double.IsNaN(mh) || mh < 600) mh = 860;
+            w = (int)Math.Ceiling(mw * sx);
+            h = (int)Math.Ceiling(mh * sy);
+        }
+
         IntPtr MaxWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
+            // 第二道防线：用户拖拽边框时系统发 WM_SIZING，直接把矩形夹到最小尺寸。
+            // 拖左边/上边时改 Left/Top 而不是 Right/Bottom，窗口才不会一边缩一边漂移。
+            if (msg == WM_SIZING)
+            {
+                try
+                {
+                    int mw, mh; MinTrackPx(out mw, out mh);
+                    var r = (RECT)System.Runtime.InteropServices.Marshal.PtrToStructure(lParam, typeof(RECT));
+                    int edge = wParam.ToInt32();
+                    bool change = false;
+                    if (r.Right - r.Left < mw)
+                    {
+                        if (edge == 1 || edge == 4 || edge == 7) r.Left = r.Right - mw;
+                        else r.Right = r.Left + mw;
+                        change = true;
+                    }
+                    if (r.Bottom - r.Top < mh)
+                    {
+                        if (edge == 3 || edge == 4 || edge == 5) r.Top = r.Bottom - mh;
+                        else r.Bottom = r.Top + mh;
+                        change = true;
+                    }
+                    if (change) System.Runtime.InteropServices.Marshal.StructureToPtr(r, lParam, true);
+                }
+                catch (Exception ex) { AppPaths.Log(ex, "拖拽尺寸夹紧"); }
+                return IntPtr.Zero;
+            }
             if (msg != WM_GETMINMAXINFO) return IntPtr.Zero;
             try
             {
@@ -410,19 +472,15 @@ namespace QiDian
                 mmi.ptMaxPosition.Y = mi.rcWork.Top - mi.rcMonitor.Top;
                 mmi.ptMaxSize.X = mi.rcWork.Right - mi.rcWork.Left;
                 mmi.ptMaxSize.Y = mi.rcWork.Bottom - mi.rcWork.Top;
-                // 本 hook 会把 WM_GETMINMAXINFO 标为 handled，WPF 自己就没机会把 MinWidth/MinHeight
-                // 写进 ptMinTrackSize —— 这正是「窗口能被无限拖小」的根因。这里按当前 DPI 自己换算补上。
-                double sx = 1, sy = 1;
-                var ps = System.Windows.PresentationSource.FromVisual(_win);
-                if (ps != null && ps.CompositionTarget != null)
-                {
-                    var m = ps.CompositionTarget.TransformToDevice;
-                    sx = m.M11; sy = m.M22;
-                }
-                mmi.ptMinTrackSize.X = (int)Math.Ceiling(_win.MinWidth * sx);
-                mmi.ptMinTrackSize.Y = (int)Math.Ceiling(_win.MinHeight * sy);
+                // 第一道防线：显式写 ptMinTrackSize（按 DPI 换算），并且【不吞消息】。
+                // 以前这里标 handled=true，WPF 与 WindowChrome 就完全收不到 WM_GETMINMAXINFO，
+                // 最小尺寸只剩这一处手写值，任何一环（DPI、MinWidth 被改、hook 顺序）出问题
+                // 窗口就能被无限拖小 —— 这正是反复修不好的原因。现在让默认窗口过程继续处理，
+                // 它会按 WPF 自己的 MinWidth/MinHeight 再写一遍，两者取较大值由系统保证。
+                int mw, mh; MinTrackPx(out mw, out mh);
+                mmi.ptMinTrackSize.X = Math.Max(mmi.ptMinTrackSize.X, mw);
+                mmi.ptMinTrackSize.Y = Math.Max(mmi.ptMinTrackSize.Y, mh);
                 System.Runtime.InteropServices.Marshal.StructureToPtr(mmi, lParam, true);
-                handled = true;
             }
             catch (Exception ex) { AppPaths.Log(ex, "最大化尺寸"); }
             return IntPtr.Zero;
@@ -553,6 +611,10 @@ namespace QiDian
             double minW = 1300, minH = 860;
             if (wa.Width > 200) minW = Math.Min(minW, wa.Width - 40);
             if (wa.Height > 200) minH = Math.Min(minH, wa.Height - 40);
+            // 小屏收窄也要有下限：否则工作区异常/多显示器切换时会把最小尺寸压到接近 0，
+            // 表现同样是「窗口能一直缩下去」。
+            minW = Math.Max(900, minW);
+            minH = Math.Max(600, minH);
             _win.MinWidth = minW;
             _win.MinHeight = minH;
 
@@ -2658,6 +2720,14 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.20.0", new string[]
+            {
+                I18n.T("安装器重写为向导式：已安装时自动读取原目录与版本，直接升级或修复，不用再手填路径。"),
+                I18n.T("窗口最小尺寸改为三层防线，拖拽、系统调整与程序化缩到极小都会被拉回，不再出现「缩到没有」。"),
+                I18n.T("托盘右键菜单改为按光标绝对坐标定位，鼠标在哪儿菜单就在哪儿，并按工作区自动收边。"),
+                I18n.T("赞赏二维码放大到 320 像素并加白底静区，手机摄像头可以稳定扫码读取。"),
+                I18n.T("新增安装/升级/修复/卸载隔离回归与向导多页几何自检；黑、白、灰盒三层自检全部重跑。")
+            });
             AddLog(host, "v1.19.0", new string[]
             {
                 I18n.T("设置页「启动项快照」不再混入版本更新日志；关于页更新日志补回漏掉的 v1.17.0 与 v1.18.0。"),

@@ -1313,8 +1313,10 @@
                   <StackPanel>
                     <TextBlock x:Name="RewardTitle" Text="支持一下" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,10"/>
                     <StackPanel Orientation="Horizontal">
-                      <Border Width="220" Height="220" Background="White" CornerRadius="8" Padding="6" VerticalAlignment="Top">
-                        <Image x:Name="RewardImage" Width="208" Height="208" Stretch="Uniform"/>
+                      <Border Width="340" Height="340" Background="White" CornerRadius="8" Padding="10" VerticalAlignment="Top">
+                        <!-- 320px 显示 + 白底静区：手机摄像头能稳定解码；高质量缩放避免码点发虚 -->
+                        <Image x:Name="RewardImage" Width="320" Height="320" Stretch="Uniform"
+                               SnapsToDevicePixels="True" RenderOptions.BitmapScalingMode="HighQuality"/>
                       </Border>
                       <TextBlock x:Name="RewardText" Text="" FontSize="12" Foreground="{DynamicResource SubBrush}"
                                  TextWrapping="Wrap" LineHeight="20" Margin="16,0,0,0" VerticalAlignment="Center" MaxWidth="420"/>
