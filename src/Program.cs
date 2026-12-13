@@ -17,7 +17,7 @@ namespace QiDian
 {
     public static class App
     {
-        public const string Version = "1.18.0";
+        public const string Version = "1.19.0";
         const string MutexName = "QiDianStartupManager.SingleInstance";
         const string WakeName = "QiDianStartupManager.Wake";
         const string QuitName = "QiDianStartupManager.Quit";
@@ -186,7 +186,9 @@ namespace QiDian
             // 旧配置里可能存着比最小尺寸还小的窗口，启动时按最小值抬回来
             if (st.WindowW > 600) win.Width = Math.Max(st.WindowW, win.MinWidth);
             if (st.WindowH > 400) win.Height = Math.Max(st.WindowH, win.MinHeight);
-            win.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            // HWND 构造期就被提前创建，WPF 的 CenterScreen 定位会被跳过；改由 CenterOnScreen
+            // 按物理工作区自己定位（Show 前后各一次），这里必须设 Manual，避免两套逻辑互相覆盖。
+            win.WindowStartupLocation = WindowStartupLocation.Manual;
 
             _shell = new Shell(win);
             _win = win;
@@ -220,6 +222,7 @@ namespace QiDian
                 Shell.ApplyCorner(win);   // 先设圆角再显示，首帧就是圆角
                 _shell.InitSplash();      // logo 在显示之前挂上，首帧里图标与文字一起出现
                 win.Show();
+                Shell.CenterOnScreen(win);
                 Shell.PumpFirstFrame(win);
                 _shell.Init();
                 if (st.Maximized || maxShot) win.WindowState = WindowState.Maximized;
@@ -243,11 +246,15 @@ namespace QiDian
             {
                 // 后台驻留：不显示主窗口，只留托盘图标并完成一次静默扫描
                 win.Show();
+                Shell.CenterOnScreen(win);
                 win.Hide();
             }
             else
             {
                 win.Show();
+                // Show 时 WPF 仍可能把提前创建的 HWND 放回 (0,0)：紧接着按物理工作区再钉一次，
+                // 首帧提交之前位置就已经是居中的，用户看不到左上角闪一下。
+                Shell.CenterOnScreen(win);
                 // 先把首帧提交出去，再跑那一长串初始化：否则窗口要等初始化结束才第一次上屏，
                 // 表现就是「点开没反应 → 加载动画一动不动 → 一下子进主界面」
                 Shell.PumpFirstFrame(win);
@@ -256,7 +263,9 @@ namespace QiDian
             long tInit = Prof.Now;
             _shell.Init();
             Prof.Span("Shell.Init", tInit);
-            if (st.Maximized && !minimized) win.WindowState = WindowState.Maximized;
+            // Init 里 ApplyWindowChrome 会按工作区定最小尺寸，窗口尺寸可能刚变过，再校正一次居中
+            if (!st.Maximized) Shell.CenterOnScreen(win);
+            else if (!minimized) win.WindowState = WindowState.Maximized;
 
             long tTray = Prof.Now;
             Tray = new TrayHost(ShowWindow, ShowSettingsPage, ShowLogPage, () => { _shell.StartScan(); }, ToggleSelfStart, Quit);

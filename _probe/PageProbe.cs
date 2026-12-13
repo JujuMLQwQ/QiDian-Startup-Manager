@@ -76,6 +76,14 @@ namespace QiDian
             try { _scan = Scanner.Scan(null); Console.WriteLine("SCAN items=" + _scan.Items.Count); }
             catch (Exception ex) { Console.WriteLine("SCANFAIL " + ex.Message); }
 
+            if (args.Length > 3 && args[3] == "geom")
+            {
+                GeometryStart(app);
+                app.Run();
+                Console.WriteLine("EXIT");
+                return;
+            }
+
             if (args.Length > 3 && args[3] == "func2")
             {
                 Func2Start(app);
@@ -274,6 +282,134 @@ namespace QiDian
             if (sv == null) { Console.WriteLine("  NO-SCROLLVIEWER"); return; }
             sv.ScrollToEnd();
             Console.WriteLine("  scrolled extent=" + sv.ExtentHeight + " viewport=" + sv.ViewportHeight + " offset=" + sv.VerticalOffset + " canScroll=" + sv.CanContentScroll);
+        }
+
+        // ================= 灰盒几何自检（geom 模式）=================
+        // 真实构造窗口与可视树后量测控件几何与文本内容，介于纯函数白盒与截图黑盒之间：
+        // 既能证明「列表滚到底是否真的贴边」，也能证明窗口位置、二维码尺寸与页面内容正确。
+        static int _geomPass, _geomFail;
+        static void GCheck(bool ok, string what, string detail)
+        {
+            if (ok) { _geomPass++; Console.WriteLine("GEOM [PASS] " + what + "  " + detail); }
+            else { _geomFail++; Console.WriteLine("GEOM [FAIL] " + what + "  " + detail); }
+        }
+
+        static void GeometryStart(Application app)
+        {
+            var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(800) };
+            t.Tick += (s, e) =>
+            {
+                t.Stop();
+                try { GeometryCheck(); }
+                catch (Exception ex) { GCheck(false, "几何自检异常", ex.Message); }
+                var t2 = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+                t2.Tick += (s2, e2) =>
+                {
+                    t2.Stop();
+                    try { GeometryContentCheck(); }
+                    catch (Exception ex) { GCheck(false, "内容自检异常", ex.Message); }
+                    Console.WriteLine("GEOMSUM pass=" + _geomPass + " fail=" + _geomFail);
+                    try { _win.Close(); } catch { }
+                    app.Shutdown();
+                    Environment.Exit(_geomFail == 0 ? 0 : 1);
+                };
+                t2.Start();
+            };
+            t.Start();
+        }
+
+        static string FlattenText(FrameworkElement root)
+        {
+            var sb = new StringBuilder();
+            if (root == null) return "";
+            Action<DependencyObject> walk = null;
+            walk = (o) =>
+            {
+                var tb = o as TextBlock;
+                if (tb != null && !string.IsNullOrEmpty(tb.Text)) sb.Append(tb.Text).Append(" | ");
+                int n = VisualTreeHelper.GetChildrenCount(o);
+                for (int i = 0; i < n; i++) walk(VisualTreeHelper.GetChild(o, i));
+            };
+            walk(root);
+            return sb.ToString();
+        }
+
+        static void GeometryCheck()
+        {
+            _shell.ShowPage(0);
+            var list = _win.FindName("EntryList") as ListBox;
+            var sv = list == null ? null : Find<ScrollViewer>(list);
+            if (sv == null) GCheck(false, "找到列表滚动容器", "NO-SCROLLVIEWER");
+            else
+            {
+                string unit = "?";
+                try
+                {
+                    var m = typeof(VirtualizingPanel).GetMethod("GetScrollUnit",
+                        BindingFlags.Public | BindingFlags.Static);
+                    if (m != null && m.GetParameters().Length == 1)
+                        unit = m.Invoke(null, new object[] { list }).ToString();
+                }
+                catch { }
+                GCheck(unit == "Pixel", "虚拟化面板按像素滚动",
+                    "ScrollUnit=" + unit + " CanContentScroll=" + sv.CanContentScroll);
+                sv.ScrollToEnd();
+                list.UpdateLayout();
+                double gap = sv.ExtentHeight - sv.VerticalOffset - sv.ViewportHeight;
+                GCheck(gap < 1.5, "滚到底时没有剩余滚动空间",
+                    "extent=" + sv.ExtentHeight.ToString("0.0") + " offset=" + sv.VerticalOffset.ToString("0.0")
+                    + " viewport=" + sv.ViewportHeight.ToString("0.0") + " gap=" + gap.ToString("0.0"));
+                int n = list.Items.Count;
+                var c = n > 0 ? list.ItemContainerGenerator.ContainerFromIndex(n - 1) as FrameworkElement : null;
+                if (c == null) GCheck(false, "最后一项容器已生成", "container=null items=" + n);
+                else
+                {
+                    var pt = c.TransformToVisual(list).Transform(new Point(0, 0));
+                    double bottomGap = list.ActualHeight - (pt.Y + c.ActualHeight);
+                    GCheck(bottomGap <= 14 && bottomGap >= -2, "最后一项贴住列表底边",
+                        "lastTop=" + pt.Y.ToString("0.0") + " lastH=" + c.ActualHeight.ToString("0.0")
+                        + " listH=" + list.ActualHeight.ToString("0.0") + " bottomGap=" + bottomGap.ToString("0.0"));
+                }
+            }
+
+            Shell.CenterOnScreen(_win);
+            var wa = SystemParameters.WorkArea;
+            double ex = wa.Left + (wa.Width - _win.ActualWidth) / 2;
+            double ey = wa.Top + (wa.Height - _win.ActualHeight) / 2;
+            double dx = Math.Abs(_win.Left - ex), dy = Math.Abs(_win.Top - ey);
+            GCheck(dx <= 2 && dy <= 2, "窗口落在工作区正中",
+                "left=" + _win.Left.ToString("0.0") + " top=" + _win.Top.ToString("0.0")
+                + " expect=" + ex.ToString("0.0") + "," + ey.ToString("0.0")
+                + " dx=" + dx.ToString("0.0") + " dy=" + dy.ToString("0.0"));
+
+            var img = _win.FindName("RewardImage") as Image;
+            GCheck(img != null && img.Width >= 200, "赞赏二维码已放大",
+                "w=" + (img == null ? -1 : img.Width) + " h=" + (img == null ? -1 : img.Height));
+            var an = _win.FindName("AboutAuthorName") as TextBlock;
+            GCheck(an != null && an.Text == "JujuMLQwQ", "作者卡写项目所有者", an == null ? "null" : an.Text);
+
+            // 触发关于页内容构建；页签动画在下一阶段检查
+            _shell.ShowPage(2); Tab(2);
+        }
+
+        static void GeometryContentCheck()
+        {
+            var host = _win.FindName("AboutChanges") as StackPanel;
+            string s = FlattenText(host);
+            GCheck(s.IndexOf("v1.17.0") >= 0 && s.IndexOf("v1.18.0") >= 0 && s.IndexOf("v1.19.0") >= 0,
+                "更新日志补回缺失版本", "len=" + s.Length);
+            var snaps = _win.FindName("SnapshotList") as StackPanel;
+            string t = FlattenText(snaps);
+            var re = new System.Text.RegularExpressions.Regex(@"v\d+\.\d+\.\d+");
+            GCheck(!re.IsMatch(t), "设置页快照列表不含更新日志",
+                "snaptext=" + (t.Length > 90 ? t.Substring(0, 90) : t));
+            var logPane = _win.FindName("AboutLogPane") as FrameworkElement;
+            GCheck(logPane != null && logPane.Visibility == Visibility.Visible,
+                "关于页子页切换到更新日志", logPane == null ? "null" : logPane.Visibility.ToString());
+            var info = _win.FindName("AboutInfo") as StackPanel;
+            string inf = FlattenText(info);
+            GCheck(inf.IndexOf("github.com/JujuMLQwQ/QiDian-Startup-Manager") >= 0,
+                "项目信息列出 GitHub 主页", "len=" + inf.Length);
         }
 
         static void ShowDetail()

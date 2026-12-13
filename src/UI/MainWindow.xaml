@@ -1283,10 +1283,10 @@
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                       </Grid>
                       <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
-                        <TextBlock x:Name="AboutAuthorName" Text="DeepSeek · WorkBuddy" FontSize="14" FontWeight="SemiBold"
+                        <TextBlock x:Name="AboutAuthorName" Text="JujuMLQwQ" FontSize="14" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextBrush}"/>
-                        <TextBlock x:Name="AboutAuthorTag" Text="设计与实现 · DeepSeek &amp; WorkBuddy" FontSize="11"
-                                   Foreground="{DynamicResource MutedBrush}" Margin="0,5,0,0"/>
+                        <TextBlock x:Name="AboutAuthorTag" Text="项目所有者 · 设计与实现：DeepSeek &amp; WorkBuddy" FontSize="11"
+                                   Foreground="{DynamicResource MutedBrush}" Margin="0,5,0,0" TextWrapping="Wrap"/>
                       </StackPanel>
                     </Grid>
                     <StackPanel x:Name="AboutAuthor"/>
@@ -1313,8 +1313,8 @@
                   <StackPanel>
                     <TextBlock x:Name="RewardTitle" Text="支持一下" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,10"/>
                     <StackPanel Orientation="Horizontal">
-                      <Border Width="156" Height="156" Background="White" CornerRadius="8" Padding="5" VerticalAlignment="Top">
-                        <Image x:Name="RewardImage" Width="146" Height="146" Stretch="Uniform"/>
+                      <Border Width="220" Height="220" Background="White" CornerRadius="8" Padding="6" VerticalAlignment="Top">
+                        <Image x:Name="RewardImage" Width="208" Height="208" Stretch="Uniform"/>
                       </Border>
                       <TextBlock x:Name="RewardText" Text="" FontSize="12" Foreground="{DynamicResource SubBrush}"
                                  TextWrapping="Wrap" LineHeight="20" Margin="16,0,0,0" VerticalAlignment="Center" MaxWidth="420"/>

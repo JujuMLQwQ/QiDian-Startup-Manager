@@ -142,6 +142,8 @@ namespace QiDian
             if (aboutLogo != null) aboutLogo.Content = Logo.Icon(52);
 
             var list = Find<ListBox>("EntryList");
+            // 按像素滚动：修掉「滚到底部留一大块空白」（详见 EnablePixelScroll 的说明）
+            EnablePixelScroll(list);
             list.ItemsSource = _view;
             list.MouseDoubleClick += (s, e) => { var it = list.SelectedItem as StartupEntry; if (it != null) ShowDetails(it); };
             list.SelectedItem = null;
@@ -312,7 +314,7 @@ namespace QiDian
             var copyLic = Find<Button>("BtnCopyLicense");
             if (copyLic != null) copyLic.Click += (s, e) => CopyLicense();
             var gh = Find<Button>("BtnOpenGithub");
-            if (gh != null) gh.Click += (s, e) => OpenUrl(RepoUrl);
+            if (gh != null) gh.Click += (s, e) => OpenUrl(ProjectUrl);
 
             _win.StateChanged += (s, e) => { UpdateChromeMargin(); SyncTitleIcons(); };
             _win.Closing += (s, e) => { SaveWindowState(); };
@@ -466,24 +468,82 @@ namespace QiDian
             catch (Exception ex) { AppPaths.Log(ex, "圆角"); }
         }
 
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool GetWindowRect(IntPtr hwnd, out RECT lpRect);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+
+        const uint SWP_NOSIZE = 0x0001, SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010;
+
         /// <summary>
         /// 窗口的 HWND 在构造期就被 ApplyCorner 的 EnsureHandle 提前建好，
         /// WPF 不会再走 WindowStartupLocation.CenterScreen 的定位逻辑，结果窗口固定落在 (0,0)。
-        /// 这里按 DIP 工作区自己算一次，在 Show 之前写入 Left/Top，首帧就在屏幕正中。
+        /// 之前只在 Show 前按 DIP 写 Left/Top，Show 时 WPF 仍可能把窗口放回 (0,0)，
+        /// 且 SystemParameters.WorkArea 只描述主屏、随 DPI 缩放换算，多显示器与高 DPI 下都会偏。
+        /// 这里直接用 HWND 所在显示器的物理工作区 + SetWindowPos 定位，再把等价的 DIP 值
+        /// 同步回 Left/Top 保持一致；Show 前后各调一次，首帧与稳定帧都在屏幕正中。
         /// </summary>
         public static void CenterOnScreen(Window win)
         {
             try
             {
                 if (win == null || win.WindowState == WindowState.Maximized) return;
-                var wa = SystemParameters.WorkArea;
-                double w = win.Width, h = win.Height;
-                if (double.IsNaN(w) || w <= 0) w = win.MinWidth;
-                if (double.IsNaN(h) || h <= 0) h = win.MinHeight;
-                win.Left = wa.Left + Math.Max(0, (wa.Width - w) / 2);
-                win.Top = wa.Top + Math.Max(0, (wa.Height - h) / 2);
+                IntPtr hwnd = new System.Windows.Interop.WindowInteropHelper(win).Handle;
+                if (hwnd == IntPtr.Zero)
+                {
+                    // HWND 尚未建立（理论上不会走到）：退回 DIP 方案
+                    var wa = SystemParameters.WorkArea;
+                    double dw = win.Width, dh = win.Height;
+                    if (double.IsNaN(dw) || dw <= 0) dw = win.MinWidth;
+                    if (double.IsNaN(dh) || dh <= 0) dh = win.MinHeight;
+                    win.Left = wa.Left + Math.Max(0, (wa.Width - dw) / 2);
+                    win.Top = wa.Top + Math.Max(0, (wa.Height - dh) / 2);
+                    return;
+                }
+                RECT r;
+                if (!GetWindowRect(hwnd, out r)) return;
+                int w = r.Right - r.Left, h = r.Bottom - r.Top;
+                if (w <= 0 || h <= 0) return;
+                IntPtr mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+                var mi = new MONITORINFO();
+                mi.cbSize = System.Runtime.InteropServices.Marshal.SizeOf(typeof(MONITORINFO));
+                if (!GetMonitorInfo(mon, ref mi)) return;
+                int x = mi.rcWork.Left + Math.Max(0, (mi.rcWork.Right - mi.rcWork.Left - w) / 2);
+                int y = mi.rcWork.Top + Math.Max(0, (mi.rcWork.Bottom - mi.rcWork.Top - h) / 2);
+                SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                double sx = 1, sy = 1;
+                var ps = System.Windows.PresentationSource.FromVisual(win);
+                if (ps != null && ps.CompositionTarget != null)
+                {
+                    var m = ps.CompositionTarget.TransformToDevice;
+                    sx = m.M11; sy = m.M22;
+                }
+                if (sx > 0 && sy > 0) { win.Left = x / sx; win.Top = y / sy; }
             }
             catch { }
+        }
+
+        /// <summary>
+        /// 列表默认按「项」逻辑滚动（CanContentScroll=True），而每张卡片高度会因风险提示换行而不同。
+        /// 滚到底时 VerticalOffset 只能取整数项，最后一项贴不住底边，剩下的视口高度就是那段空白；
+        /// 空白大小随分辨率 / DPI / 字体变化，改 Margin 或 Padding 的数值治不了根。
+        /// .NET 4.5+ 的 VirtualizingPanel.ScrollUnit=Pixel 让虚拟化面板按像素滚动且仍虚拟化，
+        /// 这里用反射设置，纯 .NET 4.0 上取不到该 API 就安静保留原行为。
+        /// </summary>
+        static void EnablePixelScroll(ListBox list)
+        {
+            try
+            {
+                var t = typeof(VirtualizingPanel);
+                var m = t.GetMethod("SetScrollUnit", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+                if (m == null) return;
+                var ps = m.GetParameters();
+                if (ps.Length != 2 || !ps[1].ParameterType.IsEnum) return;
+                object pixel = Enum.Parse(ps[1].ParameterType, "Pixel");
+                m.Invoke(null, new object[] { list, pixel });
+            }
+            catch (Exception ex) { AppPaths.Log(ex, "像素滚动"); }
         }
 
         /// <summary>窗口最小尺寸就是默认打开尺寸（1300×860），不能再往小拖；小屏时按工作区收一点，避免超出屏幕。</summary>
@@ -1780,7 +1840,7 @@ namespace QiDian
                 // 编辑页要等新页面真正显示出来才能聚焦，否则过渡期间 Focus 会被 WPF 丢掉
                 if (p == 4 && _edName != null) { _edName.Focus(); _edName.CaretIndex = _edName.Text.Length; }
             };
-            if (changed) SwapContent(prev, next, 110, p != 0, shown);
+            if (changed) SwapPage(prev, next, 110, p != 0, shown);
             else
             {
                 if (next != null) next.Visibility = Visibility.Visible;
@@ -1793,11 +1853,22 @@ namespace QiDian
         /// token 用来防快速连点：旧动画的 Completed 回来时若已经有更新的切换，就什么都不做，
         /// 免得把刚显示的新页面又藏掉。动画总开关关闭、截图模式或启动遮罩未退场时直接切换。
         /// </summary>
-        int _swapToken;
-        void SwapContent(FrameworkElement from, FrameworkElement to, int outMs, bool fade, Action after)
+        readonly int[] _pageTok = new int[1], _tabTok = new int[1];
+        // 页面切换与关于页子页切换各自持有 token：以前共用一个 _swapToken，
+        // 切进关于页时 BuildAbout 触发的页签同步会把页面动画的 token 顶掉，
+        // 结果就是「关于页三个子页切换没有过渡动画」。用数组做 token 容器，动画回调能读到最新值。
+        void SwapPage(FrameworkElement from, FrameworkElement to, int outMs, bool fade, Action after)
+        {
+            SwapContentCore(from, to, outMs, fade, after, _pageTok);
+        }
+        void SwapTab(FrameworkElement from, FrameworkElement to, int outMs, bool fade, Action after)
+        {
+            SwapContentCore(from, to, outMs, fade, after, _tabTok);
+        }
+        void SwapContentCore(FrameworkElement from, FrameworkElement to, int outMs, bool fade, Action after, int[] tok)
         {
             if (to == null) { if (after != null) after(); return; }
-            int token = ++_swapToken;
+            int token = ++tok[0];
             bool animate = Settings.Current.Animate && _splashDone;
             if (from == null || from == to || !animate)
             {
@@ -1818,7 +1889,7 @@ namespace QiDian
             var fadeOut = new DoubleAnimation(1, 0, dur) { EasingFunction = easeIn };
             fadeOut.Completed += delegate
             {
-                if (token != _swapToken) return;
+                if (token != tok[0]) return;
                 from.Visibility = Visibility.Collapsed;
                 from.BeginAnimation(UIElement.OpacityProperty, null);
                 from.Opacity = 1;
@@ -1877,7 +1948,36 @@ namespace QiDian
             }
             if (i == 1) BuildFaq();
             if (i == 2) BuildChangelog();
-            SwapContent(from, to, 70, true, null);
+            // 独立 token + 稍长的交叉淡出：页签切换和整页切换互不打断，快速连点也不会把内容藏掉
+            if (from == to) Pulse(to);
+            else SwapTab(from, to, 110, true, null);
+            BumpTab(i);
+        }
+
+        /// <summary>重复点同一个页签时给一次轻微的内容脉冲，避免「点了没反应」。</summary>
+        void Pulse(FrameworkElement el)
+        {
+            if (el == null || !Settings.Current.Animate) return;
+            var tt = el.RenderTransform as TranslateTransform;
+            if (tt == null) { tt = new TranslateTransform(); el.RenderTransform = tt; }
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            tt.BeginAnimation(TranslateTransform.YProperty,
+                new DoubleAnimation(6, 0, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
+        }
+
+        /// <summary>三枚子页签胶囊选中时给一下轻量缩放反馈（不改画刷，避免污染共享资源）。</summary>
+        void BumpTab(int i)
+        {
+            if (!Settings.Current.Animate) return;
+            var b = Find<FrameworkElement>(i == 0 ? "TabInfo" : (i == 1 ? "TabFaq" : "TabLog"));
+            if (b == null) return;
+            var st = b.RenderTransform as ScaleTransform;
+            if (st == null) { st = new ScaleTransform(1, 1); b.RenderTransform = st; b.RenderTransformOrigin = new Point(0.5, 0.5); }
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            st.BeginAnimation(ScaleTransform.ScaleXProperty,
+                new DoubleAnimation(0.94, 1, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+            st.BeginAnimation(ScaleTransform.ScaleYProperty,
+                new DoubleAnimation(0.94, 1, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
         }
 
         void StyleNav(Button b, bool active)
@@ -1886,6 +1986,15 @@ namespace QiDian
             b.Foreground = active ? Theme.Accent : Theme.TextSub;
             b.Background = active ? Theme.CardHover : Brushes.Transparent;
             b.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+            // 导航高亮不再硬切：给一个短促的淡入，跟着动画总开关走
+            if (active && Settings.Current.Animate && b.IsLoaded)
+            {
+                var tt = b.RenderTransform as TranslateTransform;
+                if (tt == null) { tt = new TranslateTransform(); b.RenderTransform = tt; }
+                tt.BeginAnimation(TranslateTransform.XProperty,
+                    new DoubleAnimation(-4, 0, TimeSpan.FromMilliseconds(180))
+                    { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            }
         }
 
         /// <summary>
@@ -2056,22 +2165,8 @@ namespace QiDian
             var host = Find<StackPanel>("SnapshotList");
             if (host == null) return;
             host.Children.Clear();
-            AddLog(host, "v1.18.0", new string[]
-            {
-                I18n.T("窗口默认在屏幕正中打开；此前窗口句柄被提前创建，系统居中定位被跳过，才会固定在左上角。"),
-                I18n.T("托盘首次启动就会显示，不用再重启一次软件：图标提升会在外壳生成缓存键之前持续重试。"),
-                I18n.T("使用说明已内置到软件里：关于页的「常见问题」改名「使用说明」，并融合了原来的常见问题与全文说明。"),
-                I18n.T("程序清单改为 highestAvailable，管理员账户下启动即拿到完整权限，不用再手动「以管理员身份运行」。"),
-                I18n.T("「软件托管」改名为「起点托管」；关于页三枚子页签改为等间隔，并加入了赞赏二维码。")
-            });
-            AddLog(host, "v1.17.0", new string[]
-            {
-                I18n.T("安装版与便携版数据统一放在软件目录的 QiDianData，旧配置一次性迁入且旧目录保留。"),
-                I18n.T("发现新版本后软件自行下载、校验、替换并重启；可随时暂不更新，设置页能关掉自动升级。"),
-                I18n.T("分类改为每个来源页独立一套，服务页用启动类型与运行状态等专属维度，总览页只做总览。"),
-                I18n.T("托盘图标由程序自动提升显示，不用再去系统设置里手动打开托盘开关。"),
-                I18n.T("使用说明全量重构，按当前功能重新组织，清掉过时内容与堆叠的更新日志。")
-            });
+            // 这里只列真实快照。v1.18.0 曾把两段「关于页更新日志」误植到本列表，
+            // 导致设置页的启动项快照里出现 v1.x.x 的版本条目；日志统一由 BuildChangelog 负责。
             var list = Snapshot.List();
             if (list.Count == 0)
             {
@@ -2081,6 +2176,7 @@ namespace QiDian
                     FontSize = 11, Foreground = Theme.TextMuted,
                     Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap
                 });
+                FadeInPanel(host);
                 return;
             }
             for (int i = 0; i < list.Count && i < 8; i++)
@@ -2119,6 +2215,7 @@ namespace QiDian
                 row.Children.Add(bD);
                 host.Children.Add(row);
             }
+            FadeInPanel(host);
         }
 
         /// <summary>二次确认后异步执行还原；确认框里列明将删除的项与数量。</summary>
@@ -2321,6 +2418,8 @@ namespace QiDian
 
         // ================= 关于页 =================
         const string RepoUrl = "https://github.com/JujuMLQwQ";
+        // 项目仓库：软件内「项目主页」与「打开 GitHub」都指向这里，自动升级的资产也来自这个仓库。
+        const string ProjectUrl = "https://github.com/JujuMLQwQ/QiDian-Startup-Manager";
         const string MailAddr = "jujuawa@qq.com";
         const string BiliUrl = "https://space.bilibili.com/1756877573";
         const string SignText = "只是想把心里想做的事，一件一件都做完 —— 若真能全部完成，那该有多好。";
@@ -2347,8 +2446,10 @@ namespace QiDian
                 AddInfo(info, I18n.T("运行环境"), OsInfo.FullName + "  ·  CLR " + Environment.Version);
                 AddInfo(info, I18n.T("安装形态"), I18n.T(AppPaths.Portable ? "便携版" : "安装版"));
                 AddInfo(info, I18n.T("数据目录"), AppPaths.DataDir);
+                AddInfo(info, I18n.T("作者"), "JujuMLQwQ");
                 AddInfo(info, I18n.T("设计与实现"), I18n.T("DeepSeek（Little Code Sauce） · WorkBuddy"));
                 AddInfo(info, I18n.T("测试与验收"), "JujuMLQwQ");
+                AddInfo(info, I18n.T("项目主页"), ProjectUrl);
             }
 
             var logoHost = Find<ContentControl>("AboutLogo");
@@ -2370,16 +2471,18 @@ namespace QiDian
                     if (fb != null) fb.Visibility = Visibility.Visible;
                 }
             }
+            // 作者卡写项目所有者本人；共同编写者放在副标题与「项目信息」的「设计与实现」行，
+            // 避免把 AI 名字摆在用户头像旁边，造成「作者是 AI」的误会。
             var aTag = Find<TextBlock>("AboutAuthorTag");
-            if (aTag != null) aTag.Text = I18n.T("设计与实现 · DeepSeek & WorkBuddy");
+            if (aTag != null) aTag.Text = I18n.T("项目所有者 · 设计与实现：DeepSeek & WorkBuddy");
             var aName = Find<TextBlock>("AboutAuthorName");
-            if (aName != null) aName.Text = "DeepSeek · WorkBuddy";
+            if (aName != null) aName.Text = "JujuMLQwQ";
 
             var author = Find<StackPanel>("AboutAuthor");
             if (author != null)
             {
                 author.Children.Clear();
-                AddLink(author, "GitHub", RepoUrl, RepoUrl);
+                AddLink(author, "GitHub", "github.com/JujuMLQwQ/QiDian-Startup-Manager", ProjectUrl);
                 AddLink(author, I18n.T("邮箱"), MailAddr, "mailto:" + MailAddr);
                 AddLink(author, I18n.T("B站"), BiliUrl, BiliUrl);
             }
@@ -2555,6 +2658,30 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.19.0", new string[]
+            {
+                I18n.T("设置页「启动项快照」不再混入版本更新日志；关于页更新日志补回漏掉的 v1.17.0 与 v1.18.0。"),
+                I18n.T("列表改为按像素滚动，滚到底不再留出一大块空白：不同分辨率与缩放比例下最后一项都贴住底边。"),
+                I18n.T("窗口启动居中改为按显示器工作区的物理坐标定位，多显示器与高 DPI 缩放时也落在正中。"),
+                I18n.T("关于页三个子页、侧栏导航与列表刷新补上统一的过渡动画；赞赏二维码放大到更好扫的尺寸。"),
+                I18n.T("作者卡明确区分项目所有者与共同编写者；使用说明补上 GitHub 开源与发版说明，并重跑全套代码与界面自检。")
+            });
+            AddLog(host, "v1.18.0", new string[]
+            {
+                I18n.T("窗口默认在屏幕正中打开；此前窗口句柄被提前创建，系统居中定位被跳过，才会固定在左上角。"),
+                I18n.T("托盘首次启动就会显示，不用再重启一次软件：图标提升会在外壳生成缓存键之前持续重试。"),
+                I18n.T("使用说明已内置到软件里：关于页的「常见问题」改名「使用说明」，并融合了原来的常见问题与全文说明。"),
+                I18n.T("程序清单改为 highestAvailable，管理员账户下启动即拿到完整权限，不用再手动「以管理员身份运行」。"),
+                I18n.T("「软件托管」改名为「起点托管」；关于页三枚子页签改为等间隔，并加入了赞赏二维码。")
+            });
+            AddLog(host, "v1.17.0", new string[]
+            {
+                I18n.T("安装版与便携版数据统一放在软件目录的 QiDianData，旧配置一次性迁入且旧目录保留。"),
+                I18n.T("发现新版本后软件自行下载、校验、替换并重启；可随时暂不更新，设置页能关掉自动升级。"),
+                I18n.T("分类改为每个来源页独立一套，服务页用启动类型与运行状态等专属维度，总览页只做总览。"),
+                I18n.T("托盘图标由程序自动提升显示，不用再去系统设置里手动打开托盘开关。"),
+                I18n.T("使用说明全量重构，按当前功能重新组织，清掉过时内容与堆叠的更新日志。")
+            });
             AddLog(host, "v1.16.3", new string[]
             {
                 I18n.T("窗口最小尺寸锁在默认打开的 1300×860，不能再一直往小拖；小屏自动按工作区收缩。"),
@@ -3258,6 +3385,31 @@ namespace QiDian
 
         bool Confirm(string title, string msg) { return Dialogs.Confirm(_win, title, msg); }
         void ShowMessage(string title, string msg, bool error) { Dialogs.Info(_win, title, msg, error); }
-        public void SetStatus(string s) { var t = Find<TextBlock>("StatusText"); if (t != null) t.Text = s; }
+        public void SetStatus(string s)
+        {
+            var t = Find<TextBlock>("StatusText");
+            if (t == null || t.Text == s) return;
+            t.Text = s;
+            // 状态文字变化给一次短淡入，扫描进度秒级刷新时也不会一直闪（文本相同直接跳过）
+            if (!Settings.Current.Animate || !t.IsLoaded) return;
+            t.BeginAnimation(UIElement.OpacityProperty, null);
+            t.BeginAnimation(UIElement.OpacityProperty,
+                new DoubleAnimation(0.45, 1, TimeSpan.FromMilliseconds(160))
+                { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        }
+
+        /// <summary>页面内局部内容重建后的淡入 + 轻微上浮，供设置页快照列表等复用。</summary>
+        void FadeInPanel(FrameworkElement el)
+        {
+            if (el == null || !Settings.Current.Animate || !el.IsLoaded) return;
+            var tt = el.RenderTransform as TranslateTransform;
+            if (tt == null) { tt = new TranslateTransform(); el.RenderTransform = tt; }
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            el.BeginAnimation(UIElement.OpacityProperty, null);
+            el.BeginAnimation(UIElement.OpacityProperty,
+                new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+            tt.BeginAnimation(TranslateTransform.YProperty,
+                new DoubleAnimation(8, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+        }
     }
 }
