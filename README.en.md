@@ -1,0 +1,137 @@
+# QiDian Startup Manager
+
+> [简体中文](README.md) · **English** · [日本語](README.ja.md) · [한국어](README.ko.md) · [Русский](README.ru.md) · [繁體中文](README.zh-TW.md) · [Deutsch](README.de.md)
+
+A single place to manage everything Windows starts automatically. Windows scatters startup locations across the registry Run keys, Startup folders, Task Scheduler logon/boot triggers, and services set to start at boot. QiDian pulls all of them into one list, and adds a **fifth kind of startup: Hosted Startup** — a QiDian-owned daemon that launches your programs in the delay order you choose.
+
+> Version 1.23.0 · Single-file exe · No third-party dependencies · Windows 7 SP1 / 8 / 8.1 / 10 / 11 · Built-in 简体中文 / 繁體中文 / English / 日本語 / 한국어 / Русский / Deutsch
+
+[![Release](https://img.shields.io/github/v/release/JujuMLQwQ/QiDian-Startup-Manager?color=7C5CFF&label=release)](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/JujuMLQwQ/QiDian-Startup-Manager/total?color=3BA55D&label=downloads)](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/releases)
+[![Stars](https://img.shields.io/github/stars/JujuMLQwQ/QiDian-Startup-Manager?color=F5A524&label=stars)](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/stargazers)
+[![Build](https://img.shields.io/github/actions/workflow/status/JujuMLQwQ/QiDian-Startup-Manager/build.yml?branch=main&label=build)](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/actions/workflows/build.yml)
+[![License](https://img.shields.io/badge/license-MIT-2F81F7)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Windows%207%20%E2%86%92%2011-0078D4)](docs/%E5%85%BC%E5%AE%B9%E6%80%A7%E8%AF%B4%E6%98%8E.md)
+
+<a href="https://github.com/JujuMLQwQ/QiDian-Startup-Manager">
+  <img src="docs/card.svg" alt="启点 · 启动管理器 QiDian Startup Manager" width="830"/>
+</a>
+
+![Main window (dark · Simplified Chinese)](_probe/page_list.png)
+
+![Settings page (embedded page)](_probe/page_settings.png)
+
+![About page](_probe/page_about.png)
+
+![Operation log (terminal style)](_probe/page_log.png)
+
+![Main window (English)](_probe/en/page_list.png)
+
+## Five kinds of startup
+
+| Kind | Coverage | Notes |
+| --- | --- | --- |
+| Registry | HKCU / HKLM Run and RunOnce, HKLM Wow6432Node Run/RunOnce, and Policies\Explorer\Run | What most installers use by default |
+| Startup folders | Per-user and common Startup folders | Resolves .lnk targets and arguments; .url reads the URL |
+| Task Scheduler | Logon triggers, boot triggers | Definitions read through schtasks /query /xml |
+| Services | Windows services in the HKLM services key (auto-start only by default, toggle to show all) | Read-only full picture (run state / PID / host / dependencies / description / triggers); per-item startup type and delayed-auto-start switching, plus start/stop of the running instance; critical services are locked, nothing is deleted, no bulk operations |
+| Hosted Startup | QiDian's hosted.json plus the --daemon process | Independent delay per program, optionally waiting for CPU to settle or free memory before launching, so boot does not fight for resources |
+
+## Actually managing, not just adding
+
+- **Enable / Disable**: an inline toggle. Disabling is not deletion — registry values are serialized wholesale into HKCU\Software\QiDian\Quarantine, and files in Startup folders are moved to a quarantine directory with their metadata preserved, ready to be restored exactly as they were.
+- **Edit**: name, command line, working directory, delay, run as administrator, trigger (logon/boot) are all editable; hosted items are edited straight in the hosted list.
+- **Delete**: registry values, shortcuts, and scheduled tasks are each deleted according to their own semantics; the confirmation before deletion can be turned off.
+- **Run now**, **Open file location**, **Copy command line**, **View details** (publisher, digital signature status, file size, modification time, risk score and its reasons).
+- **Search and filter**: full-text search + source filter (five kinds) + status filter (disabled / risky / missing file / duplicate) + statistics cards; entries pointing at the same program get a duplicate badge.
+- **Risk hints**: a missing file is high risk, a file in a temp/download directory is medium risk, an unsigned executable is low risk.
+- **Tray resident**: closing the window and minimizing can each send it to the tray; the tray menu follows the theme (custom rounded menu since v1.3.4) and can toggle autorun and residence in one click.
+- **Log and backups**: qidian.log records every write and delete; the backup and quarantine directories can be opened at any time; the "Startup snapshots" card in settings saves a full list of the four source types in one click, and restoring takes another automatic backup plus a second confirmation listing what will be deleted / restored (services are not included).
+
+## Interface
+
+A custom-drawn borderless WPF window with light/dark themes switched at runtime (no restart): custom title bar, sidebar source/status filters, six statistics cards, filter chips, inline status chips and an icon column. Icons are extracted from the target exe; signatures are verified with WinVerifyTrust. Settings, editing, and detail dialogs share the same palette as the main window, so dark mode never flashes white.
+
+## Updates
+
+Current **v1.23.0**: **all 867 German strings translated in full** (100% coverage, English fallback removed), **complete built-in manuals for all seven languages** (four new ones: Japanese / Korean / Russian / German), **custom-drawn dark dropdowns in the installer** (rounded border, custom arrow and expanded list, replacing the system white square), plus cleanup of Chinese leftovers in the Japanese / Korean / Russian strings and in the German translations.
+
+> This release ran all three layers of self-checks — black-box (real rendering / isolated install, upgrade, repair, uninstall / seven-language probe), white-box (pure-function self-test), and gray-box (real window geometry measurements + multi-page wizard screenshots) — and compared against a source snapshot taken before the changes. See [CHANGELOG.md](CHANGELOG.md).
+
+> The tray icon is promoted automatically (QiDian writes its own path's `IsPromoted=1` and re-registers), so you never need to open Windows' "Other system tray icons" switch; moving the extracted folder is handled the same way.
+
+Previous **v1.22.0**: a seven-language installer with seven custom options, automatic detection of system language and theme on first launch, and root-cause fixes for the install-preference marker and the `AppPaths.Init` order.
+
+| Version | Main changes |
+| --- | --- |
+| v1.23.0 | All 867 German strings translated, Japanese / Korean / Russian / German built-in manuals, fully custom-drawn installer dropdowns, Chinese-leftover cleanup and multi-line entry fixes; seven languages × 40 pages + 16 gray-box checks + both package forms all green |
+| v1.22.0 | Seven-language installer with seven options, automatic system language/theme detection, install-preference marker and initialization-order fixes, strict anti-interference tray verification; seven languages × 40 pages + 16 gray-box checks + both package forms all green |
+
+For earlier versions see [CHANGELOG.md](CHANGELOG.md).
+
+## Two package forms
+
+### Portable (unzip and run)
+
+Unzip 启点启动管理器-便携版.zip and double-click 启点启动管理器.exe. The QiDian.portable file beside it is the portable marker: both the installed and portable forms keep all data (settings, hosted list, backups, quarantine, icon cache, upgrade temp files) in QiDianData\ next to the exe, so copying the folder carries the entire state with it.
+
+### Installer
+
+Run 启点启动管理器-安装版.exe: an installer carrying the main program payload. You can choose the install location, whether to create desktop/Start Menu shortcuts, and whether to launch the hosted daemon at boot. It installs into the current user's directory and normally needs no administrator rights; uninstall information goes to HKCU's Uninstall\QiDianStartupManager, so it can be removed from "Apps & features" or by running 卸载.exe in the install directory.
+
+Command line: --silent --dir=PATH, --uninstall, --no-shortcuts.
+
+## Building
+
+No Visual Studio, no MSBuild, no network needed: the Roslyn compiler builds directly against the .NET Framework 4.x reference assemblies.
+
+```bash
+bash build.sh build/启点启动管理器.exe          # 主程序
+bash build_installer.sh                        # 主程序 + 安装版（自动内嵌载荷）
+```
+
+Self-check: `启点启动管理器.exe --selftest` really creates / disables / enables / deletes four kinds of test entries and writes selftest.log.
+
+## Compatibility
+
+| System | Status | Notes |
+| --- | --- | --- |
+| Windows 11 / 10 | Full support | Light/dark themes, Task Scheduler read/write, highestAvailable by default; no manual elevation needed under an administrator account |
+| Windows 8.1 / 8 | Full support | Same as above, no system-level differences |
+| Windows 7 SP1 | Supported | Requires .NET Framework 4.x (included in normal Windows Update rollups; the built-in 3.5.1 is not enough) |
+
+Details in docs/兼容性说明.md.
+
+## Layout
+
+```
+src/Core/     Scanning and management: registry, Startup folders, Task Scheduler, Hosted Startup, enumeration/icons/signatures, JSON, settings
+src/UI/       WPF interface: MainWindow.xaml (loaded at runtime with XamlReader), Shell controller, dialogs, themes
+src/Tools/    Self-test cases
+src/Setup/    Installer (custom-drawn WinForms, main program embedded)
+_probe/       Development probes and rendered screenshots
+```
+
+## Support the project
+
+If QiDian saved you time wrestling with startup entries, scan to leave a tip. Any amount is welcome, and the project stays free and open source.
+
+<img src="_assets/reward.png" alt="赞赏二维码" width="360"/>
+
+The same QR code is built into the app's "About → Project info" page.
+
+## License
+
+MIT License, full text in [LICENSE](LICENSE). Free to use, modify, and distribute, including commercially, as long as the copyright notice and license text are retained.
+
+**Design and implementation**: DeepSeek (Little Code Sauce) · WorkBuddy · **Testing and acceptance**: JujuMLQwQ
+
+> Up to v1.13.1 developed by DeepSeek alone; from v1.14.0 jointly by DeepSeek and WorkBuddy, with JujuMLQwQ on testing and acceptance.
+
+Project home: [GitHub](https://github.com/JujuMLQwQ) · jujuawa@qq.com · [Bilibili](https://space.bilibili.com/1756877573)
+
+## Star history
+
+[![Star History Chart](https://api.star-history.com/svg?repos=JujuMLQwQ/QiDian-Startup-Manager&type=Date&theme=dark)](https://star-history.com/#JujuMLQwQ/QiDian-Startup-Manager&Date)
+
+Chart drawn daily by [star-history.com](https://star-history.com); if it is slow or fails to load, click the chart for the interactive version.

@@ -1,5 +1,7 @@
 # 启点 · 启动管理器（QiDian Startup Manager）
 
+> **简体中文** · [English](README.en.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Русский](README.ru.md) · [繁體中文](README.zh-TW.md) · [Deutsch](README.de.md)
+
 Windows 自启动项目的统一管理器。系统自带的启动位置很分散——注册表 Run 键、启动文件夹、任务计划的登录/开机触发、开机自动启动的 Windows 服务——本程序把它们全部收进同一个列表，并在其上增加**第五类起点：起点托管**（由启点自己的守护进程按你设定的延迟顺序拉起程序）。
 
 > 版本 1.23.0 · 单文件 exe · 无第三方依赖 · 支持 Windows 7 SP1 / 8 / 8.1 / 10 / 11 · 内置简体中文 / 繁體中文 / English / 日本語 / 한국어 / Русский / Deutsch
@@ -114,7 +116,7 @@ _probe/       开发期探针与渲染截图
 
 如果启点帮你省下了折腾启动项的时间，欢迎扫码赞赏。金额随意，心意最重要；项目会继续免费开源。
 
-<img src="_assets/reward.png" alt="赞赏二维码" width="220"/>
+<img src="_assets/reward.png" alt="赞赏二维码" width="360"/>
 
 同一张二维码也内置在软件的「关于 → 项目信息」页里。
 

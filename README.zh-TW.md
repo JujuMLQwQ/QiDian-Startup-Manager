@@ -1,0 +1,137 @@
+# 啟點 · 啟動管理器（QiDian Startup Manager）
+
+> [简体中文](README.md) · [English](README.en.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Русский](README.ru.md) · **繁體中文** · [Deutsch](README.de.md)
+
+Windows 自啟動項目的統一管理器。系統內建的啟動位置很分散——登錄檔 Run 機碼、啟動資料夾、工作排程器的登入/開機觸發、開機自動啟動的 Windows 服務——本程式把它們全部收進同一個清單，並在其上增加**第五類起點：起點託管**（由啟點自己的常駐程式依你設定的延遲順序拉起程式）。
+
+> 版本 1.23.0 · 單檔 exe · 無第三方依賴 · 支援 Windows 7 SP1 / 8 / 8.1 / 10 / 11 · 內建簡體中文 / 繁體中文 / English / 日本語 / 한국어 / Русский / Deutsch
+
+[![Release](https://img.shields.io/github/v/release/JujuMLQwQ/QiDian-Startup-Manager?color=7C5CFF&label=release)](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/JujuMLQwQ/QiDian-Startup-Manager/total?color=3BA55D&label=downloads)](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/releases)
+[![Stars](https://img.shields.io/github/stars/JujuMLQwQ/QiDian-Startup-Manager?color=F5A524&label=stars)](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/stargazers)
+[![Build](https://img.shields.io/github/actions/workflow/status/JujuMLQwQ/QiDian-Startup-Manager/build.yml?branch=main&label=build)](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/actions/workflows/build.yml)
+[![License](https://img.shields.io/badge/license-MIT-2F81F7)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Windows%207%20%E2%86%92%2011-0078D4)](docs/%E5%85%BC%E5%AE%B9%E6%80%A7%E8%AF%B4%E6%98%8E.md)
+
+<a href="https://github.com/JujuMLQwQ/QiDian-Startup-Manager">
+  <img src="docs/card.svg" alt="启点 · 启动管理器 QiDian Startup Manager" width="830"/>
+</a>
+
+![主介面（深色 · 簡體中文）](_probe/page_list.png)
+
+![設定頁（內嵌頁面）](_probe/page_settings.png)
+
+![關於頁](_probe/page_about.png)
+
+![操作記錄（終端機樣式）](_probe/page_log.png)
+
+![主介面（English）](_probe/en/page_list.png)
+
+## 五類起點
+
+| 類別 | 涵蓋範圍 | 說明 |
+| --- | --- | --- |
+| 登錄檔 | HKCU / HKLM 的 Run、RunOnce，HKLM Wow6432Node 的 Run/RunOnce，以及 Policies\Explorer\Run | 絕大多數安裝程式的預設做法 |
+| 啟動資料夾 | 使用者啟動資料夾、公用啟動資料夾 | 解析 .lnk 的目標與參數，.url 讀取網址 |
+| 工作排程 | 登入觸發、開機觸發 | 透過 schtasks /query /xml 讀取定義 |
+| 服務 | HKLM 服務機碼裡的 Windows 服務（預設只列自動啟動，可開關顯示全部） | 唯讀全貌（執行狀態 / PID / 宿主 / 相依性 / 描述 / 觸發程序）；逐項切換啟動類型與延遲自動啟動，可啟停目前執行個體；關鍵服務已鎖定，不刪除、不批次操作 |
+| 起點託管 | 啟點自己的 hosted.json 加 --daemon 常駐程式 | 每個程式獨立延遲，還可等 CPU 降下來或記憶體充裕再拉起，避免開機搶資源 |
+
+## 真的在「管理」，不只是新增
+
+- **啟用 / 停用**：行內開關一鍵切換。停用不是刪除——登錄檔值被整體序列化進 HKCU\Software\QiDian\Quarantine，啟動資料夾裡的檔案被移到隔離目錄並保留中繼資料，隨時可原樣還原。
+- **編輯**：名稱、命令列、工作目錄、延遲、是否以管理員執行、觸發方式（登入/開機）都可改；託管項直接改託管清單。
+- **刪除**：登錄檔值、捷徑檔、排程工作分別按各自語意刪除，刪除前確認可關。
+- **立即執行**、**開啟檔案位置**、**複製命令列**、**檢視詳情**（發行者、數位簽章狀態、檔案大小、修改時間、風險評分與理由）。
+- **檢索與篩選**：全文搜尋 + 來源篩選（五類）+ 狀態篩選（已停用 / 有風險 / 檔案缺失 / 有重複）+ 統計卡；指向同一程式的條目會加上重複徽章。
+- **風險提示**：檔案不存在判高風險，位於暫存/下載目錄判中風險，無簽章可執行檔判低風險。
+- **系統匣常駐**：關閉視窗 / 最小化可分別收進系統匣，系統匣選單跟隨主題（v1.3.4 自繪圓角選單），可一鍵啟停自啟與管理常駐。
+- **記錄與備份**：qidian.log 記錄每次寫入/刪除，備份與隔離區目錄隨時可開啟；設定頁的「啟動項快照」可一鍵保存四類來源的全量清單，還原前自動再備份並二次確認列明刪除 / 恢復項（服務不參與）。
+
+## 介面
+
+WPF 自繪無邊框視窗，深淺雙主題執行時切換（不重啟）：自繪標題列、側欄來源/狀態篩選、六張統計卡、篩選膠囊、行內狀態膠囊與圖示欄。圖示從目標 exe 擷取，簽章經 WinVerifyTrust 驗證。設定、編輯、詳情等對話框與主介面同一套配色，暗色下不閃白。
+
+## 更新
+
+目前 **v1.23.0**：**德語 867 條全量真譯**（覆蓋率 100%，刪掉英文回退）、**七語各自完整內建使用說明**（新增日 / 韓 / 俄 / 德四份）、**安裝器自繪深色下拉**（圓角邊框 + 自繪三角箭頭與展開清單，去掉系統白底方塊），並清理日語 / 韓語 / 俄語詞條與德語真譯裡的中文殘留。
+
+> 本版把黑盒（真實渲染 / 隔離安裝升級修復卸載 / 七語探針）、白盒（純函式自檢）、灰盒（真實視窗幾何量測 + 精靈多頁截圖）三層自檢都跑了一遍，並用改動前源碼快照做了對照，詳見 [CHANGELOG.md](CHANGELOG.md)。
+
+> 系統匣圖示由程式自動提升顯示（寫自身路徑的 `IsPromoted=1` 並重新註冊），不需要手動開啟 Windows 的「其他系統匣圖示」開關；換解壓目錄也照樣自動處理。
+
+上一版 **v1.22.0**：安裝器七語介面與七項自訂選項、軟體首次啟動自動識別系統語言與主題、安裝偏好標記與 `AppPaths.Init` 順序根因修復、系統匣抗干擾嚴格驗證。
+
+| 版本 | 主要變化 |
+| --- | --- |
+| v1.23.0 | 德語 867 條全量真譯、日 / 韓 / 俄 / 德四語內建說明書、安裝器完全自繪下拉、七語殘留清理與跨行詞條修復；七語 40 頁 + 16 項灰盒 + 雙形態全綠 |
+| v1.22.0 | 安裝器七語與七項自訂選項、軟體自動識別系統語言與主題、安裝偏好標記與初始化順序根因修復、系統匣抗干擾嚴格驗證；七語 40 頁 + 16 項灰盒 + 雙形態全綠 |
+
+更早的版本變化見 [CHANGELOG.md](CHANGELOG.md)。
+
+## 兩種打包
+
+### 攜帶版（解壓即用）
+
+解壓 启点启动管理器-便携版.zip，雙擊 启点启动管理器.exe 即可。同目錄的 QiDian.portable 是攜帶標記：安裝版與攜帶版都把全部資料（設定、託管清單、備份、隔離區、圖示快取、升級暫存檔）寫在 exe 同目錄的 QiDianData\ 下，整個資料夾拷走即可帶走全部狀態。
+
+### 安裝版
+
+執行 启点启动管理器-安装版.exe：自帶主程式載荷的安裝器，可選擇安裝位置、是否建立桌面/開始功能表捷徑、是否開機自動拉起託管常駐。安裝到目前使用者目錄，預設不需要管理員權限；卸載資訊寫入 HKCU 的 Uninstall\QiDianStartupManager，可在「應用程式和功能」裡卸載，也可執行安裝目錄裡的 卸载.exe。
+
+命令列：--silent --dir=PATH、--uninstall、--no-shortcuts。
+
+## 建置
+
+無需 Visual Studio、無需 MSBuild、無需連網：用 Roslyn 編譯器直接對 .NET Framework 4.x 的參考組件編譯。
+
+```bash
+bash build.sh build/启点启动管理器.exe          # 主程序
+bash build_installer.sh                        # 主程序 + 安装版（自动内嵌载荷）
+```
+
+自檢：`启点启动管理器.exe --selftest`，會真實建立/停用/啟用/刪除四類測試項並寫 selftest.log。
+
+## 相容性
+
+| 系統 | 狀態 | 備註 |
+| --- | --- | --- |
+| Windows 11 / 10 | 完整支援 | 深淺主題、工作排程讀寫、highestAvailable 預設最高可用權限，管理員帳戶下無需手動提權 |
+| Windows 8.1 / 8 | 完整支援 | 同上，無系統級差異 |
+| Windows 7 SP1 | 支援 | 需已安裝 .NET Framework 4.x（Windows Update 一般更新即帶；系統內建的 3.5.1 不夠） |
+
+細節見 docs/兼容性说明.md。
+
+## 目錄
+
+```
+src/Core/     掃描與管理：登錄檔、啟動資料夾、工作排程、起點託管、列舉/圖示/簽章、JSON、設定
+src/UI/       WPF 介面：MainWindow.xaml（執行時 XamlReader 載入）、Shell 控制器、對話框、主題
+src/Tools/    自檢用例
+src/Setup/    安裝器（WinForms 自繪，內嵌主程式）
+_probe/       開發期探針與渲染截圖
+```
+
+## 支持一下
+
+如果啟點幫你省下了折騰啟動項的時間，歡迎掃碼贊助。金額隨意，心意最重要；專案會繼續免費開源。
+
+<img src="_assets/reward.png" alt="赞赏二维码" width="360"/>
+
+同一張 QR 碼也內建在軟體的「關於 → 專案資訊」頁裡。
+
+## 開源授權
+
+MIT License，全文見 [LICENSE](LICENSE)。可以自由使用、修改、散佈，也可以用於商業專案，只需保留版權聲明與授權條款原文。
+
+**設計與實作**：DeepSeek（Little Code Sauce） · WorkBuddy · **測試與驗收**：JujuMLQwQ
+
+> v1.13.1 及之前由 DeepSeek 獨立完成；v1.14.0 起由 DeepSeek 與 WorkBuddy 共同推進，JujuMLQwQ 負責測試與驗收。
+
+專案首頁：[GitHub](https://github.com/JujuMLQwQ) · jujuawa@qq.com · [B 站](https://space.bilibili.com/1756877573)
+
+## 星標趨勢
+
+[![Star History Chart](https://api.star-history.com/svg?repos=JujuMLQwQ/QiDian-Startup-Manager&type=Date&theme=dark)](https://star-history.com/#JujuMLQwQ/QiDian-Startup-Manager&Date)
+
+圖由 [star-history.com](https://star-history.com) 按天繪製；圖慢或沒載出來時，點圖開啟互動版。
