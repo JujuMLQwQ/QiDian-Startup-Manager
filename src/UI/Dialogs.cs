@@ -202,7 +202,7 @@ namespace QiDian
 
             public bool Show()
             {
-                if (Settings.Current.Animate)
+                if (Shell.Anim())
                 {
                     W.Opacity = 0;
                     var sc = new ScaleTransform(0.96, 0.96);

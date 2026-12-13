@@ -76,6 +76,25 @@ namespace QiDian
             try { _scan = Scanner.Scan(null); Console.WriteLine("SCAN items=" + _scan.Items.Count); }
             catch (Exception ex) { Console.WriteLine("SCANFAIL " + ex.Message); }
 
+            if (args.Length > 3 && args[3] == "tray")
+            {
+                var tt = new DispatcherTimer();
+                tt.Interval = TimeSpan.FromMilliseconds(300);
+                tt.Tick += (s, e) =>
+                {
+                    tt.Stop();
+                    TrayOutsideClick();
+                    TrayEsc();
+                    Console.WriteLine("TRAYDONE");
+                    try { _win.Close(); } catch { }
+                    app.Shutdown();
+                };
+                tt.Start();
+                app.Run();
+                Console.WriteLine("EXIT");
+                return;
+            }
+
             if (args.Length > 3 && args[3] == "geom")
             {
                 GeometryStart(app);
@@ -713,6 +732,9 @@ namespace QiDian
         static TrayHost _tray;
 
         [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern short GetAsyncKeyState(int vKey);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
         static extern void mouse_event(uint flags, int dx, int dy, uint data, IntPtr extra);
 
         [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -745,7 +767,12 @@ namespace QiDian
             System.Threading.Thread.Sleep(450);
             var f = typeof(TrayHost).GetField("_menu", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
             bool still = f != null && f.GetValue(Tray()) != null;
-            Console.WriteLine("  TRAY_AFTER_OUTSIDE stillOpen=" + still);
+            var t = Tray();
+            object watch = typeof(TrayHost).GetField("_dismissWatch", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(t);
+            object primed = typeof(TrayHost).GetField("_watchPrimed", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(t);
+            object rect = typeof(TrayHost).GetField("_menuRect", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(t);
+            Console.WriteLine("  TRAY_AFTER_OUTSIDE stillOpen=" + still + " watch=" + (watch != null) + " primed=" + primed + " rect=" + rect);
+            GCheck(!still, "托盘菜单点空白处会收起", "stillOpen=" + still + " watch=" + (watch != null) + " primed=" + primed + " rect=" + rect);
         }
 
         /// <summary>按 Esc：菜单没有焦点，靠全局键盘钩子收。</summary>
@@ -758,7 +785,7 @@ namespace QiDian
             System.Threading.Thread.Sleep(450);
             var f = typeof(TrayHost).GetField("_menu", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
             bool still = f != null && f.GetValue(Tray()) != null;
-            Console.WriteLine("  TRAY_AFTER_ESC stillOpen=" + still);
+            GCheck(!still, "托盘菜单按 Esc 会收起", "stillOpen=" + still);
         }
 
         /// <summary>直接调私有 ShowMenu，把主题托盘菜单画到屏幕上再截屏。</summary>
@@ -1106,6 +1133,54 @@ namespace QiDian
             t.Start();
         }
 
+        /// <summary>非中文语言下，界面文案里不该再出现汉字（日志正文、语言名、用户数据除外）。</summary>
+        static void ScanLang(string tag)
+        {
+            try
+            {
+                // 简/繁中文与日文都用汉字，CJK 检测只对「不该出现汉字」的语言有意义
+                if (I18n.Lang == "zh-CN" || I18n.Lang == "zh-TW" || I18n.Lang == "ja-JP") return;
+                var allow = new HashSet<string>(new[] { "简体中文", "繁體中文", "日本語", "中文", "繁體", "简体" });
+                var root = _win.Content as DependencyObject;
+                if (root == null) return;
+                int leaks = 0;
+                var samples = new List<string>();
+                var stack = new Stack<DependencyObject>();
+                stack.Push(root);
+                while (stack.Count > 0)
+                {
+                    var d = stack.Pop();
+                    string text = null;
+                    var tb = d as TextBlock;
+                    if (tb != null) text = tb.Text;
+                    else
+                    {
+                        var cc = d as ContentControl;
+                        if (cc != null) text = cc.Content as string;
+                    }
+                    if (!string.IsNullOrEmpty(text))
+                    {
+                        string t = text.Trim();
+                        if (!allow.Contains(t))
+                        {
+                            bool han = false;
+                            foreach (char c in t) if (c >= 0x4E00 && c <= 0x9FFF) { han = true; break; }
+                            if (han)
+                            {
+                                leaks++;
+                                if (samples.Count < 12) samples.Add(t.Replace("\n", " ").Replace("\r", " "));
+                            }
+                        }
+                    }
+                    int n = VisualTreeHelper.GetChildrenCount(d);
+                    for (int i = 0; i < n; i++) stack.Push(VisualTreeHelper.GetChild(d, i));
+                }
+                Console.WriteLine("  LANGSUM " + tag + " lang=" + I18n.Lang + " cjk=" + leaks);
+                foreach (var s in samples) Console.WriteLine("  LANGLEAK " + tag + " :: " + (s.Length > 120 ? s.Substring(0, 120) : s));
+            }
+            catch (Exception ex) { Console.WriteLine("  LANGFAIL " + tag + " :: " + ex.Message); }
+        }
+
         /// <summary>
         /// 文字体检：Display 排版模式下量自然宽高（模拟器默认的 Ideal 模式会比 WPF 窄 2%，
         /// 那 2% 曾经让每国语言都误报一条状态栏）。三种问题分开报：
@@ -1287,6 +1362,7 @@ namespace QiDian
             ScanClipped(name);
             ScanAlign(name);
             ScanMetrics(name);
+            ScanLang(name);
             try
             {
                 if (name == "trayreal") { GrabScreen(name); return; }

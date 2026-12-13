@@ -72,7 +72,7 @@ namespace QiDian
             // 之后再挂 SourceInitialized 永远不会走到 —— 以前最大化钩子就是这么丢的：窗口按屏幕尺寸
             // 铺满（1920x1080）而不是工作区（1920x1032），底部被任务栏盖掉一截。这里直接装上。
             HookMaximize();
-            ApplyWindowTransitions(Settings.Current.Animate);
+            ApplyWindowTransitions(Shell.Anim());
             // HWND 建好时再补一次；显示后的第一次激活也补一次，免得 DWM 在 ShowWindow 时把偏好丢掉
             _win.SourceInitialized += (s, e) => { ApplyCorner(_win); HookMaximize(); };
             _win.Activated += FirstActivateCorner;
@@ -150,7 +150,7 @@ namespace QiDian
             ApplyWindowChrome();
             // 构造函数里已经设过圆角，这里只补一次（WindowChrome 重新应用后 DWM 有时要重设才生效）
             _win.Dispatcher.BeginInvoke(new Action(ApplyNativeCorner), DispatcherPriority.Loaded);
-            _win.Dispatcher.BeginInvoke(new Action(delegate { ApplyWindowTransitions(Settings.Current.Animate); }), DispatcherPriority.Loaded);
+            _win.Dispatcher.BeginInvoke(new Action(delegate { ApplyWindowTransitions(Shell.Anim()); }), DispatcherPriority.Loaded);
             var aboutLogo = Find<ContentControl>("AboutLogo");
             if (aboutLogo != null) aboutLogo.Content = Logo.Icon(52);
 
@@ -624,6 +624,9 @@ namespace QiDian
             if (chrome != null) chrome.CornerRadius = new CornerRadius(0);
         }
 
+        /// <summary>动画总开关：用户设置优先，自检截图模式只在本次进程内临时关闭，绝不改配置。</summary>
+        public static bool Anim() { return Settings.Current.Animate && !App.SuppressAnimation; }
+
         /// <summary>
         /// 窗口过渡开关。动画总开关关掉时（截图、低配机），把系统的最大化/还原过渡一并禁用，
         /// 免得界面其它动效停了、窗口还在自己缩放。
@@ -773,14 +776,14 @@ namespace QiDian
         bool Privileged { get { return Priv.CanLocal || _brokerUp; } }
 
         /// <summary>遮罩至少露这么久：扫描再快也不至于一闪而过，动画要看得见。</summary>
-        int MinSplashMs { get { return Settings.Current.Animate ? 620 : 220; } }
+        int MinSplashMs { get { return Shell.Anim() ? 620 : 220; } }
 
         /// <summary>启动遮罩：logo 进度条来回滑动，扫描结束（且露够最短时间）后淡出。</summary>
         void StartSplash()
         {
             if (!_splashClock.IsRunning) _splashClock.Start();
             var bar = Find<Border>("SplashBar");
-            if (bar != null && Settings.Current.Animate)
+            if (bar != null && Shell.Anim())
             {
                 var tt = bar.RenderTransform as TranslateTransform;
                 if (tt == null) { tt = new TranslateTransform(); bar.RenderTransform = tt; }
@@ -815,7 +818,7 @@ namespace QiDian
             var splash = Find<Grid>("Splash");
             if (splash == null) return;
             AppPaths.Log("启动遮罩 " + _splashClock.ElapsedMilliseconds + " ms");
-            if (!Settings.Current.Animate) { splash.Visibility = Visibility.Collapsed; return; }
+            if (!Shell.Anim()) { splash.Visibility = Visibility.Collapsed; return; }
             var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(260))
             { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
             fade.Completed += (s, e) => splash.Visibility = Visibility.Collapsed;
@@ -857,7 +860,7 @@ namespace QiDian
             if (st == null) return;
             double to = down ? 0.965 : 1.0;
             b.Opacity = down ? 0.86 : 1.0;
-            if (!Settings.Current.Animate) { st.ScaleX = to; st.ScaleY = to; return; }
+            if (!Shell.Anim()) { st.ScaleX = to; st.ScaleY = to; return; }
             var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
             var ax = new DoubleAnimation(st.ScaleX, to, TimeSpan.FromMilliseconds(90)) { EasingFunction = ease };
             var ay = new DoubleAnimation(st.ScaleY, to, TimeSpan.FromMilliseconds(90)) { EasingFunction = ease };
@@ -869,7 +872,7 @@ namespace QiDian
         void AnimateBootSwitch(Action mid)
         {
             var tb = Find<TextBlock>("StatBootN");
-            if (tb == null || !Settings.Current.Animate) { if (mid != null) mid(); return; }
+            if (tb == null || !Shell.Anim()) { if (mid != null) mid(); return; }
             // 快速连点：清掉上一次尚未完成的淡出，别让 _uptimeAnimating 卡在 true
             if (_uptimeAnimating)
             {
@@ -931,7 +934,7 @@ namespace QiDian
         {
             if (_snap == null) _snap = Find<Image>("ThemeSnap");
             var el = _win.Content as FrameworkElement;
-            if (_snap == null || el == null || !Settings.Current.Animate || el.ActualWidth < 2)
+            if (_snap == null || el == null || !Shell.Anim() || el.ActualWidth < 2)
             {
                 SwapTheme();
                 return;
@@ -1302,7 +1305,7 @@ namespace QiDian
             if (t == null) return;
             int from;
             if (!int.TryParse(t.Text, out from)) from = 0;
-            if (!Settings.Current.Animate || from == value) { t.Text = value.ToString(); return; }
+            if (!Shell.Anim() || from == value) { t.Text = value.ToString(); return; }
             var timer = new DispatcherTimer();
             timer.Interval = TimeSpan.FromMilliseconds(26);
             const int steps = 9;
@@ -1931,7 +1934,7 @@ namespace QiDian
         {
             if (to == null) { if (after != null) after(); return; }
             int token = ++tok[0];
-            bool animate = Settings.Current.Animate && _splashDone;
+            bool animate = Shell.Anim() && _splashDone;
             if (from == null || from == to || !animate)
             {
                 if (from != null && from != to) from.Visibility = Visibility.Collapsed;
@@ -1972,7 +1975,7 @@ namespace QiDian
             // 启动遮罩还没退场时不要播页面动画：遮罩一淡出，后面的内容正好再演一遍，看着像加载了两次
             if (!_splashDone) { el.Opacity = 1; var pre = el.RenderTransform as TranslateTransform; if (pre != null) pre.Y = 0; return; }
             var tt = el.RenderTransform as TranslateTransform;
-            if (!Settings.Current.Animate)
+            if (!Shell.Anim())
             {
                 el.Opacity = 1;
                 if (tt != null) tt.Y = 0;
@@ -2019,7 +2022,7 @@ namespace QiDian
         /// <summary>重复点同一个页签时给一次轻微的内容脉冲，避免「点了没反应」。</summary>
         void Pulse(FrameworkElement el)
         {
-            if (el == null || !Settings.Current.Animate) return;
+            if (el == null || !Shell.Anim()) return;
             var tt = el.RenderTransform as TranslateTransform;
             if (tt == null) { tt = new TranslateTransform(); el.RenderTransform = tt; }
             var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
@@ -2030,7 +2033,7 @@ namespace QiDian
         /// <summary>三枚子页签胶囊选中时给一下轻量缩放反馈（不改画刷，避免污染共享资源）。</summary>
         void BumpTab(int i)
         {
-            if (!Settings.Current.Animate) return;
+            if (!Shell.Anim()) return;
             var b = Find<FrameworkElement>(i == 0 ? "TabInfo" : (i == 1 ? "TabFaq" : "TabLog"));
             if (b == null) return;
             var st = b.RenderTransform as ScaleTransform;
@@ -2049,7 +2052,7 @@ namespace QiDian
             b.Background = active ? Theme.CardHover : Brushes.Transparent;
             b.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
             // 导航高亮不再硬切：给一个短促的淡入，跟着动画总开关走
-            if (active && Settings.Current.Animate && b.IsLoaded)
+            if (active && Shell.Anim() && b.IsLoaded)
             {
                 var tt = b.RenderTransform as TranslateTransform;
                 if (tt == null) { tt = new TranslateTransform(); b.RenderTransform = tt; }
@@ -2141,6 +2144,26 @@ namespace QiDian
                 StartScan();   // 默认视图与全量视图条目数不同，立即重扫一次
             });
 
+            var keep = Find<ComboBox>("SetLogKeep");
+            if (keep != null)
+            {
+                foreach (int n in new int[] { 1, 3, 5, 10, 20 })
+                    keep.Items.Add(new ComboBoxItem { Content = n + " " + I18n.T("份"), Tag = n });
+                keep.SelectionChanged += (s2, e2) =>
+                {
+                    if (_syncingCombo) return;
+                    var it = keep.SelectedItem as ComboBoxItem;
+                    if (it == null || !(it.Tag is int)) return;
+                    int n = (int)it.Tag;
+                    if (n == Settings.Current.LogKeepCount) return;
+                    Settings.Current.LogKeepCount = n;
+                    Settings.Current.Save();
+                    try { AppPaths.RotateLog(n); } catch { }
+                    SetStatus(I18n.T("日志保留份数") + " · " + n + " " + I18n.T("份"));
+                };
+                SelectLogKeep(Settings.Current.LogKeepCount);
+            }
+
             for (int i = 0; i < I18n.Codes.Length; i++)
             {
                 var rb = Find<RadioButton>("Lang" + i);
@@ -2159,8 +2182,6 @@ namespace QiDian
                 SetStatus(I18n.T("已恢复默认设置"));
                 App.Restart();
             };
-            var setBack = Find<Button>("BtnSettingsBack");
-            if (setBack != null) setBack.Click += (s, e) => ShowPage(0);
 
             // P1-4 启动项快照：创建 / 打开目录 / 列表里的还原与删除
             var snapC = Find<Button>("BtnSnapshotCreate");
@@ -2199,6 +2220,7 @@ namespace QiDian
             SetChk("SetCheckUpdate", st.CheckUpdate);
             SetChk("SetAutoUpdate", st.AutoUpdate);
             SelectUpdateHours(st.UpdateHours);
+            SelectLogKeep(st.LogKeepCount);
             SetChk("SetTray", st.CloseToTray);
             SetChk("SetMinTray", st.MinimizeToTray);
             SetChk("SetFollowSystem", st.FollowSystemTheme);
@@ -2607,10 +2629,16 @@ namespace QiDian
             try
             {
                 var asm = typeof(Shell).Assembly;
-                using (var s = asm.GetManifestResourceStream("Manual.txt"))
+                // 中文（简/繁）读中文说明，其余语言一律读英文说明，避免切语言后整页中文残留。
+                bool zh = I18n.Lang == "zh-CN" || I18n.Lang == "zh-TW";
+                using (var s = asm.GetManifestResourceStream(zh ? "Manual.txt" : "Manual.en.txt"))
                 {
                     if (s == null) return "";
-                    using (var r = new StreamReader(s, Encoding.UTF8)) return r.ReadToEnd();
+                    using (var r = new StreamReader(s, Encoding.UTF8))
+                    {
+                        string text = r.ReadToEnd();
+                        return I18n.Lang == "zh-TW" ? I18n.ToTraditional(text) : text;
+                    }
                 }
             }
             catch { return ""; }
@@ -2618,6 +2646,7 @@ namespace QiDian
 
         static bool IsSection(string l)
         {
+            if (l.StartsWith("# ")) return true;   // 英文说明用 "# " 标记章节，避免与正文编号混淆
             if (l.Length < 2 || l.IndexOf('、') < 0) return false;
             return "一二三四五六七八九十".IndexOf(l[0]) >= 0;
         }
@@ -2641,12 +2670,12 @@ namespace QiDian
                 bool sep = true;
                 foreach (char c in l) if (c != '=' && c != '-') { sep = false; break; }
                 if (sep && l.Length >= 3) continue;
-                if (IsSection(l))
-                {
-                    if (title.Length > 0 || body.Count > 0)
-                        sections.Add(new KeyValuePair<string, List<string>>(title, new List<string>(body)));
-                    title = l; body.Clear(); continue;
-                }
+                    if (IsSection(l))
+                    {
+                        if (title.Length > 0 || body.Count > 0)
+                            sections.Add(new KeyValuePair<string, List<string>>(title, new List<string>(body)));
+                        title = l.StartsWith("# ") ? l.Substring(2) : l; body.Clear(); continue;
+                    }
                 body.Add(l);
             }
             if (title.Length > 0 || body.Count > 0)
@@ -2720,6 +2749,15 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.21.0", new string[]
+            {
+                I18n.T("托盘菜单点空白处或按 Esc 会立刻收起：菜单期间挂全局低级鼠标与键盘钩子，同步关掉弹窗并清掉监听状态。"),
+                I18n.T("修复真机没有过渡动画：截图自检只关掉本次进程动画、不再写进设置；旧配置里被写成关闭的一次性矫正回来。"),
+                I18n.T("界面翻译全量复查：补齐七语词条，更新日志与内置使用说明按语言加载（英文版 / 繁体自动转换），日志正文固定短语在显示层本地化。"),
+                I18n.T("安装器步骤条重排：标签移到圆点下方、连接线不再穿进文字；切页时步骤线生长、新页面轻微滑入，形成过渡动画。"),
+                I18n.T("日志改为按启动轮转与 512 KB 双触发归档，设置页可选保留 1 / 3 / 5 / 10 / 20 份；重启后当前日志是新的，历史仍可翻。"),
+                I18n.T("新增繁體中文与 Deutsch 两种语言；设置页移除「返回列表」按钮，细节与各页统一。")
+            });
             AddLog(host, "v1.20.0", new string[]
             {
                 I18n.T("安装器重写为向导式：已安装时自动读取原目录与版本，直接升级或修复，不用再手填路径。"),
@@ -3154,6 +3192,23 @@ namespace QiDian
             if (box.Items.Count > 0) box.SelectedIndex = 0;
         }
 
+        void SelectLogKeep(int n)
+        {
+            var box = Find<ComboBox>("SetLogKeep");
+            if (box == null) return;
+            _syncingCombo = true;
+            try
+            {
+                foreach (object o in box.Items)
+                {
+                    var it = o as ComboBoxItem;
+                    if (it != null && it.Tag is int && (int)it.Tag == n) { box.SelectedItem = it; return; }
+                }
+                if (box.Items.Count > 0) box.SelectedIndex = 2;
+            }
+            finally { _syncingCombo = false; }
+        }
+
         void UpdatePrimary()
         {
             if (_updBusy || _updPhase != 0) return;
@@ -3461,7 +3516,7 @@ namespace QiDian
             if (t == null || t.Text == s) return;
             t.Text = s;
             // 状态文字变化给一次短淡入，扫描进度秒级刷新时也不会一直闪（文本相同直接跳过）
-            if (!Settings.Current.Animate || !t.IsLoaded) return;
+            if (!Shell.Anim() || !t.IsLoaded) return;
             t.BeginAnimation(UIElement.OpacityProperty, null);
             t.BeginAnimation(UIElement.OpacityProperty,
                 new DoubleAnimation(0.45, 1, TimeSpan.FromMilliseconds(160))
@@ -3471,7 +3526,7 @@ namespace QiDian
         /// <summary>页面内局部内容重建后的淡入 + 轻微上浮，供设置页快照列表等复用。</summary>
         void FadeInPanel(FrameworkElement el)
         {
-            if (el == null || !Settings.Current.Animate || !el.IsLoaded) return;
+            if (el == null || !Shell.Anim() || !el.IsLoaded) return;
             var tt = el.RenderTransform as TranslateTransform;
             if (tt == null) { tt = new TranslateTransform(); el.RenderTransform = tt; }
             var ease = new CubicEase { EasingMode = EasingMode.EaseOut };

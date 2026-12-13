@@ -6,18 +6,22 @@ namespace QiDian
     /// <summary>多语言表：key 就是简体中文原文，缺项自动回退中文。</summary>
     public static class I18n
     {
-        public static readonly string[] Codes = { "zh-CN", "en-US", "ja-JP", "ko-KR", "ru-RU" };
-        public static readonly string[] Names = { "简体中文", "English", "日本語", "한국어", "Русский" };
+        public static readonly string[] Codes = { "zh-CN", "en-US", "ja-JP", "ko-KR", "ru-RU", "zh-TW", "de-DE" };
+        public static readonly string[] Names = { "简体中文", "English", "日本語", "한국어", "Русский", "繁體中文", "Deutsch" };
 
         static readonly Dictionary<string, string[]> _tbl = new Dictionary<string, string[]>();
         static Dictionary<string, string> _map = new Dictionary<string, string>();
         public static string Lang = "zh-CN";
 
-        static string[] V(string en, string ja, string ko, string ru) { return new[] { en, ja, ko, ru }; }
-        static void A(string zh, string en, string ja, string ko, string ru) { _tbl[zh] = V(en, ja, ko, ru); }
+        /// <summary>每条词条的译文顺序与 Codes 去掉 zh-CN 后一致：en / ja / ko / ru / zh-TW / de。</summary>
+        static string[] V(string en, string ja, string ko, string ru, string tw, string de)
+        { return new[] { en, ja, ko, ru, tw, de }; }
+        static void A(string zh, string en, string ja, string ko, string ru)
+        { _tbl[zh] = V(en, ja, ko, ru, Traditional(zh), German(zh, en)); }
 
         static I18n()
         {
+            InitOverrides();
             // —— 窗口 / 标题栏 / 侧栏 ——
             A("启点 · 启动管理器", "QiDian · Startup Manager", "启点 · スタートアップマネージャー", "치디안 · 시작프로그램 관리자", "QiDian · Менеджер автозапуска");
             A("切换深/浅色", "Toggle theme", "テーマ切替", "테마 전환", "Сменить тему");
@@ -239,7 +243,7 @@ namespace QiDian
             A("添加启动项改为两步：先选注册表 / 启动文件夹 / 任务计划 / 软件托管，再按类型只显示需要的字段", "Adding an entry is now two steps: pick registry / startup folder / scheduled task / hosting, then see only the fields that type needs", "追加は 2 ステップ：レジストリ／スタートアップ／タスク／ホスティングを選び、必要な項目だけを表示します", "추가는 두 단계입니다. 레지스트리/시작 폴더/작업/호스팅을 고른 뒤 필요한 항목만 표시합니다", "Добавление теперь в два шага: выберите реестр / папку автозапуска / задачу / хостинг — и увидите только нужные поля");
             A("先选一种启动方式，作用域与细节都在下一页填", "Pick a startup type first — scope and details come on the next page", "先に起動方法を選び、スコープと詳細は次のページで設定します", "먼저 시작 방식을 고르고 범위와 세부 설정은 다음 페이지에서 채웁니다", "Сначала выберите тип — область и детали на следующей странице");
             A("更换启动方式", "Change type", "起動方法を変更", "시작 방식 변경", "Сменить тип");
-            A("四种方式写进的位置不同：注册表与启动文件夹由系统直接读取，任务计划与软件托管多一层触发控制。", "The four types write to different places: Windows reads the registry and startup folder directly, while tasks and hosting add a trigger layer.", "4 種類は書き込み先が異なります。レジストリとスタートアップは OS が直接読み、タスクとホスティングはトリガー層が加わります。", "네 가지 방식은 기록 위치가 다릅니다. 레지스트리와 시작 폴더는 시스템이 직접 읽고, 작업과 호스팅은 트리거 계층이 더해집니다.", "Четыре типа пишут в разные места: реестр и папку автозапуска система читает напрямую, задачи и хостинг добавляют слой триггеров.");
+            A("四种方式写进的位置不同：注册表与启动文件夹由系统直接读取，任务计划与起点托管多一层触发控制。", "The four types write to different places: Windows reads the registry and startup folder directly, while tasks and hosting add a trigger layer.", "4 種類は書き込み先が異なります。レジストリとスタートアップは OS が直接読み、タスクとホスティングはトリガー層が加わります。", "네 가지 방식은 기록 위치가 다릅니다. 레지스트리와 시작 폴더는 시스템이 직접 읽고, 작업과 호스팅은 트리거 계층이 더해집니다.", "Четыре типа пишут в разные места: реестр и папку автозапуска система читает напрямую, задачи и хостинг добавляют слой триггеров.");
             A("写进 Run 键，只需要一条命令；当前用户免权限，所有用户在下一页选", "Written to the Run key with a single command; current user needs no rights, all users is chosen on the next page", "Run キーへ 1 本のコマンドを書き込みます。現在のユーザーは権限不要、全ユーザーは次のページで選択", "Run 키에 명령 하나를 기록합니다. 현재 사용자는 권한이 필요 없고 모든 사용자는 다음 페이지에서 선택합니다", "Одна команда в ключ Run; для текущего пользователя прав не нужно, «все пользователи» — на следующей странице");
             A("放一个快捷方式，可以带工作目录与窗口状态；所有用户需要管理员", "A shortcut in the startup folder, with working folder and window state; all users needs admin", "スタートアップにショートカットを置きます。作業フォルダーとウィンドウ状態を指定可、全ユーザーは管理者権限が必要", "시작 폴더에 바로 가기를 놓습니다. 작업 폴더와 창 상태를 지정할 수 있고 모든 사용자는 관리자 권한이 필요합니다", "Ярлык в папке автозапуска с рабочей папкой и состоянием окна; для всех пользователей нужен администратор");
             A("交给系统任务计划，可设触发时机、最高权限与登录延迟", "Handed to Task Scheduler, with trigger, highest privileges and logon delay", "タスクスケジューラに任せ、トリガー・最高権限・ログオン遅延を設定できます", "작업 스케줄러에 맡기며 트리거, 최고 권한, 로그온 지연을 설정할 수 있습니다", "Передаётся планировщику заданий: триггер, максимальные права и задержка входа");
@@ -306,6 +310,9 @@ namespace QiDian
             A("复制全部", "Copy all", "すべてコピー", "모두 복사", "Копировать всё");
             A("清空", "Clear", "消去", "지우기", "Очистить");
             A("日志文件", "Log file", "ログファイル", "로그 파일", "Файл журнала");
+            A("日志保留份数", "Log files to keep", "保持するログの世代数", "보관할 로그 개수", "Сколько журналов хранить");
+            A("份", "files", "件", "개", "файлов");
+            A("每次启动把上一份日志归档为 qidian.1.log；改小数量会删掉更早的归档", "Each launch archives the previous log as qidian.1.log; lowering the limit deletes older archives", "起動ごとに前回のログを qidian.1.log にアーカイブします。保持数を減らすと古いアーカイブが削除されます", "시작할 때마다 이전 로그를 qidian.1.log 로 보관합니다. 개수를 줄이면 오래된 보관본이 삭제됩니다", "При каждом запуске предыдущий журнал архивируется в qidian.1.log; уменьшение лимита удаляет старые архивы");
             A("暂无日志", "No log yet", "ログはまだありません", "로그가 없습니다", "Записей пока нет");
             A("确定要清空日志文件吗？", "Clear the log file?", "ログファイルを消去しますか？", "로그 파일을 지울까요?", "Очистить файл журнала?");
             A("日志已清空", "Log cleared", "ログを消去しました", "로그를 지웠습니다", "Журнал очищен");
@@ -679,7 +686,7 @@ namespace QiDian
             A("先在详情页的自定义属性里解除保护，再来删除。", "Unlock it under Custom fields in Details first, then delete it.", "先に詳細ページのカスタム項目で保護を解除してください（削除）。", "먼저 상세 페이지에서 보호를 해제한 뒤 삭제하세요.", "Сначала снимите защиту, затем удаляйте.");
             A("转换启动方式", "Change launch source", "起動方法の変更", "시작 방식 변경", "Сменить источник");
             A("转为起点托管", "Move to hosted", "ソフト管理に移す", "소프트 관리로 이동", "Передать под управление");
-            A("注册表与启动文件夹不支持延迟、管理员运行这些附加属性；交给软件托管后就有，命令本身不变。", "Registry and Startup folder entries cannot take a delay or run as admin; hosted entries can, with the same command.", "レジストリとスタートアップフォルダは遅延や管理者実行を持てません。ソフト管理なら同じコマンドのまま使えます。", "레지스트리와 시작 폴더는 지연이나 관리자 실행을 지원하지 않습니다. 소프트 관리로 옮기면 같은 명령으로 쓸 수 있습니다.", "Реестр и папка автозагрузки не умеют задержку и запуск от администратора; под управлением программы умеют.");
+            A("注册表与启动文件夹不支持延迟、管理员运行这些附加属性；交给起点托管后就有，命令本身不变。", "Registry and Startup folder entries cannot take a delay or run as admin; hosted entries can, with the same command.", "レジストリとスタートアップフォルダは遅延や管理者実行を持てません。ソフト管理なら同じコマンドのまま使えます。", "레지스트리와 시작 폴더는 지연이나 관리자 실행을 지원하지 않습니다. 소프트 관리로 옮기면 같은 명령으로 쓸 수 있습니다.", "Реестр и папка автозагрузки не умеют задержку и запуск от администратора; под управлением программы умеют.");
             A("会新建一条托管项并按原命令启动，原来的启动项将被禁用。继续？", "A hosted entry will be created with the same command and the original entry will be disabled. Continue?", "同じコマンドの管理項目を作成し、元の項目は無効にします。続行しますか？", "같은 명령으로 관리 항목을 만들고 원래 항목은 중지합니다. 계속할까요?", "Будет создана запись под управлением программы, исходная отключится. Продолжить?");
             A("转换失败", "Conversion failed", "変換に失敗", "변환 실패", "Не удалось");
             A("这条启动项没有可执行的目标，先手工编辑一次再转换。", "This entry has no executable target; edit it once by hand first.", "実行対象がないため、先に手動で編集してください。", "실행 대상을 찾지 못했습니다. 먼저 직접 편집하세요.", "Нет исполняемого файла; сначала отредактируйте вручную.");
@@ -1084,6 +1091,299 @@ namespace QiDian
             A("托盘右键菜单改为按光标绝对坐标定位，鼠标在哪儿菜单就在哪儿，并按工作区自动收边。", "The tray context menu now uses absolute cursor coordinates, so it appears wherever the mouse is and is clamped to the work area.", "トレイの右クリックメニューをカーソルの絶対座標で配置。マウスの位置に表示され、作業領域に合わせて自動的に収まります。", "트레이 우클릭 메뉴를 커서 절대 좌표로 배치하여 마우스 위치에 뜨고 작업 영역에 맞춰 자동으로 보정됩니다.", "Контекстное меню в трее позиционируется по абсолютным координатам курсора: оно появляется там, где находится мышь, и не выходит за рабочую область.");
             A("赞赏二维码放大到 320 像素并加白底静区，手机摄像头可以稳定扫码读取。", "The reward QR code is now 320 px with a white quiet zone, so phone cameras can scan it reliably.", "支援用 QR コードを 320 ピクセルに拡大し白い余白を追加。スマートフォンのカメラで安定して読み取れます。", "후원 QR 코드를 320픽셀로 키우고 흰색 여백을 더해 휴대폰 카메라로 안정적으로 스캔할 수 있습니다.", "QR-код для поддержки увеличен до 320 пикселей с белым полем: камера телефона уверенно считывает его.");
             A("新增安装/升级/修复/卸载隔离回归与向导多页几何自检；黑、白、灰盒三层自检全部重跑。", "Added isolated install/upgrade/repair/uninstall regression and multi-page wizard geometry checks; all black-, white- and grey-box suites were re-run.", "インストール／アップグレード／修復／アンインストールの分離回帰とウィザード各ページの幾何検査を追加。黒盒・白盒・灰盒の全検査を再実行しました。", "설치·업그레이드·복구·제거 격리 회귀와 마법사 다중 페이지 기하 검사를 추가하고 흑상자·백상자·회상자 전체 검사를 다시 실행했습니다.", "Добавлены изолированные регрессионные проверки установки/обновления/восстановления/удаления и геометрии страниц мастера; все комплекты «чёрного», «белого» и «серого» ящика выполнены заново.");
+            // —— 补齐审计发现的缺失词条（切语言后残留中文的根因） ——
+            A("出错了", "Something went wrong", "エラーが発生しました", "오류가 발생했습니다", "Произошла ошибка");
+            A("启动首帧就是圆角：圆角偏好改在窗口显示之前交给 DWM，不再先方后圆那一下跳变", "The first frame is already rounded: the corner preference is handed to DWM before the window is shown, removing the square-to-round jump.", "最初のフレームから角が丸くなります。ウィンドウ表示前に DWM へ角の設定を渡し、四角から丸への切り替わりをなくしました。", "첫 프레임부터 둥근 모서리로 표시됩니다. 창을 보여주기 전에 DWM 에 설정을 전달해 모서리 모양이 바뀌는 순간을 없앴습니다.", "Первый кадр уже со скруглёнными углами: настройка передаётся DWM до показа окна, поэтому перехода от прямых углов к скруглённым больше нет.");
+            A("已把登录任务指向当前程序", "The logon task now points at the current executable", "ログオンタスクを現在のプログラムに向け直しました", "로그온 작업이 현재 프로그램을 가리키도록 수정했습니다", "Задача входа теперь указывает на текущую программу");
+            A("文件哈希", "File hash", "ファイルハッシュ", "파일 해시", "Хэш файла");
+            A("正在启用提权代理…", "Starting the elevation broker…", "昇格エージェントを起動しています…", "권한 상승 에이전트를 시작하는 중…", "Запуск агента повышения прав…");
+            A("清空日志", "Clear log", "ログを消去", "로그 지우기", "Очистить журнал");
+            A("设置新增「系统通知」总开关，关掉后托盘气泡一条都不弹", "Added a master switch for system notifications; turning it off suppresses every tray balloon.", "システム通知のマスタースイッチを追加。オフにするとトレイのバルーン通知を一切表示しません。", "시스템 알림 마스터 스위치를 추가했습니다. 끄면 트레이 알림이 전혀 표시되지 않습니다.", "Добавлен главный переключатель системных уведомлений: при выключении всплывающие сообщения в трее не появляются.");
+            A("还原快照", "Restore snapshot", "スナップショットを復元", "스냅샷 복원", "Восстановить снимок");
+            A("还没有日志。启用、禁用、删除、编辑启动项都会记到这里。", "No log entries yet. Enabling, disabling, deleting or editing a startup item is recorded here.", "ログはまだありません。起動項目の有効化・無効化・削除・編集がここに記録されます。", "아직 로그가 없습니다. 시작 항목 활성화·비활성화·삭제·편집이 여기에 기록됩니다.", "Записей пока нет. Включение, отключение, удаление и изменение элементов автозапуска попадают сюда.");
+            A("选中多行后可以批量启用或禁用；切到某个分组时还能整组切", "Select several rows to enable or disable them in bulk; switching to a group can toggle the whole group.", "複数行を選択して一括で有効化・無効化できます。グループ表示ではグループ単位の切り替えも可能です。", "여러 행을 선택해 일괄로 켜거나 끌 수 있고, 그룹을 선택하면 그룹 전체를 전환할 수 있습니다.", "Выделите несколько строк для массового включения или отключения; при выборе группы можно переключить всю группу.");
+            A("自定义分组", "Custom group", "カスタムグループ", "사용자 지정 그룹", "Своя группа");
+            A("特权操作需要提权代理", "Privileged operations need the elevation broker", "特権操作には昇格エージェントが必要です", "권한이 필요한 작업에는 상승 에이전트가 필요합니다", "Для привилегированных операций нужен агент повышения прав");
+            A("项目所有者 · 设计与实现：DeepSeek & WorkBuddy", "Project owner · Design and implementation: DeepSeek & WorkBuddy", "プロジェクト所有者 · 設計と実装：DeepSeek & WorkBuddy", "프로젝트 소유자 · 설계 및 구현: DeepSeek & WorkBuddy", "Владелец проекта · Проектирование и реализация: DeepSeek и WorkBuddy");
+            A("启用、禁用、删除、编辑都会记录在这里", "Enabling, disabling, deleting and editing are recorded here", "有効化・無効化・削除・編集はここに記録されます", "활성화·비활성화·삭제·편집이 여기에 기록됩니다", "Включение, отключение, удаление и изменение записываются здесь");
+            // v1.21 翻译补全：早期更新日志与运行时文案（原先只有中文）
+            A("读取任务计划需要管理员权限（当前为普通权限）", "Reading scheduled tasks needs administrator rights (currently standard user)", "タスクの読み取りには管理者権限が必要です（現在は標準権限）", "작업 스케줄러를 읽으려면 관리자 권한이 필요합니다(현재 일반 권한)", "Для чтения задач планировщика нужны права администратора (сейчас обычные права)");
+            A("未知发布者", "Unknown publisher", "不明な発行元", "알 수 없는 게시자", "Неизвестный издатель");
+            A("已签名", "Signed", "署名済み", "서명됨", "Подписано");
+            A("（未签名）", " (unsigned)", "（未署名）", " (서명 없음)", " (без подписи)");
+            A("启动加载动画、窗口最大化与还原过渡，页面切换更顺滑", "Startup animation, maximize/restore transitions and smoother page switching", "起動アニメーション、最大化・復元のトランジション、ページ切替を滑らかに", "시작 애니메이션, 최대화·복원 전환, 페이지 전환이 더 부드러워짐", "Анимация запуска, переходы при разворачивании и более плавное переключение страниц");
+            A("新建与编辑改为内嵌页面，字段随启动方式变化", "New and edit became embedded pages; fields follow the startup type", "新規作成と編集を内蔵ページに変更し、項目は起動方式に応じて変化", "새 만들기와 편집을 내장 페이지로 변경, 시작 방식에 따라 필드가 달라짐", "Создание и правка стали встроенными страницами; поля зависят от типа автозапуска");
+            A("新增操作日志页面，启用 / 禁用 / 删除 / 编辑全程留痕", "New activity log page: enabling, disabling, deleting and editing are all recorded", "操作ログページを追加。有効化・無効化・削除・編集をすべて記録", "작업 로그 페이지 추가: 사용·해제·삭제·편집 전 과정 기록", "Новая страница журнала: включение, отключение, удаление и правка записываются");
+            A("设置项精简：托管自启改为自动、托盘两项合并、新增跟随系统主题", "Settings simplified: hosted autostart is automatic, two tray options merged, added Follow system theme", "設定を整理：ホスト自起動は自動化、トレイの 2 項目を統合、システムテーマに追従を追加", "설정 항목 정리: 호스팅 자동 시작은 자동으로, 트레이 두 항목 통합, 시스템 테마 따라가기 추가", "Настройки упрощены: управляемый автозапуск автоматический, две опции трея объединены, добавлено следование теме системы");
+            A("窗口圆角跟随系统（Win11 圆角、Win10 直角），锁定最小尺寸", "Window corners follow the system (rounded on Win11, square on Win10); minimum size locked", "ウィンドウの角丸はシステムに追従（Win11 は角丸、Win10 は直角）、最小サイズを固定", "창 모서리가 시스템을 따름(Win11 둥글게, Win10 직각), 최소 크기 고정", "Углы окна следуют системе (скруглённые в Win11, прямые в Win10); минимальный размер зафиксирован");
+            A("状态栏显示完整系统版本，如 Windows 11 专业版 24H2 · Build 10.0.26300.10248", "Status bar shows the full OS version, e.g. Windows 11 Pro 24H2 · Build 10.0.26300.10248", "ステータスバーに完全な OS バージョンを表示（例：Windows 11 Pro 24H2 · Build 10.0.26300.10248）", "상태 표시줄에 전체 시스템 버전 표시(예: Windows 11 Pro 24H2 · Build 10.0.26300.10248)", "В строке состояния полная версия ОС, например Windows 11 Pro 24H2 · Build 10.0.26300.10248");
+            A("设置与关于改为内嵌页面", "Settings and About became embedded pages", "設定と情報ページを内蔵ページに変更", "설정 및 정보를 내장 페이지로 변경", "Настройки и «О программе» стали встроенными страницами");
+            A("修复行内「更多」菜单定位与列表底部留白", "Fixed the inline More menu position and the blank space at the bottom of the list", "行内の「その他」メニューの位置と一覧下部の余白を修正", "행 내 '더 보기' 메뉴 위치와 목록 하단 여백 수정", "Исправлены положение встроенного меню «Ещё» и пустота внизу списка");
+            A("过渡动画、五国语言、后台常驻", "Transition animations, five languages and tray residency", "トランジションアニメーション、5 言語、トレイ常駐", "전환 애니메이션, 5개 언어, 트레이 상주", "Анимации переходов, пять языков и работа в трее");
+            A("修复打开设置导致程序退出", "Fixed the app exiting when Settings was opened", "設定を開くとアプリが終了する不具合を修正", "설정을 열면 프로그램이 종료되던 문제 수정", "Исправлен выход из программы при открытии настроек");
+            A("修正命令行解析与任务计划去重，风险判定更准确", "Better command-line parsing and task deduplication, sharper risk hints", "コマンド解析とタスクの重複排除を改善し、リスク判定を高精度化", "명령줄 분석과 작업 중복 제거 개선, 위험 판정 정확도 향상", "Улучшен разбор команд и дедупликация задач, точнее оценка риска");
+            A("四类启动位置统一管理的首个版本", "First release managing all four startup sources in one list", "4 種類の起動位置を一元管理する最初のバージョン", "네 가지 시작 위치를 한곳에서 관리하는 첫 버전", "Первая версия с управлением всеми четырьмя источниками автозапуска");
+            // v1.21.0 更新日志词条
+            A("托盘菜单点空白处或按 Esc 会立刻收起：菜单期间挂全局低级鼠标与键盘钩子，同步关掉弹窗并清掉监听状态。", "The tray menu now closes on an outside click or Esc: a lightweight global mouse/keyboard hook closes the popup synchronously and removes its listeners.", "トレイメニューは空白クリックや Esc で即座に閉じます。表示中は軽量なグローバルマウス・キーボードフックで同期的に閉じ、監視状態も解除します。", "트레이 메뉴가 빈 곳 클릭이나 Esc 로 즉시 닫힙니다. 표시 중 전역 저수준 마우스·키보드 훅으로 동기적으로 닫고 감시 상태를 정리합니다.", "Меню трея закрывается по клику вне меню или Esc: на время показа лёгкий глобальный хук мыши/клавиатуры синхронно закрывает popup и снимает обработчики.");
+            A("修复真机没有过渡动画：截图自检只关掉本次进程动画、不再写进设置；旧配置里被写成关闭的一次性矫正回来。", "Fixed missing animations on real machines: screenshot self-tests now suppress animation only for that process instead of writing it to settings, and old polluted configs are corrected once.", "実機でアニメが出ない問題を修正：スクリーンショット自检はそのプロセスだけアニメを止め、設定へ書き込まなくなりました。汚染された旧設定も一度だけ矯正します。", "실기기에서 전환 애니메이션이 없던 문제 수정: 스크린샷 자체 검사는 해당 프로세스만 애니메이션을 끄고 설정에 기록하지 않으며, 오염된 이전 설정은 한 번 보정합니다.", "Исправлено отсутствие анимаций на реальной машине: снимок для самотеста отключает анимацию только в своём процессе, не записывая её в настройки; испорченные старые настройки исправляются один раз.");
+            A("界面翻译全量复查：补齐七语词条，更新日志与内置使用说明按语言加载（英文版 / 繁体自动转换），日志正文固定短语在显示层本地化。", "Full translation audit: completed seven-language entries, changelog and built-in guide now load per language (English edition / automatic Traditional conversion), and fixed log phrases are localized at display time.", "翻訳を総点検：7 言語の詞条を補完し、更新履歴と内蔵説明を言語別に読み込み（英文版／繁体自動変換）、ログ本文の固定句は表示時に翻訳します。", "번역 전면 점검: 7개 언어 항목 보완, 업데이트 기록과 내장 설명서를 언어별로 로드(영문판/번체 자동 변환), 로그 본문의 고정 구문은 표시 시 번역합니다.", "Полная проверка перевода: дополнены записи семи языков, журнал изменений и встроенное руководство загружаются по языку (английская версия / автопреобразование в традиционный), фиксированные фразы лога локализуются при отображении.");
+            A("安装器步骤条重排：标签移到圆点下方、连接线不再穿进文字；切页时步骤线生长、新页面轻微滑入，形成过渡动画。", "Setup step bar rearranged: labels sit below the dots so the connector never runs through text; step lines grow and pages slide in gently when switching.", "インストーラのステップバーを整理：ラベルを丸の下へ移し、接続線が文字を貫かないようにしました。ページ切替時は線が伸び、新しいページが軽くスライドします。", "설치 관리자 단계 표시줄 재배치: 라벨을 점 아래로 옮겨 연결선이 글자를 가르지 않으며, 페이지 전환 시 선이 자라고 새 페이지가 살짝 슬라이드합니다.", "Полоса шагов установщика перекомпонована: подписи под кружками, линия не пересекает текст; при смене страницы линия растёт, а новая страница плавно въезжает.");
+            A("日志改为按启动轮转与 512 KB 双触发归档，设置页可选保留 1 / 3 / 5 / 10 / 20 份；重启后当前日志是新的，历史仍可翻。", "Logs now rotate at every launch and at 512 KB; Settings offers 1 / 3 / 5 / 10 / 20 archives to keep, so a restart starts a fresh log while older ones remain readable.", "ログは起動ごとと 512 KB 到達時の双方でローテーションし、設定で 1 / 3 / 5 / 10 / 20 件から保持数を選べます。再起動後は新しいログ、過去分も閲覧可能です。", "로그는 시작할 때와 512 KB 도달 시 모두 보관 처리되며, 설정에서 1 / 3 / 5 / 10 / 20 개 중 보관 개수를 고를 수 있습니다. 재시작 후 현재 로그는 새 것이고 이전 기록도 볼 수 있습니다.", "Журнал ротируется при каждом запуске и при 512 КБ; в настройках можно хранить 1 / 3 / 5 / 10 / 20 архивов — после перезапуска текущий журнал новый, старые доступны.");
+            A("新增繁體中文与 Deutsch 两种语言；设置页移除「返回列表」按钮，细节与各页统一。", "Added Traditional Chinese and German; removed the Back to list button from Settings for consistent details across pages.", "繁體中文と Deutsch の 2 言語を追加。設定ページの「一覧に戻る」ボタンを削除し、細部を他ページと統一しました。", "繁體中文과 Deutsch 2개 언어 추가. 설정 페이지에서 '목록으로 돌아가기' 버튼을 제거하고 세부 사항을 다른 페이지와 통일했습니다.", "Добавлены традиционный китайский и немецкий; кнопка «Назад к списку» убрана из настроек, детали приведены к остальным страницам.");
+        }
+
+
+        // ───────── 第 6 / 7 种语言：繁體中文与 Deutsch ─────────
+        // 简体→繁体用 Win32 LCMapStringW 预生成的字符表（离线、无需额外程序集），
+        // 再叠一张词汇表处理两岸用语差异（软件→軟體、注册表→登錄表 等）。
+        static readonly Dictionary<string, string> _de = new Dictionary<string, string>();
+        static readonly Dictionary<string, string> _twWords = new Dictionary<string, string>();
+        const string SimpChars = "万与专业丢两个临为义争产仅从仓们价优会传体侧偿儿关内册写冲决况净准减凑几击划则刚创删别办务动区协单却厂历压参双发变叠台号吗听启员响唤国图圆场坏块声壳处备复够头夹宁实宽对导将尽层属带帧帮广库应开异弃张弹强归当录彻径态总悬戏户执扩扫扰抠抢护报担拟拦择挂挡挤损换据携摄摆撑数断无旧时显暂机杂权条来极构标栏树样档检欢残气没浅测浏溃滚满滤灯点状独环现电画监盖盘着码确离种积称稳竖竞笔筛签简类紧纠红约级纯纵线组细织终经绑结绕绘给络绝统继绪续维绿缀缓编缘缩网联肤胶脉脑脚脸腾节荐获虚补装见观规视览觉触计认让议记许论设证诊词译试话询该详语误说请读谁调谨负责败账货质贯贴费资赋赏赖赞转轮软轻载较辑输边迁过运还这进远连迟适选逻遗邮释针钉钟钩钮铺链锁错键长门闪闭问闲间阈队阳阶际陈险随隐静页顶项顺须顿预领频题颜额风馈马驱驻验骗骤齐";
+        const string TradChars = "萬與專業丟兩個臨為義爭產僅從倉們價優會傳體側償兒關內冊寫沖決況凈準減湊幾擊劃則剛創刪別辦務動區協單卻廠歷壓參雙發變疊臺號嗎聽啟員響喚國圖圓場壞塊聲殼處備復夠頭夾寧實寬對導將盡層屬帶幀幫廣庫應開異棄張彈強歸當錄徹徑態總懸戲戶執擴掃擾摳搶護報擔擬攔擇掛擋擠損換據攜攝擺撐數斷無舊時顯暫機雜權條來極構標欄樹樣檔檢歡殘氣沒淺測瀏潰滾滿濾燈點狀獨環現電畫監蓋盤著碼確離種積稱穩豎競筆篩簽簡類緊糾紅約級純縱線組細織終經綁結繞繪給絡絕統繼緒續維綠綴緩編緣縮網聯膚膠脈腦腳臉騰節薦獲虛補裝見觀規視覽覺觸計認讓議記許論設證診詞譯試話詢該詳語誤說請讀誰調謹負責敗賬貨質貫貼費資賦賞賴贊轉輪軟輕載較輯輸邊遷過運還這進遠連遲適選邏遺郵釋針釘鐘鉤鈕鋪鏈鎖錯鍵長門閃閉問閑間閾隊陽階際陳險隨隱靜頁頂項順須頓預領頻題顏額風饋馬驅駐驗騙驟齊";
+
+        static void InitOverrides()
+        {
+            _twWords["软件"] = "軟體"; _twWords["設置"] = "設定"; _twWords["设置"] = "設定";
+            _twWords["注册表"] = "登錄表"; _twWords["信息"] = "資訊"; _twWords["程序"] = "程式";
+            _twWords["文件"] = "檔案"; _twWords["网络"] = "網路"; _twWords["磁盘"] = "磁碟";
+            _twWords["数据"] = "資料"; _twWords["界面"] = "介面"; _twWords["默认"] = "預設";
+            _twWords["兼容"] = "相容"; _twWords["内存"] = "記憶體"; _twWords["托盘"] = "系統匣";
+            _twWords["重启"] = "重新啟動"; _twWords["计划任务"] = "工作排程";
+            _twWords["软件目录"] = "軟體目錄"; _twWords["启动项"] = "啟動項目";
+            _twWords["日志文件"] = "記錄檔"; _twWords["日志"] = "記錄檔";
+            _twWords["快照"] = "快照"; _twWords["源代码"] = "原始碼";
+            _twWords["屏幕"] = "螢幕"; _twWords["分辨率"] = "解析度";
+            _twWords["鼠标"] = "滑鼠"; _twWords["点击"] = "點選";
+            _twWords["对话框"] = "對話框"; _twWords["状态栏"] = "狀態列";
+            // —— 德语真译词条；其余条目回退英文，保证不出现中文残留 ——
+            _de["启点 · 启动管理器"] = "QiDian · Start-Manager";
+            _de["切换深/浅色"] = "Design wechseln";
+            _de["最小化"] = "Minimieren";
+            _de["最大化"] = "Maximieren";
+            _de["关闭"] = "Schließen";
+            _de["全部项目"] = "Alle Einträge";
+            _de["注册表"] = "Registrierung";
+            _de["启动文件夹"] = "Autostart-Ordner";
+            _de["任务计划"] = "Aufgabenplanung";
+            _de["起点托管"] = "Verwaltet";
+            _de["已禁用"] = "Deaktiviert";
+            _de["风险提示"] = "Risiken";
+            _de["文件缺失"] = "Datei fehlt";
+            _de["普通权限"] = "Standardbenutzer";
+            _de["点击以管理员身份重启"] = "Klicken, um als Administrator neu zu starten";
+            _de["⚙  设置"] = "⚙  Einstellungen";
+            _de["重新扫描"] = "Neu scannen";
+            _de["＋  添加启动项"] = "＋  Eintrag hinzufügen";
+            _de["知道了"] = "Verstanden";
+            _de["全部"] = "Alle";
+            _de["已启用"] = "Aktiviert";
+            _de["有风险"] = "Riskant";
+            _de["立即运行"] = "Jetzt ausführen";
+            _de["更多操作"] = "Weitere Aktionen";
+            _de["就绪"] = "Bereit";
+            _de["没有匹配的启动项"] = "Keine passenden Einträge";
+            _de["共"] = "Gesamt";
+            _de["项"] = "Einträge";
+            _de["启用"] = "aktiviert";
+            _de["禁用"] = "deaktiviert";
+            _de["缺失"] = "fehlt";
+            _de["风险"] = "Risiko";
+            _de["语言"] = "Sprache";
+            _de["设置"] = "Einstellungen";
+            _de["关于"] = "Über";
+            _de["操作日志"] = "Aktivitätsprotokoll";
+            _de["使用说明"] = "Anleitung";
+            _de["更新日志"] = "Änderungen";
+            _de["项目信息"] = "Projektinformationen";
+            _de["界面动画"] = "Oberflächenanimationen";
+            _de["清空日志"] = "Protokoll löschen";
+            _de["还原快照"] = "Snapshot wiederherstellen";
+            _de["返回列表"] = "Zur Liste";
+            _de["上一步"] = "Zurück";
+            _de["保存"] = "Speichern";
+            _de["取消"] = "Abbrechen";
+            _de["确定"] = "OK";
+            _de["删除"] = "Löschen";
+            _de["编辑"] = "Bearbeiten";
+            _de["刷新"] = "Aktualisieren";
+            _de["搜索名称、命令或发布者…"] = "Name, Befehl oder Herausgeber suchen…";
+            _de["系统已运行"] = "Systemlaufzeit";
+            _de["启动耗时"] = "Startzeit";
+            _de["开机自动启动"] = "Beim Start automatisch ausführen";
+            _de["退出启点"] = "QiDian beenden";
+            _de["打开启点"] = "QiDian öffnen";
+            _de["设置…"] = "Einstellungen…";
+            _de["偏好设置立即生效，不需要点保存"] = "Einstellungen wirken sofort, kein Speichern nötig";
+            _de["深色模式"] = "Dunkles Design";
+            _de["浅色模式"] = "Helles Design";
+            _de["跟随系统主题"] = "Systemdesign folgen";
+            _de["窗口与托盘"] = "Fenster & Tray";
+            _de["交互"] = "Interaktion";
+            _de["启动与提权"] = "Start & Rechte";
+            _de["数据与日志"] = "Daten & Protokolle";
+            _de["外观"] = "Darstellung";
+            _de["备份目录"] = "Sicherungsordner";
+            _de["打开目录"] = "Ordner öffnen";
+            _de["查看日志"] = "Protokoll ansehen";
+            _de["日志文件"] = "Protokolldatei";
+            _de["日志保留份数"] = "Anzahl aufbewahrter Protokolle";
+            _de["份"] = "Dateien";
+            _de["每次启动把上一份日志归档为 qidian.1.log；改小数量会删掉更早的归档"] = "Bei jedem Start wird das vorherige Protokoll als qidian.1.log archiviert; ein kleinerer Wert löscht ältere Archive";
+            _de["还没有日志文件。"] = "Noch keine Protokolldatei.";
+            _de["确定要清空日志文件吗？"] = "Protokolldatei wirklich leeren?";
+            _de["还没有日志。启用、禁用、删除、编辑启动项都会记到这里。"] = "Noch keine Einträge. Aktivieren, Deaktivieren, Löschen und Bearbeiten von Starteinträgen werden hier protokolliert.";
+            _de["启用、禁用、删除、编辑都会记录在这里"] = "Aktivieren, Deaktivieren, Löschen und Bearbeiten werden hier protokolliert";
+            _de["列表进场、主题过渡与数字滚动，老机器可以关掉"] = "Listen-, Design- und Zahlenanimationen; auf älteren PCs abschaltbar";
+            _de["已开启窗口与页面动画"] = "Fenster- und Seitenanimationen aktiviert";
+            _de["已关闭窗口与页面动画"] = "Fenster- und Seitenanimationen deaktiviert";
+            _de["已恢复默认设置"] = "Standardeinstellungen wiederhergestellt";
+            _de["快照"] = "Snapshots";
+            _de["启动项快照"] = "Snapshots der Starteinträge";
+            _de["创建快照"] = "Snapshot erstellen";
+            _de["已创建快照"] = "Snapshot erstellt";
+            _de["数据目录"] = "Datenverzeichnis";
+            _de["设计与实现"] = "Design & Implementierung";
+            _de["测试与验收"] = "Test & Abnahme";
+            _de["项目主页"] = "Projektseite";
+            _de["打开 GitHub"] = "GitHub öffnen";
+            _de["支持一下"] = "Unterstützen";
+            _de["出错了"] = "Fehler aufgetreten";
+            _de["文件哈希"] = "Datei-Hash";
+            _de["自定义分组"] = "Eigene Gruppe";
+            _de["特权操作需要提权代理"] = "Privilegierte Vorgänge benötigen den Rechte-Agenten";
+            _de["选中多行后可以批量启用或禁用；切到某个分组时还能整组切"] = "Mehrere Zeilen auswählen, um sie gemeinsam zu aktivieren oder zu deaktivieren; in einer Gruppe lässt sich die ganze Gruppe umschalten";
+            _de["项目所有者 · 设计与实现：DeepSeek & WorkBuddy"] = "Projektinhaber · Design & Implementierung: DeepSeek & WorkBuddy";
+            _de["正在启用提权代理…"] = "Rechte-Agent wird gestartet…";
+            _de["已把登录任务指向当前程序"] = "Anmeldeaufgabe zeigt jetzt auf das aktuelle Programm";
+            _de["启动首帧就是圆角：圆角偏好改在窗口显示之前交给 DWM，不再先方后圆那一下跳变"] = "Der erste Frame ist bereits abgerundet: die Einstellung geht vor dem Anzeigen an DWM, wodurch der Sprung von eckig zu rund entfällt";
+            _de["设置新增「系统通知」总开关，关掉后托盘气泡一条都不弹"] = "Neuer Hauptschalter für Systembenachrichtigungen: ausgeschaltet erscheinen keine Tray-Hinweise mehr";
+            _de["读取任务计划需要管理员权限（当前为普通权限）"] = "Zum Lesen geplanter Aufgaben sind Administratorrechte nötig (derzeit Standardrechte)";
+            _de["未知发布者"] = "Unbekannter Herausgeber";
+            _de["已签名"] = "Signiert";
+            _de["（未签名）"] = " (unsigniert)";
+            _de["启动加载动画、窗口最大化与还原过渡，页面切换更顺滑"] = "Startanimation, Maximierungs-Übergänge und flüssigere Seitenwechsel";
+            _de["新建与编辑改为内嵌页面，字段随启动方式变化"] = "Neu und Bearbeiten als eingebettete Seiten; Felder folgen der Startart";
+            _de["新增操作日志页面，启用 / 禁用 / 删除 / 编辑全程留痕"] = "Neue Protokollseite: Aktivieren, Deaktivieren, Löschen und Bearbeiten werden protokolliert";
+            _de["设置项精简：托管自启改为自动、托盘两项合并、新增跟随系统主题"] = "Einstellungen verschlankt: gehosteter Autostart automatisch, zwei Tray-Optionen zusammengefasst, Systemdesign folgen neu";
+            _de["窗口圆角跟随系统（Win11 圆角、Win10 直角），锁定最小尺寸"] = "Fensterecken folgen dem System (rund unter Win11, eckig unter Win10); Mindestgröße festgelegt";
+            _de["状态栏显示完整系统版本，如 Windows 11 专业版 24H2 · Build 10.0.26300.10248"] = "Statusleiste zeigt die vollständige Systemversion, z. B. Windows 11 Pro 24H2 · Build 10.0.26300.10248";
+            _de["设置与关于改为内嵌页面"] = "Einstellungen und Info sind jetzt eingebettete Seiten";
+            _de["修复行内「更多」菜单定位与列表底部留白"] = "Position des Inline-Menüs und Leerraum am Listenende korrigiert";
+            _de["过渡动画、五国语言、后台常驻"] = "Übergangsanimationen, fünf Sprachen und Tray-Betrieb";
+            _de["修复打开设置导致程序退出"] = "Beenden der App beim Öffnen der Einstellungen behoben";
+            _de["修正命令行解析与任务计划去重，风险判定更准确"] = "Bessere Befehlsanalyse und Aufgaben-Deduplizierung, präzisere Risikobewertung";
+            _de["四类启动位置统一管理的首个版本"] = "Erste Version mit gemeinsamer Verwaltung aller vier Startorte";
+            _de["托盘菜单点空白处或按 Esc 会立刻收起：菜单期间挂全局低级鼠标与键盘钩子，同步关掉弹窗并清掉监听状态。"] = "Das Tray-Menü schließt sich bei Klick außerhalb oder Esc: ein leichtes globales Maus-/Tastatur-Hook schließt das Popup synchron und räumt die Listener auf.";
+            _de["修复真机没有过渡动画：截图自检只关掉本次进程动画、不再写进设置；旧配置里被写成关闭的一次性矫正回来。"] = "Fehlende Animationen auf echten PCs behoben: Der Screenshot-Selbsttest deaktiviert Animationen nur für diesen Prozess statt sie in den Einstellungen zu speichern; alte verunreinigte Konfigurationen werden einmalig korrigiert.";
+            _de["界面翻译全量复查：补齐七语词条，更新日志与内置使用说明按语言加载（英文版 / 繁体自动转换），日志正文固定短语在显示层本地化。"] = "Übersetzungen vollständig geprüft: Einträge für sieben Sprachen ergänzt, Änderungsprotokoll und integrierte Anleitung werden sprachabhängig geladen (englische Ausgabe / automatische Traditions-Konvertierung), feste Protokollphrasen werden bei der Anzeige lokalisiert.";
+            _de["安装器步骤条重排：标签移到圆点下方、连接线不再穿进文字；切页时步骤线生长、新页面轻微滑入，形成过渡动画。"] = "Schrittleiste des Installers neu angeordnet: Beschriftungen unter den Punkten, die Verbindungslinie läuft nicht mehr durch Text; beim Seitenwechsel wächst die Linie und die neue Seite gleitet sanft herein.";
+            _de["日志改为按启动轮转与 512 KB 双触发归档，设置页可选保留 1 / 3 / 5 / 10 / 20 份；重启后当前日志是新的，历史仍可翻。"] = "Protokolle rotieren bei jedem Start und bei 512 KB; in den Einstellungen sind 1 / 3 / 5 / 10 / 20 Archive wählbar. Nach dem Neustart ist das aktuelle Protokoll frisch, ältere bleiben lesbar.";
+            _de["新增繁體中文与 Deutsch 两种语言；设置页移除「返回列表」按钮，细节与各页统一。"] = "繁體中文 und Deutsch als neue Sprachen ergänzt; die Schaltfläche „Zurück zur Liste“ wurde aus den Einstellungen entfernt und die Details angeglichen.";
+        }
+
+        /// <summary>把整段中文文本转成繁体（内置说明在 zh-TW 下用）。</summary>
+        public static string ToTraditional(string s) { return Traditional(s); }
+
+        static string Traditional(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return s;
+            foreach (var kv in _twWords) s = s.Replace(kv.Key, kv.Value);
+            var sb = new System.Text.StringBuilder(s.Length);
+            foreach (char c in s)
+            {
+                int i = SimpChars.IndexOf(c);
+                sb.Append(i >= 0 ? TradChars[i] : c);
+            }
+            return sb.ToString();
+        }
+
+        static string German(string zh, string en)
+        {
+            string v;
+            return _de.TryGetValue(zh, out v) && !string.IsNullOrEmpty(v) ? v : en;
+        }
+
+        // ───────── 日志正文的显示层本地化 ─────────
+        // 日志文件保留中文原文（诊断、分类与复制都依赖它），只在日志页渲染时把固定短语换成当前语言。
+        static readonly Dictionary<string, string[]> _logPhrases = new Dictionary<string, string[]>();
+        static readonly List<KeyValuePair<string, string[]>> _logSorted = BuildLogPhrases();
+        static void L(string zh, string en, string ja, string ko, string ru, string tw, string de)
+        { _logPhrases[zh] = new[] { zh, en, ja, ko, ru, tw, de }; }
+        static List<KeyValuePair<string, string[]>> BuildLogPhrases()
+        {
+            L("扫描·第一阶段(注册表+文件夹+托管)", "Scan·phase1(registry+folders+hosted)", "走査·第1段(登録表+フォルダ+管理)", "스캔·1단계(레지스트리+폴더+호스팅)", "Скан·фаза1(реестр+папки+хостинг)", "掃描·第一階段(登錄表+資料夾+託管)", "Scan·Phase1(Registrierung+Ordner+Hosting)");
+            L("扫描·第二阶段(任务计划)", "Scan·phase2(tasks)", "走査·第2段(タスク)", "스캔·2단계(작업)", "Скан·фаза2(задачи)", "掃描·第二階段(工作排程)", "Scan·Phase2(Aufgaben)");
+            L("扫描·第三阶段(签名)", "Scan·phase3(signatures)", "走査·第3段(署名)", "스캔·3단계(서명)", "Скан·фаза3(подписи)", "掃描·第三階段(簽章)", "Scan·Phase3(Signaturen)");
+            L("扫描·补签名全程", "Scan·signature pass", "走査·署名補完", "스캔·서명 보완", "Скан·доп. подписи", "掃描·補簽章全程", "Scan·Signatur-Durchlauf");
+            L("Apply·统计卡数字", "Apply·stat numbers", "Apply·統計カード数値", "Apply·통계 카드 숫자", "Apply·числа карточек", "Apply·統計卡數字", "Apply·Kartenzahlen");
+            L("Apply·开机耗时卡", "Apply·boot time card", "Apply·起動時間カード", "Apply·부팅 시간 카드", "Apply·карта времени загрузки", "Apply·開機耗時卡", "Apply·Startzeit-Karte");
+            L("Apply·状态行", "Apply·status line", "Apply·状態行", "Apply·상태 줄", "Apply·строка состояния", "Apply·狀態列", "Apply·Statuszeile");
+            L("Apply·右下状态", "Apply·bottom-right status", "Apply·右下の状態", "Apply·오른쪽 아래 상태", "Apply·статус справа внизу", "Apply·右下狀態", "Apply·Status unten rechts");
+            L("Apply·警告", "Apply·warnings", "Apply·警告", "Apply·경고", "Apply·предупреждения", "Apply·警告", "Apply·Warnungen");
+            L("Apply·过滤与列表", "Apply·filter & list", "Apply·フィルタと一覧", "Apply·필터와 목록", "Apply·фильтр и список", "Apply·篩選與清單", "Apply·Filter & Liste");
+            L("Apply·托管自启同步", "Apply·hosted autostart sync", "Apply·管理自起動同期", "Apply·호스팅 자동시작 동기화", "Apply·синхр. автозапуска", "Apply·託管自啟同步", "Apply·Hosting-Autostart-Sync");
+            L("UI·首次填充列表", "UI·first list fill", "UI·初回一覧填充", "UI·첫 목록 채우기", "UI·первое заполнение списка", "UI·首次填充清單", "UI·erste Listenfüllung");
+            L("UI·并入任务计划", "UI·merge tasks", "UI·タスク統合", "UI·작업 병합", "UI·слияние задач", "UI·併入工作排程", "UI·Aufgaben zusammenführen");
+            L("收尾·状态行", "Finish·status line", "收尾·状態行", "마무리·상태 줄", "Финал·строка состояния", "收尾·狀態列", "Abschluss·Statuszeile");
+            L("收尾·列表", "Finish·list", "收尾·一覧", "마무리·목록", "Финал·список", "收尾·清單", "Abschluss·Liste");
+            L("收尾·遮罩", "Finish·overlay", "收尾·オーバーレイ", "마무리·오버레이", "Финал·оверлей", "收尾·遮罩", "Abschluss·Overlay");
+            L("收尾·完成回调", "Finish·done callback", "收尾·完了コールバック", "마무리·완료 콜백", "Финал·колбэк завершения", "收尾·完成回呼", "Abschluss·Fertig-Callback");
+            L("跳过不可读的服务键", "Skipped unreadable service key", "読み取り不可のサービスキーをスキップ", "읽을 수 없는 서비스 키 건너뜀", "Пропущен недоступный ключ службы", "跳過不可讀的服務機碼", "Unlesbaren Dienstschlüssel übersprungen");
+            L("不允许所请求的注册表访问权。", "The requested registry access is not allowed.", "要求されたレジストリへのアクセスが許可されていません。", "요청한 레지스트리 액세스가 허용되지 않았습니다.", "Запрошенный доступ к реестру не разрешён.", "不允許所要求的登錄表存取權。", "Der angeforderte Registrierungszugriff ist nicht erlaubt.");
+            L("(到 @", " (at @", " (到 @", " (도달 @", " (к @", " (到 @", " (bei @");
+            L("提权代理", "elevation broker", "昇格エージェント", "권한 상승 에이전트", "агент повышения прав", "提權代理", "Rechte-Agent");
+            L("启动文件夹项", "startup folder item", "スタートアップ項目", "시작 폴더 항목", "элемент папки автозагрузки", "啟動資料夾項目", "Autostart-Ordner-Eintrag");
+            L("注册表项", "registry entry", "レジストリ項目", "레지스트리 항목", "запись реестра", "登錄表項目", "Registrierungseintrag");
+            L("任务计划", "scheduled task", "タスク スケジューラ", "작업 스케줄러", "задача планировщика", "工作排程", "geplante Aufgabe");
+            L("托管启动", "hosted launch", "管理起動", "호스팅 시작", "управляемый запуск", "託管啟動", "Hosting-Start");
+            L("阈值满足，拉起 ", "Threshold met, launching ", "閾値を満たし、起動 ", "임계값 충족, 실행 ", "Порог достигнут, запуск ", "閾值滿足，拉起 ", "Schwellwert erreicht, starte ");
+            L("阈值等待超时，仍按计划拉起 ", "Threshold wait timed out, launching anyway ", "閾値待機がタイムアウト、予定どおり起動 ", "임계값 대기 시간 초과, 예정대로 실행 ", "Ожидание порога истекло, всё равно запуск ", "閾值等待逾時，仍按計畫拉起 ", "Schwellwert-Wartezeit abgelaufen, starte trotzdem ");
+            L("已注册启点守护到开机启动", "Registered the QiDian guard for autostart", "启点ガードを自動起動に登録しました", "치디안 가드를 자동 시작에 등록함", "Защитник QiDian зарегистрирован в автозапуске", "已註冊啟點守護到開機啟動", "QiDian-Wächter für Autostart registriert");
+            L("守护进程启动 pid=", "Guard started pid=", "ガード起動 pid=", "가드 시작 pid=", "Защитник запущен pid=", "守護處理程序啟動 pid=", "Wächter gestartet pid=");
+            L("守护进程完成，共拉起 ", "Guard finished, launched ", "ガード完了、起動数 ", "가드 완료, 실행 수 ", "Защитник завершён, запущено ", "守護處理程序完成，共拉起 ", "Wächter fertig, gestartet ");
+            L("项，耗时 ", " items in ", "件、所要 ", "개 항목, 소요 ", "элем. за ", "項，耗時 ", " Einträge in ");
+            L("启用", "Enable", "有効化", "사용", "Включить", "啟用", "Aktivieren");
+            L("禁用", "Disable", "無効化", "해제", "Отключить", "禁用", "Deaktivieren");
+            L("删除", "Delete", "削除", "삭제", "Удалить", "刪除", "Löschen");
+            L("创建", "Create", "作成", "만들기", "Создать", "建立", "Erstellen");
+            L("添加", "Add", "追加", "추가", "Добавить", "新增", "Hinzufügen");
+            L("写入", "Write", "書き込み", "쓰기", "Записать", "寫入", "Schreiben");
+            L("移动", "Move", "移動", "이동", "Переместить", "移動", "Verschieben");
+            L("恢复", "Restore", "復元", "복원", "Восстановить", "還原", "Wiederherstellen");
+            L("失败", "failed", "失敗", "실패", "ошибка", "失敗", "fehlgeschlagen");
+            L("错误", "error", "エラー", "오류", "ошибка", "錯誤", "Fehler");
+            L("异常", "exception", "例外", "예외", "исключение", "例外", "Ausnahme");
+            L("拒绝", "denied", "拒否", "거부", "отказано", "拒絕", "verweigert");
+            L("成功", "succeeded", "成功", "성공", "успешно", "成功", "erfolgreich");
+            L("跳过", "Skip", "スキップ", "건너뜀", "Пропуск", "跳過", "Überspringen");
+            L("缺失", "missing", "不明", "없음", "отсутствует", "缺失", "fehlt");
+            L("拉起", "launch", "起動", "실행", "запуск", "拉起", "starten");
+            L("重试", "retry", "再試行", "재시도", "повтор", "重試", "Wiederholung");
+            L("放弃", "give up", "断念", "포기", "отказ", "放棄", "aufgeben");
+            L("超时", "timeout", "タイムアウト", "시간 초과", "таймаут", "逾時", "Zeitüberschreitung");
+            L("不可用", "unavailable", "使用不可", "사용 불가", "недоступно", "不可用", "nicht verfügbar");
+            L("自动更新", "auto update", "自動更新", "자동 업데이트", "автообновление", "自動更新", "Auto-Update");
+            L("登录任务", "logon task", "ログオンタスク", "로그온 작업", "задача входа", "登入工作", "Anmeldeaufgabe");
+            L("退出码", "exit code", "終了コード", "종료 코드", "код выхода", "結束代碼", "Exitcode");
+            L("日志文件", "log file", "ログファイル", "로그 파일", "файл журнала", "記錄檔", "Protokolldatei");
+            L("归档", "archive", "アーカイブ", "보관", "архив", "歸檔", "Archiv");
+            L("快照", "snapshot", "スナップショット", "스냅샷", "снимок", "快照", "Snapshot");
+            L("服务", "service", "サービス", "서비스", "служба", "服務", "Dienst");
+            var list = new List<KeyValuePair<string, string[]>>(_logPhrases);
+            list.Sort(delegate(KeyValuePair<string, string[]> a, KeyValuePair<string, string[]> b) { return b.Key.Length.CompareTo(a.Key.Length); });
+            return list;
+        }
+        /// <summary>日志行渲染用：把固定中文短语替换为当前语言，动态名称与系统错误文本保持原文。</summary>
+        public static string LogText(string s)
+        {
+            if (string.IsNullOrEmpty(s) || Lang == "zh-CN") return s;
+            int i = Index;
+            foreach (var kv in _logSorted)
+            {
+                string v = kv.Value[i];
+                if (!string.IsNullOrEmpty(v) && v != kv.Key) s = s.Replace(kv.Key, v);
+            }
+            return s;
         }
 
         public static int Index { get { int i = Array.IndexOf(Codes, Lang); return i < 0 ? 0 : i; } }

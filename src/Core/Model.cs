@@ -382,9 +382,9 @@ namespace QiDian
             {
                 if (!FileExists) return "—";
                 // 签名还在后台校验时不急着贴「未签名」，否则首屏会有一堆假警告
-                if (!SignedKnown) return string.IsNullOrEmpty(Publisher) ? "未知发布者" : Publisher;
-                if (Signed) return string.IsNullOrEmpty(Publisher) ? "已签名" : Publisher;
-                return string.IsNullOrEmpty(Publisher) ? "未知发布者" : Publisher + "（未签名）";
+                if (!SignedKnown) return string.IsNullOrEmpty(Publisher) ? I18n.T("未知发布者") : Publisher;
+                if (Signed) return string.IsNullOrEmpty(Publisher) ? I18n.T("已签名") : Publisher;
+                return string.IsNullOrEmpty(Publisher) ? I18n.T("未知发布者") : Publisher + I18n.T("（未签名）");
             }
         }
 

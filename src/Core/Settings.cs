@@ -19,7 +19,9 @@ namespace QiDian
         public bool AutoStartHidden = true;  // 开机自启时不弹窗口，直接驻留托盘
         public bool AdvancedMenu = true;     // 右键菜单里的高级功能
         public bool FollowSystemTheme;       // 深浅色跟随系统
-        public bool LogAutoScroll = true;    // 日志页自动滚到最新
+        public int LogKeepCount = 5;      // 保留的历史日志份数（当前会话 + N 份归档），可设为 1/3/5/10/20
+        public bool AnimateMigrated;      // 一次性矫正：旧配置里 Animate 被自检模式写成了 false
+        public bool LogAutoScroll = true;   // 日志页自动滚到最新
         public bool ShowAllServices;         // 服务来源显示全量（含手动 / 触发启动 / 已禁用），默认只看开机自启
         public int UptimeMode;               // 「系统已运行」卡的样式：0 精确时分秒 HH:MM:SS，1 天数；点卡片切换
         // P1-3 托管项阈值触发的默认值：单项没填时用它，等不到就放行，绝不无限期阻塞开机
@@ -59,19 +61,29 @@ namespace QiDian
             try { s = Json.Load<Settings>(AppPaths.SettingsFile); }
             catch { }
             if (s == null) return new Settings { TrayBehaviorMigrated = true };
+            bool dirty = false;
             if (!s.TrayBehaviorMigrated)
             {
                 s.TrayBehaviorMigrated = true;
                 s.MinimizeToTray = false;
-                try { s.Save(); } catch { }
+                dirty = true;
             }
+            if (!s.AnimateMigrated)
+            {
+                // 自检截图模式曾把 Animate=false 落盘，真机上过渡动画就整片消失。
+                // 只矫正一次并留标记，之后用户自己在设置页怎么关都尊重。
+                s.AnimateMigrated = true;
+                if (!s.Animate) s.Animate = true;
+                dirty = true;
+            }
+            if (dirty) { try { s.Save(); } catch { } }
             return s;
         }
 
         /// <summary>恢复出厂偏好并落盘。</summary>
         public static void Reset()
         {
-            _cur = new Settings { TrayBehaviorMigrated = true };
+            _cur = new Settings { TrayBehaviorMigrated = true, AnimateMigrated = true };
             _cur.Save();
         }
 

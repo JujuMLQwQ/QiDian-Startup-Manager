@@ -4,6 +4,22 @@
 
 ---
 
+## v1.21.0 托盘收起、动画矫正、七语翻译复查、安装器动画与日志轮转
+
+按用户八点反馈一次收口，仍由 **DeepSeek 与 WorkBuddy 共同推进**。
+
+- **托盘菜单点空白 / 按 Esc 收起（第 1 点）**：Popup 的嵌套 `DispatcherFrame` 会把 `PostMessage`、`Dispatcher.BeginInvoke` 与 `DispatcherTimer` 全部压住，只在菜单期间挂 `WH_MOUSE_LL` / `WH_KEYBOARD_LL` 两个低级钩子，回调里用 `cm.Dispatcher.Invoke` 同步关菜单，随后 `BeginInvoke` 清掉 `_menu` 与钩子状态。灰盒专项实测 `TRAY_AFTER_OUTSIDE stillOpen=False`、`TRAY_AFTER_ESC stillOpen=False`。
+- **真机没有过渡动画（第 2 点，根因修复）**：`--shot` 自检模式为了截图稳定会把 `Settings.Current.Animate` 写成 `false` 并落盘，污染了真机的 `settings.json`。现改为 `App.SuppressAnimation` 只关本次进程动画，`Shell.Anim()` 统一取 `Settings.Current.Animate && !App.SuppressAnimation`；旧配置里被写成 false 的由 `AnimateMigrated` 一次性矫正回来。
+- **翻译残留全量复查（第 3 点）**：新增 `LANGSUM` 探针，在非中文语言下遍历视觉树统计汉字。实测英文界面从峰值 **61** 处中文降到 **17** 处（剩余均为用户真实启动项名称与产品名，属应保留内容）。修复包括：改名后失配的 2 条词条（软件托管→起点托管）、12 条早期更新日志无译文词条、`TaskSource` / `Model` / 编辑器触发器里 9 处直接写死的中文；新增英文版内置说明 `Manual.en.txt`，非中文语言按语言加载、繁中由 `LCMapStringW` 自动转换；日志正文固定短语在**显示层**用 58 条短语表本地化，文件原文与基于中文关键字的分类、复制功能都不变。
+- **补充两种语言（第 8 点）**：新增 **繁體中文** 与 **Deutsch**，`Codes` 扩到七语；德语有真译表，繁中由简繁字符表 + 两岸词汇差异表生成，词条缺口审计 `T()` 字面量 495 条、XAML 中文属性 115 条均无缺失。
+- **安装器穿模与过渡动画（第 4、6 点）**：步骤条标签从圆点右侧移到圆点下方，连接线只在圆点中心高度连两点之间，横线不再穿进文字；标签显示区加宽到 100px 避免「位置与选」被裁。切页时步骤线按缓动生长、新页面从右侧轻微滑入，进度页与完成页也走同一套过渡；新增 `--animshot` 维护开关可抓中间帧与终态做对照。
+- **日志多份保存与数量设置（第 5 点）**：`AppPaths.Init()` 每次启动把上一份日志归档为 `qidian.1.log`，超过 512 KB 也会触发一次轮转；`RotateLog(keep)` 顺移编号并删除越界归档。设置页「数据与日志」新增保留份数下拉（1 / 3 / 5 / 10 / 20，默认 5），`ArchivedLogs()` 可列举历史。重启后当前日志是新的，历史仍可翻。
+- **设置页细节（第 7 点）**：移除「返回列表」按钮，与其余内嵌页面统一。
+
+**完整回归**：白盒 `--selftest-pure` 退出码 0；黑盒 `--selftest` **128 通过 / 1 失败 / 1 跳过**（唯一失败与跳过均为运行沙箱禁用 `schtasks.exe`，非程序缺陷）；**七语探针** 7 × 40 页全部 `CLIPSUM clipped=0`、`ALIGNSUM off=0`、无 `EX` / `CLIPFAIL` / `GRABFAIL`、`ALLDONE`；`dark anim` 专项全绿；灰盒 `geom` **16 项全通过**；托盘专项点空白与 Esc 均收起；安装器四页真实截图与动画中间帧对照；便携版与安装版双形态真跑。
+
+> 已知限制沿用 v1.17.0：`Restore` 成功路径、C 层服务启停成功路径与 Win7 SP1 真机验证仍待管理员环境确认；本版不涉及这些链路的代码改动。
+
 ## v1.20.0 安装器重设计、窗口尺寸三层防线、托盘菜单跟随与二维码可扫码
 
 按用户四点反馈一次收口，仍由 **DeepSeek 与 WorkBuddy 共同推进**。

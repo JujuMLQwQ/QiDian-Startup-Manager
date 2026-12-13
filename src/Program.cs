@@ -17,12 +17,17 @@ namespace QiDian
 {
     public static class App
     {
-        public const string Version = "1.20.0";
+        public const string Version = "1.21.0";
         const string MutexName = "QiDianStartupManager.SingleInstance";
         const string WakeName = "QiDianStartupManager.Wake";
         const string QuitName = "QiDianStartupManager.Quit";
 
         public static TrayHost Tray { get; set; }
+
+        /// <summary>自检截图模式只关闭本次进程的动画，绝不写回用户配置。
+        /// 以前直接把 Settings.Current.Animate 置 false，某次 Save() 就会把它落盘，
+        /// 结果真机上「界面动画」被静默关掉，而测试环境是全新配置、动画照常。</summary>
+        public static bool SuppressAnimation;
 
         static Mutex _mutex;
         static EventWaitHandle _wake;
@@ -148,7 +153,7 @@ namespace QiDian
             }
 
             bool shot = Has(args, "--shot");
-            if (shot) Settings.Current.Animate = false; // 截图取最终数值，不截动画中间帧
+            if (shot) App.SuppressAnimation = true;   // 截图取最终数值，不截动画中间帧；不改用户配置
             bool minimized = Has(args, "--minimized") || Has(args, "--tray");
 
             CreateWakeHandle();
@@ -612,12 +617,28 @@ namespace QiDian
         IntPtr _hIcon;
         IntPtr _hwnd;
         System.Windows.Controls.ContextMenu _menu;
+        System.Threading.Timer _dismissWatch;
+        System.Windows.Interop.HwndSource _popupSource;
+        IntPtr _mouseHook, _keyHook;
+        LowLevelMouseProc _mouseProc, _keyProc;
         readonly Action _open, _settings, _log, _rescan, _auto, _quit;
 
         const int NIM_ADD = 0, NIM_MODIFY = 1, NIM_DELETE = 2;
         const int NIF_MESSAGE = 0x01, NIF_ICON = 0x02, NIF_TIP = 0x04, NIF_INFO = 0x10;
         const int NIIF_INFO = 0x01;
+        delegate IntPtr LowLevelMouseProc(int nCode, IntPtr wParam, IntPtr lParam);
+        [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+        static extern IntPtr SetWindowsHookEx(int idHook, LowLevelMouseProc lpfn, IntPtr hMod, uint threadId);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool UnhookWindowsHookEx(IntPtr hhk);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Auto)]
+        static extern IntPtr GetModuleHandle(string name);
+        const int WH_MOUSE_LL = 14, WH_KEYBOARD_LL = 13;
+
         const int WM_TRAY = 0x8001;          // WM_APP + 1：托盘回调消息
+        const int WM_DISMISS = 0x8007;       // WM_APP + 7：线程池请求收起托盘菜单
         const int WM_LBUTTONDBLCLK = 0x0203;
         const int WM_RBUTTONUP = 0x0205;
 
@@ -658,12 +679,16 @@ namespace QiDian
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         static extern bool GetCursorPos(out CursorPoint p);
 
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool PostMessage(IntPtr hwnd, int msg, IntPtr w, IntPtr l);
+
+
         const int VK_LBUTTON = 0x01;
         const int VK_RBUTTON = 0x02;
         const int VK_ESCAPE = 0x1B;
 
-        System.Windows.Threading.DispatcherTimer _dismissWatch;
         bool _watchPrimed;
+        int _primedAt;
         Rect _menuRect;
         // 托盘图标常驻保障：WinForms 的 Visible 只是内部状态，外壳把图标吞掉后它仍是 true，
         // 所以必须能强制 NIM_DELETE + NIM_ADD 重新注册，而不是只检查属性。
@@ -682,24 +707,178 @@ namespace QiDian
         void InstallDismissHook(ContextMenu cm)
         {
             RemoveDismissHook();
+            EnsureDismissHwnd();
+            try
+            {
+                MeasureMenu(cm);
+                _watchPrimed = false;
+                _primedAt = Environment.TickCount;
+                // 主路径：把 Win32 钩子挂到 Popup 自己的 HWND。StaysOpen 的 Popup 会捕获鼠标，
+                // 点菜单外面的 WM_LBUTTONDOWN 一定送到这个窗口；ComponentDispatcher 的线程消息
+                // 事件只收得到 WPF 内部注册消息，收不到它。
+                _popupSource = System.Windows.PresentationSource.FromVisual(cm) as System.Windows.Interop.HwndSource;
+                if (_popupSource != null) _popupSource.AddHook(PopupWndProc);
+                // 兜底：线程池定时器不依赖 WPF 的 DispatcherFrame —— Popup 嵌套循环会让
+                // DispatcherTimer 完全不 Tick，这正是「点空白处菜单不消失」的根因。
+                // 只在菜单打开期间挂 WH_MOUSE_LL：回调仅做一次坐标判断与 PostMessage，
+                // 不做扫描 / 布局，不会像早期实现那样拖住整台机器的指针。
+                _mouseProc = MouseHookProc;
+                _mouseHook = SetWindowsHookEx(WH_MOUSE_LL, _mouseProc, GetModuleHandle(null), 0);
+                _keyProc = KeyHookProc;
+                _keyHook = SetWindowsHookEx(WH_KEYBOARD_LL, _keyProc, GetModuleHandle(null), 0);
+                _dismissWatch = new System.Threading.Timer(delegate { PollDismiss(); }, null, 60, 60);
+            }
+            catch (Exception ex) { AppPaths.Log(ex, "托盘菜单收起钩子"); cm.StaysOpen = false; }
+        }
+
+        /// <summary>确保有一个能收 WM_DISMISS 的宿主 HWND；探针等不注册托盘图标的场景也要能用。</summary>
+        void EnsureDismissHwnd()
+        {
+            if (_hwnd != IntPtr.Zero && _hookSource != null) return;
+            try
+            {
+                var win = System.Windows.Application.Current.MainWindow;
+                if (win == null) return;
+                IntPtr h = new System.Windows.Interop.WindowInteropHelper(win).EnsureHandle();
+                if (h == IntPtr.Zero) return;
+                _hwnd = h;
+                _hookSource = System.Windows.Interop.HwndSource.FromHwnd(h);
+                if (_hookSource != null) _hookSource.AddHook(TrayWndProc);
+            }
+            catch { }
+        }
+
+        IntPtr MouseHookProc(int nCode, IntPtr wParam, IntPtr lParam)
+        {
+            if (nCode >= 0 && _menu != null)
+            {
+                int m = wParam.ToInt32();
+                if (m == WM_LBUTTONDOWN || m == WM_RBUTTONDOWN || m == WM_NCLBUTTONDOWN || m == WM_NCRBUTTONDOWN)
+                {
+                    CursorPoint cp;
+                    if (GetCursorPos(out cp) && !_menuRect.Contains(new Point(cp.X, cp.Y)))
+                    {
+                        // WH_MOUSE_LL 回调在安装钩子的线程（UI 线程）上下文执行，
+                        // 可以直接改 IsOpen；任何 PostMessage / BeginInvoke 都会被 Popup 的
+                        // 嵌套 DispatcherFrame 压在队列里，表现为「点了不消失」。
+                        // 只置 IsOpen，清理由 Closed 事件做，避免在钩子回调栈里卸钩子。
+                        var cm = _menu;
+                        if (cm != null)
+                        {
+                            try { cm.Dispatcher.Invoke(new Action(delegate { if (_menu == cm) cm.IsOpen = false; })); } catch { }
+                            // StaysOpen 的 Popup 关掉时不一定发 Closed，自己清状态；
+                            // 卸钩子放到下一个 Dispatcher 周期，避免在钩子回调栈里 UnhookWindowsHookEx。
+                            if (_menu == cm) _menu = null;
+                            try { cm.Dispatcher.BeginInvoke(new Action(RemoveDismissHook)); } catch { }
+                        }
+                    }
+                }
+            }
+            return CallNextHookEx(_mouseHook, nCode, wParam, lParam);
+        }
+
+        IntPtr KeyHookProc(int nCode, IntPtr wParam, IntPtr lParam)
+        {
+            if (nCode >= 0 && _menu != null && wParam.ToInt32() == WM_KEYDOWN)
+            {
+                int vk = System.Runtime.InteropServices.Marshal.ReadInt32(lParam);
+                if (vk == VK_ESCAPE)
+                {
+                    var cm = _menu;
+                    if (cm != null)
+                    {
+                        try { cm.Dispatcher.Invoke(new Action(delegate { if (_menu == cm) cm.IsOpen = false; })); } catch { }
+                        if (_menu == cm) _menu = null;
+                        try { cm.Dispatcher.BeginInvoke(new Action(RemoveDismissHook)); } catch { }
+                    }
+                }
+            }
+            return CallNextHookEx(_keyHook, nCode, wParam, lParam);
+        }
+
+        void MeasureMenu(ContextMenu cm)
+        {
             try
             {
                 Point o = cm.PointToScreen(new Point(0, 0));
                 Point e = cm.PointToScreen(new Point(cm.ActualWidth, cm.ActualHeight));
                 _menuRect = new Rect(o, e);   // 两个点都是设备像素，避免高 DPI 下宽高按 DIP 算偏小
-                _watchPrimed = false;
-                _dismissWatch = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Background);
-                _dismissWatch.Interval = TimeSpan.FromMilliseconds(60);
-                _dismissWatch.Tick += (s, a) => DismissTick();
-                _dismissWatch.Start();
             }
-            catch (Exception ex) { AppPaths.Log(ex, "托盘菜单轮询"); cm.StaysOpen = false; }
+            catch { }
         }
 
         void RemoveDismissHook()
         {
-            try { if (_dismissWatch != null) { _dismissWatch.Stop(); _dismissWatch = null; } } catch { }
+            try { if (_popupSource != null) _popupSource.RemoveHook(PopupWndProc); } catch { }
+            _popupSource = null;
+            try { if (_mouseHook != IntPtr.Zero) { UnhookWindowsHookEx(_mouseHook); _mouseHook = IntPtr.Zero; } } catch { }
+            try { if (_keyHook != IntPtr.Zero) { UnhookWindowsHookEx(_keyHook); _keyHook = IntPtr.Zero; } } catch { }
+            _mouseProc = null; _keyProc = null;
+            try { if (_dismissWatch != null) { _dismissWatch.Dispose(); _dismissWatch = null; } } catch { }
             _watchPrimed = false;
+        }
+
+        const int WM_LBUTTONDOWN = 0x0201, WM_RBUTTONDOWN = 0x0204;
+        const int WM_NCLBUTTONDOWN = 0x00A1, WM_NCRBUTTONDOWN = 0x00A4;
+        const int WM_KEYDOWN = 0x0100;
+        const int WM_CANCELMODE = 0x001F, WM_CAPTURECHANGED = 0x0215;
+
+        IntPtr PopupWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (_menu == null) return IntPtr.Zero;
+            try
+            {
+                if (msg == WM_KEYDOWN && wParam.ToInt32() == VK_ESCAPE) { CloseMenu(); return IntPtr.Zero; }
+                // StaysOpen 的 Popup 在点菜单外面时会释放鼠标捕获并发 WM_CANCELMODE，
+                // 但因为 StaysOpen 它自己不会关：这正是「点空白处不消失」的最终落点。
+                // 用 PostMessage 收起，避免在 WndProc 调用栈里直接改 hook 链。
+                if (msg == WM_CANCELMODE) { CloseMenu(); return IntPtr.Zero; }
+                if (msg == WM_CAPTURECHANGED && _watchPrimed)
+                {
+                    CursorPoint cp;
+                    if (GetCursorPos(out cp) && !_menuRect.Contains(new Point(cp.X, cp.Y))) CloseMenu();
+                    return IntPtr.Zero;
+                }
+                if (msg != WM_LBUTTONDOWN && msg != WM_RBUTTONDOWN && msg != WM_NCLBUTTONDOWN && msg != WM_NCRBUTTONDOWN) return IntPtr.Zero;
+                CursorPoint cp2;
+                if (GetCursorPos(out cp2) && !_menuRect.Contains(new Point(cp2.X, cp2.Y))) CloseMenu();
+            }
+            catch { }
+            return IntPtr.Zero;
+        }
+
+        /// <summary>线程池里只看物理键状态与光标位置，UI 操作一律贴回 Dispatcher。</summary>
+        void PollDismiss()
+        {
+            try
+            {
+                if (_menu == null) return;
+                if (!_watchPrimed)
+                {
+                    bool down = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0 || (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
+                    if (down && Environment.TickCount - _primedAt < 400) return;
+                    _watchPrimed = true;
+                }
+                int esc = GetAsyncKeyState(VK_ESCAPE) & 0x8001;
+                int lb = GetAsyncKeyState(VK_LBUTTON) & 0x8001;
+                int rb = GetAsyncKeyState(VK_RBUTTON) & 0x8001;
+                if (esc != 0) { UiCloseMenu(); return; }
+                if (lb == 0 && rb == 0) return;
+                CursorPoint cp;
+                if (GetCursorPos(out cp) && !_menuRect.Contains(new Point(cp.X, cp.Y))) UiCloseMenu();
+            }
+            catch { }
+        }
+
+        /// <summary>
+        /// 线程池里不能直接碰 IsOpen（DependencyObject 属于 UI 线程），而 Dispatcher.BeginInvoke
+        /// 会被 Popup 的嵌套 DispatcherFrame 压住（实测延迟近 2 秒）。改成往托盘宿主 HWND
+        /// 投递一条自定义消息：WndProc 由消息循环直接调用，不走 Dispatcher 队列，立刻生效。
+        /// </summary>
+        void UiCloseMenu()
+        {
+            if (_menu == null) return;
+            try { PostMessage(_hwnd, WM_DISMISS, IntPtr.Zero, IntPtr.Zero); } catch { }
         }
 
         void DismissTick()
@@ -707,15 +886,14 @@ namespace QiDian
             try
             {
                 if (_menu == null) { RemoveDismissHook(); return; }
-                bool lb = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
-                bool rb = (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
                 if (!_watchPrimed)
                 {
-                    // 菜单刚弹出时右键往往还按着，等它松开再开始判定
-                    if (!lb && !rb) _watchPrimed = true;
+                    if (Environment.TickCount - _primedAt > 400) _watchPrimed = true;
                     return;
                 }
                 if ((GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0) { CloseMenu(); return; }
+                bool lb = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+                bool rb = (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
                 if (!lb && !rb) return;
                 CursorPoint cp;
                 if (!GetCursorPos(out cp)) return;
@@ -895,12 +1073,26 @@ namespace QiDian
 
         IntPtr TrayWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
+            if (msg == WM_DISMISS) { CloseMenu(); return IntPtr.Zero; }
             if (msg == WM_TRAY)
             {
                 int ev = (int)(lParam.ToInt64() & 0xFFFF);
                 if (ev == WM_LBUTTONDBLCLK) { try { _open(); } catch { } }
                 else if (ev == WM_RBUTTONUP) { try { ShowMenu(); } catch { } }
                 return IntPtr.Zero;
+            }
+            // StaysOpen 的 Popup 会把鼠标逻辑捕获到主窗口：点菜单外面的 WM_LBUTTONDOWN
+            // 送到这个 HWND，而不是 Popup 自己的窗口。WndProc 由消息循环直接调用，
+            // 不受 Dispatcher 队列 / 嵌套 DispatcherFrame 影响，收起是即时的。
+            if (_menu != null)
+            {
+                if (msg == WM_KEYDOWN && wParam.ToInt32() == VK_ESCAPE) { CloseMenu(); return IntPtr.Zero; }
+                if (msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN || msg == WM_NCLBUTTONDOWN || msg == WM_NCRBUTTONDOWN)
+                {
+                    CursorPoint cp;
+                    if (GetCursorPos(out cp) && !_menuRect.Contains(new Point(cp.X, cp.Y)))
+                    { CloseMenu(); return IntPtr.Zero; }
+                }
             }
             if (_taskbarCreatedMsg != 0 && msg == (int)_taskbarCreatedMsg)
             {
@@ -953,7 +1145,7 @@ namespace QiDian
                 {
                     if (e.Key == System.Windows.Input.Key.Escape) { CloseMenu(); e.Handled = true; }
                 };
-                cm.Closed += (s, e) => { RemoveDismissHook(); _menu = null; };
+                cm.Closed += (s, e) => { RemoveDismissHook(); if (_menu == cm) _menu = null; };
                 _menu = cm;
                 cm.IsOpen = true;
             }

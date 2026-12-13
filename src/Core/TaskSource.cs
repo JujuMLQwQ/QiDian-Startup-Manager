@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -117,7 +117,7 @@ namespace QiDian
             if (LooksLikeAccessDenied(r.Err) || LooksLikeAccessDenied(r.Out))
             {
                 NeedsElevation = true;
-                LastError = "读取任务计划需要管理员权限（当前为普通权限）";
+                LastError = I18n.T("读取任务计划需要管理员权限（当前为普通权限）");
             }
             return null;
         }
@@ -152,7 +152,7 @@ namespace QiDian
                 if (LooksLikeAccessDenied(r.Err) || LooksLikeAccessDenied(r.Out))
                 {
                     NeedsElevation = true;
-                    LastError = "读取任务计划需要管理员权限（当前为普通权限）";
+                    LastError = I18n.T("读取任务计划需要管理员权限（当前为普通权限）");
                 }
                 else
                 {
@@ -228,12 +228,12 @@ namespace QiDian
             {
                 switch (trigger)
                 {
-                    case "boot": return "开机时";
-                    case "daily": return "每天";
-                    case "weekly": return "每周";
-                    case "idle": return "空闲时";
-                    case "unlock": return "解锁时";
-                    default: return "登录时";
+                    case "boot": return I18n.T("开机时");
+                    case "daily": return I18n.T("每天");
+                    case "weekly": return I18n.T("每周");
+                    case "idle": return I18n.T("空闲时");
+                    case "unlock": return I18n.T("解锁时");
+                    default: return I18n.T("登录时");
                 }
             }
         }
@@ -535,7 +535,7 @@ namespace QiDian
         /// <summary>把选项拼成列表里显示的一行，例如「每周 1,3,5 19:00 · 延迟 30 秒」。</summary>
         public static string TriggerLabel(TaskOptions o)
         {
-            if (o == null) return "登录时";
+            if (o == null) return I18n.T("登录时");
             string label = TaskOptions.Label(o.Trigger);
             if (o.Trigger == "daily" || o.Trigger == "weekly")
             {

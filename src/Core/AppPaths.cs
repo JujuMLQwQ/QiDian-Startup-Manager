@@ -39,6 +39,9 @@ namespace QiDian
             try { Directory.CreateDirectory(DataDir); } catch { }
 
             LogFile = Path.Combine(DataDir, "qidian.log");
+            // 每次启动归档上一份日志：qidian.log → qidian.1.log → qidian.2.log …
+            // 用户可在设置里改保留份数；重启后当前日志是新的，历史仍可翻。
+            try { RotateLog(Settings.Current.LogKeepCount); } catch { }
             BackupDir = Path.Combine(DataDir, "backups");
             QuarantineDir = Path.Combine(DataDir, "quarantine");
             SettingsFile = Path.Combine(DataDir, "settings.json");
@@ -130,12 +133,67 @@ namespace QiDian
                     var fi = new FileInfo(LogFile);
                     if (fi.Exists && fi.Length > 1024 * 512)
                     {
-                        string bak = LogFile + ".1";
-                        try { if (File.Exists(bak)) File.Delete(bak); File.Move(LogFile, bak); } catch { }
+                        // 单份日志到 512 KB 也归档一次，命名与启动轮转保持一致
+                        try { RotateLog(Settings.Current.LogKeepCount); } catch { }
                     }
                 }
             }
             catch { }
+        }
+
+        /// <summary>把当前日志归档，编号顺移，超出保留份数的删掉。调用方需持有 _logLock 或在启动期调用。</summary>
+        public static void RotateLog(int keep)
+        {
+            if (keep < 1) keep = 1;
+            if (keep > 50) keep = 50;
+            string dir = Path.GetDirectoryName(LogFile);
+            if (string.IsNullOrEmpty(dir)) return;
+            // 从最旧的一份开始删，避免中间断了以后残留越界的编号
+            for (int i = keep; i <= keep + 20; i++)
+            {
+                string old = Path.Combine(dir, "qidian." + i + ".log");
+                try { if (File.Exists(old)) File.Delete(old); } catch { }
+            }
+            string cur = LogFile;
+            if (File.Exists(cur))
+            {
+                try { if (new FileInfo(cur).Length <= 0) return; } catch { return; }
+                // 先把最旧的挤掉，再从大到小顺移，最后把当前这份放到 .1
+                string tail = Path.Combine(dir, "qidian." + keep + ".log");
+                try { if (File.Exists(tail)) File.Delete(tail); } catch { }
+                for (int i = keep - 1; i >= 1; i--)
+                {
+                    string from = Path.Combine(dir, "qidian." + i + ".log");
+                    string to = Path.Combine(dir, "qidian." + (i + 1) + ".log");
+                    try { if (File.Exists(from)) File.Move(from, to); } catch { }
+                }
+                try { File.Move(cur, Path.Combine(dir, "qidian.1.log")); } catch { }
+            }
+        }
+
+        /// <summary>按新旧顺序列出历史日志（不含当前正在写的 qidian.log）。</summary>
+        public static string[] ArchivedLogs()
+        {
+            var list = new System.Collections.Generic.List<string>();
+            try
+            {
+                string dir = Path.GetDirectoryName(LogFile);
+                foreach (string f in Directory.GetFiles(dir, "qidian.*.log"))
+                {
+                    string n = Path.GetFileNameWithoutExtension(f);   // qidian.1
+                    int dot = n.LastIndexOf('.');
+                    int idx;
+                    if (dot > 0 && int.TryParse(n.Substring(dot + 1), out idx)) list.Add(f);
+                }
+                list.Sort(delegate (string a, string b)
+                {
+                    int ia = int.Parse(Path.GetFileNameWithoutExtension(a).Split('.')[1]);
+                    int ib = int.Parse(Path.GetFileNameWithoutExtension(b).Split('.')[1]);
+                    return ia.CompareTo(ib);
+                });
+            }
+            catch { }
+            return list.ToArray();
         }
 
         public static void Log(Exception ex, string where)

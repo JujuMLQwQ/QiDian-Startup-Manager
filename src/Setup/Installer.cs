@@ -14,7 +14,7 @@ namespace QiDianSetup
     static class Program
     {
         public const string AppName = "启点启动管理器";
-        public const string Version = "1.20.0";
+        public const string Version = "1.21.0";
         public const string Publisher = "启点工作室";
         public const string PayloadName = "QiDianApp.exe";
         public const string ExeName = "启点启动管理器.exe";
@@ -31,7 +31,7 @@ namespace QiDianSetup
         static int Main(string[] args)
         {
             bool silent = false, uninstall = false, noShortcuts = false;
-            bool forceDir = false, purge = false, demo = false, demoDone = false;
+            bool forceDir = false, purge = false, demo = false, demoDone = false, animshot = false;
             string dir = null, shot = null, dump = null;
             int debugStep = -1;
             foreach (string a in args)
@@ -44,6 +44,7 @@ namespace QiDianSetup
                 else if (s.Equals("--purge", StringComparison.OrdinalIgnoreCase)) purge = true;
                 else if (s.Equals("--progress", StringComparison.OrdinalIgnoreCase)) demo = true;
                 else if (s.Equals("--done", StringComparison.OrdinalIgnoreCase)) demoDone = true;
+                else if (s.Equals("--animshot", StringComparison.OrdinalIgnoreCase)) animshot = true;
                 else if (s.StartsWith("--dir=", StringComparison.OrdinalIgnoreCase)) dir = s.Substring(6).Trim('"');
                 else if (s.StartsWith("--shot=", StringComparison.OrdinalIgnoreCase)) shot = a.Substring(7).Trim('"');
                 else if (s.StartsWith("--dump=", StringComparison.OrdinalIgnoreCase)) dump = a.Substring(7).Trim('"');
@@ -86,6 +87,12 @@ namespace QiDianSetup
                     if (debugStep >= 0 && debugStep <= 4) f.DebugStep(debugStep);
                     if (demo) f.DebugProgress();
                     if (demoDone) f.DebugDone();
+                    if (!animshot) f.FreezeAnim();
+                    if (animshot)
+                    {
+                        // 抓过渡中间帧：让 WinForms 消息循环跑几拍，Timer 才有机会推进动画
+                        for (int i = 0; i < 4; i++) { Application.DoEvents(); Thread.Sleep(45); }
+                    }
                     if (dump != null) File.WriteAllText(dump, f.DumpLayout());
                     Application.DoEvents();
                     using (Bitmap bmp = new Bitmap(f.Width, f.Height))
@@ -800,6 +807,8 @@ namespace QiDianSetup
     class StepBar : Control
     {
         public int Step;
+        /// <summary>0..1：步骤推进动画进度，1 为稳定态。连接线与强调色按它生长。</summary>
+        public float Anim = 1f;
         readonly string[] _labels = new string[] { "概览", "位置与选项", "完成" };
         public StepBar()
         {
@@ -811,13 +820,26 @@ namespace QiDianSetup
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(T.Bg);
-            using (Pen pen = new Pen(T.Line)) g.DrawLine(pen, 30, Height - 1, Width - 30, Height - 1);
             int cw = (Width - 60) / 3;
+            float a = Anim < 0f ? 0f : (Anim > 1f ? 1f : Anim);
+
+            // 连接线先画：只在圆点中心高度连两点之间，标签移到圆点下方，线不会穿到字里。
+            for (int i = 0; i < 2; i++)
+            {
+                int x = 30 + cw * i;
+                using (Pen p2 = new Pen(T.Line, 2f)) g.DrawLine(p2, x + 16, 14, x + cw, 14);
+                if (i < Step)
+                {
+                    int end = x + 16 + (int)((cw - 16) * a);
+                    if (end > x + 16)
+                        using (Pen acc = new Pen(T.Accent, 2f)) g.DrawLine(acc, x + 16, 14, end, 14);
+                }
+            }
             for (int i = 0; i < 3; i++)
             {
                 int x = 30 + cw * i;
                 bool on = i <= Step;
-                Rectangle dot = new Rectangle(x, 14, 16, 16);
+                Rectangle dot = new Rectangle(x, 6, 16, 16);
                 using (SolidBrush br = new SolidBrush(on ? T.Accent : T.Line)) g.FillEllipse(br, dot);
                 using (Font f = T.F(8.5f, true))
                 using (SolidBrush tb = new SolidBrush(Color.White))
@@ -825,11 +847,11 @@ namespace QiDianSetup
                     g.DrawString((i + 1).ToString(), f, tb, dot, sf);
                 using (Font f2 = T.F(9f, i == Step))
                 using (SolidBrush lb = new SolidBrush(i == Step ? T.Text : T.Muted))
-                    g.DrawString(_labels[i], f2, lb, new PointF(x + 24, 14));
-                if (i < 2)
-                    using (Pen p2 = new Pen(i < Step ? T.Accent : T.Line, 1f))
-                        g.DrawLine(p2, x + 16, 22, x + cw - 10, 22);
+                using (StringFormat sf2 = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                    g.DrawString(_labels[i], f2, lb, new RectangleF(x - 42, 25, 100, 17), sf2);
             }
+            // 底部分隔线最后画，压在内容之下、不穿任何文字
+            using (Pen pen = new Pen(T.Line)) g.DrawLine(pen, 30, Height - 1, Width - 30, Height - 1);
         }
     }
 
@@ -853,6 +875,9 @@ namespace QiDianSetup
         string _installedExe;
         int _step;    // 0 概览 / 1 位置与选项 / 2 进度 / 3 完成 / 4 卸载确认
         int _mode;    // 0 安装或升级 / 1 修复 / 2 卸载
+        readonly System.Windows.Forms.Timer _anim;
+        float _animT;
+        bool _animEnabled = true;
 
         public SetupForm(bool uninstallMode, string presetDir)
         {
@@ -873,6 +898,19 @@ namespace QiDianSetup
 
             _steps = new StepBar { Location = new Point(0, 46), Width = 600 };
             Controls.Add(_steps);
+
+            // 切页过渡：连接线按进度生长 + 新页面从右侧轻微滑入。
+            _anim = new System.Windows.Forms.Timer { Interval = 16 };
+            _anim.Tick += delegate
+            {
+                _animT += 0.085f;
+                if (_animT >= 1f) { FinishAnim(); return; }
+                float k = Ease(_animT);
+                _steps.Anim = k;
+                if (_pages != null && _pages[_step] != null)
+                    _pages[_step].Location = new Point((int)(16 * (1 - k)), 0);
+                _steps.Invalidate();
+            };
 
             _footer = new Panel { Dock = DockStyle.Bottom, Height = 68, BackColor = T.Bg };
             _footer.Paint += delegate (object s, PaintEventArgs ev)
@@ -1096,10 +1134,10 @@ namespace QiDianSetup
 
         void ShowStep(int s)
         {
+            int old = _step;
             _step = s;
             for (int i = 0; i < _pages.Length; i++) _pages[i].Visible = (i == s);
             _steps.Step = s == 4 ? 0 : (s == 2 ? 1 : Math.Min(2, s));
-            _steps.Invalidate();
             _back.Visible = (s == 1 || (s == 4 && !_uninstallMode));
             _cancel.Visible = true;
             _cancel.Text = "取消";
@@ -1125,6 +1163,34 @@ namespace QiDianSetup
             else if (s == 3) { _ok.Text = "立即运行"; _cancel.Text = "完成"; }
             else if (s == 4) { _ok.Text = "开始卸载"; }
             PlaceButtons();
+            if (old != s && _animEnabled) StartAnim();
+            else FinishAnim();
+        }
+
+        static float Ease(float t) { return t * t * (3f - 2f * t); }
+
+        void StartAnim()
+        {
+            _animT = 0f;
+            _steps.Anim = 0f;
+            if (_pages[_step] != null) _pages[_step].Location = new Point(16, 0);
+            _steps.Invalidate();
+            _anim.Start();
+        }
+
+        void FinishAnim()
+        {
+            _anim.Stop();
+            _steps.Anim = 1f;
+            if (_pages != null && _pages[_step] != null) _pages[_step].Location = new Point(0, 0);
+            _steps.Invalidate();
+        }
+
+        /// <summary>截图模式下立刻落到终态，避免抓到动画中间帧。</summary>
+        public void FreezeAnim()
+        {
+            _animEnabled = false;
+            FinishAnim();
         }
 
         double PayloadMb()
@@ -1250,7 +1316,8 @@ namespace QiDianSetup
             _done.Text = "✔  " + Program.AppName + " v" + Program.Version + " 已就位";
             if (_installedExe != null) _dir.Value = Path.GetDirectoryName(_installedExe);
             _dir.Box.ReadOnly = true;
-            _steps.Step = 2; _steps.Invalidate();
+            _steps.Step = 2;
+            if (_animEnabled) StartAnim(); else _steps.Invalidate();
         }
 
         void Launch()

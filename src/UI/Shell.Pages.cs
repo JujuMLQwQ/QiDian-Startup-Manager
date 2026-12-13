@@ -337,12 +337,12 @@ namespace QiDian
         {
             switch (k)
             {
-                case "boot": return "开机时";
-                case "daily": return "每天";
-                case "weekly": return "每周";
-                case "idle": return "空闲时";
-                case "unlock": return "解锁时";
-                default: return "登录时";
+                case "boot": return I18n.T("开机时");
+                case "daily": return I18n.T("每天");
+                case "weekly": return I18n.T("每周");
+                case "idle": return I18n.T("空闲时");
+                case "unlock": return I18n.T("解锁时");
+                default: return I18n.T("登录时");
             }
         }
 
@@ -469,7 +469,7 @@ namespace QiDian
         void SwapEditorBody()
         {
             var body = Find<StackPanel>("EditorBody");
-            if (body == null || !Settings.Current.Animate)
+            if (body == null || !Shell.Anim())
             {
                 BuildEditorBody();
                 AnimateBodyIn(body, false);
@@ -489,7 +489,7 @@ namespace QiDian
         void AnimateBodyIn(StackPanel body, bool animate)
         {
             if (body == null) return;
-            if (!animate || !Settings.Current.Animate) { body.Opacity = 1; return; }
+            if (!animate || !Shell.Anim()) { body.Opacity = 1; return; }
             var tt = body.RenderTransform as TranslateTransform;
             if (tt == null) { tt = new TranslateTransform(); body.RenderTransform = tt; }
             tt.Y = 12;
@@ -1570,7 +1570,7 @@ namespace QiDian
                 };
                 line.Inlines.Add(new Run(e.Time + "  ") { Foreground = Theme.TextMuted });
                 line.Inlines.Add(new Run(LogKindText(e.Kind) + "  ") { Foreground = accent, FontWeight = FontWeights.SemiBold });
-                line.Inlines.Add(new Run(e.Text)
+                line.Inlines.Add(new Run(I18n.LogText(e.Text))
                 {
                     Foreground = e.Kind == 3 ? Theme.RiskHigh : e.Kind == 1 ? Theme.TextMain : Theme.TextSub
                 });

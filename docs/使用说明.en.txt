@@ -1,0 +1,286 @@
+QiDian Startup Manager - User Guide (v1.21.0)
+=====================================
+This guide is built into the app: About -> User Guide. No separate txt file is needed.
+
+# 1. What it is
+QiDian brings everything that starts automatically on Windows into one window,
+so you can inspect, enable, disable, edit and delete each item, and see where it
+came from and whether it carries any risk.
+
+Five sources are supported:
+  1. Registry startup entries (HKCU / HKLM Run keys)
+  2. Startup folders (per-user and common)
+  3. Task Scheduler
+  4. QiDian hosting (programs launched by QiDian itself after a delay)
+  5. Services (Windows service start type and running state)
+
+Two editions, identical features:
+  - Portable: unzip and run; the folder contains a QiDian.portable marker.
+  - Setup: installed by setup.exe into a user folder, with an uninstaller and shortcuts.
+
+# 2. Quick start
+1. Double-click the executable. The window opens centered at 1300x860, which is
+   also the minimum size; smaller screens shrink it slightly to the work area.
+   Dragging, system resizing or external shrinking is clamped back, so the window
+   can never collapse to nothing.
+2. The first launch scans all five sources and groups the results by source.
+3. Use the sidebar to switch source pages; the chips on top filter that page;
+   Group / Sort on the right rearranges the list.
+4. Each row has buttons to enable/disable, edit, view details and delete.
+5. Click the top-right X: the window hides in the tray and the taskbar button
+   disappears while the app keeps running. Minimize uses standard Windows behavior
+   and keeps the taskbar button. Double-click the tray icon to restore, right-click
+   for the menu. The tray icon is promoted automatically: no need to enable it in
+   Windows settings, and no need to restart the app once.
+
+# 3. Where data lives
+Setup and portable editions are identical: everything is in the QiDianData folder
+next to the executable.
+  settings.json     preferences
+  qidian.log        current run log
+  qidian.1.log ...  archived logs (rotated at every launch and at 512 KB)
+  entries.json      entry metadata
+  hosted.json       hosted items
+  backups/          backups
+  quarantine/       deleted items held for recovery
+  icons/            icon cache
+  updates/          temporary auto-update downloads and scripts
+
+Copy the whole program folder and your settings and logs come with it; delete the
+folder and everything is gone. Upgrading from an old setup edition copies the old
+%APPDATA%\QiDian data once and keeps the old folder as a fallback. If the program
+is installed into a non-writable location (for example C:\Program Files), the app
+detects it and falls back to the user folder, writing the reason into the log.
+
+In Settings -> Data & Logs you can choose how many archived log files to keep
+(1 / 3 / 5 / 10 / 20). Each launch rotates the previous log into qidian.1.log and
+deletes archives beyond the chosen limit, so a restart always starts a fresh log
+while older ones stay readable.
+
+# 4. Interface tour
+Sidebar (6 pages)
+  All items: overview of all five sources with statistic cards. By design this
+             page has no filter chips or group dropdown - filtering lives on the
+             individual source pages.
+  Registry / Startup folder / Task Scheduler / QiDian hosting / Services.
+
+Six statistic cards
+  Item counts for the five sources plus system uptime. The first five jump to the
+  matching source page; the sixth switches uptime between HH:MM:SS and days.
+  Cards have press feedback and a cross-fade transition.
+
+Filter chips (one set per source page)
+  Registry, Startup folder: All / Enabled / Disabled / Risky / File missing / Duplicate
+  Task Scheduler:           All / Enabled / Disabled / Risky / Trigger start
+  QiDian hosting:           All / Enabled / Disabled / Risky / Above threshold
+  Services:                 All / Automatic / Manual / Disabled / Delayed /
+                            Running / Stopped / Trigger start
+  Services get their own set because they have no file-missing or duplicate
+  dimension, but do have start type, running state, delayed start, trigger start
+  and reverse dependencies. Each page remembers its last selected chip.
+
+Per-row information
+  Name, source badge, command, location, startup impact, risk level, status chip;
+  duplicates carry an inline badge, missing targets a "file missing" hint.
+  Click a row to expand details: full command line, icon, publisher, signature
+  and service details.
+
+# 5. Common operations
+Enable / Disable: inline switch; changes the enabled state, never deletes files.
+Delete: ask for confirmation, then move into quarantine/ where it can be restored.
+Edit: change command, arguments, working directory, delay, window style, etc.;
+      fields vary by source.
+Add entry: top-right "Add startup item", pick a source and fill its fields.
+Group: assign items to a custom group; the group appears in the filter dropdown
+       and selecting it allows toggling the whole group at once.
+Sort: source+name / name / startup impact / status.
+Search: the top box filters by name, command, publisher and location in real time.
+Bulk: select several rows to show the bulk bar for enable all / disable all / clear.
+Context menu: copy command, open location, view details; advanced entries can be
+              turned off in Settings.
+
+# 6. Services in detail
+The Services page shows start type (automatic / manual / disabled), delayed auto
+start, running state and PID, display name and description, host DLL, dependencies
+and reverse dependencies, account, trigger start and manageability.
+You can change start type and delayed auto start, and start / stop / restart a
+service.
+
+Safety boundaries (enforced in code, not just hints):
+  - Start type is written only through the Start and DelayedAutoStart values of
+    HKLM\SYSTEM\CurrentControlSet\Services\<name>. No sc.exe, no deleting services,
+    no ImagePath changes.
+  - Elevated commands are whitelisted: svc.start (start type / delay) and
+    svc.control (start / stop / restart).
+  - A critical-service whitelist is checked in several places; disabling and
+    stopping/restarting require a second confirmation, and stop/restart also
+    lists affected reverse dependencies.
+  - Driver services are excluded; services changed by QiDian are recorded in
+    services.txt.
+  - Read-only enumeration may not get SCM state under normal rights - that is
+    expected; writes go through the elevation broker.
+
+# 7. Elevation and privileges
+Since v1.18.0 the manifest declares highestAvailable: on an administrator account
+the app starts with the full token, so system-wide writes (HKLM, Task Scheduler,
+services) work immediately - no manual "Run as administrator", no repeated UAC.
+On a standard account it still starts with normal rights and falls back to the
+elevation broker (named pipe, started at logon) only when a system-wide write is
+needed; Settings can toggle starting the broker at logon.
+The sidebar permission card shows whether the current token is elevated and which
+sources can be managed. If a security suite blocks schtasks.exe, the related
+self-test items fail or skip: disable it and retry; the log states the reason.
+
+# 8. Automatic updates
+The "Check for updates" card in Settings holds three switches:
+  Auto check: query GitHub for the latest release every 6 / 12 / 24 hours.
+  Auto upgrade: on by default. When a new version is found, the app downloads the
+                matching portable zip, extracts the executable, validates the PE
+                header and size, then hands it to a delayed script that replaces
+                the exe and restarts. "Not now" cancels the download; a failed
+                download only shows a hint and never touches the current program.
+  Check interval: hours between automatic checks.
+Turning auto upgrade off falls back to manual: it only reports "New version
+vX.Y.Z found" and the button opens the release page.
+
+Upgrading replaces only the exe. Configuration, logs, snapshots and quarantine
+inside QiDianData stay untouched. A status chip in the top-right of the title bar
+always shows Up to date / New version found / Check failed / Downloading xx% /
+Restarting soon; click it to check or upgrade immediately.
+
+Open source and releases
+  The project is fully open source; code, release notes and installers live in:
+    https://github.com/JujuMLQwQ/QiDian-Startup-Manager
+  - Releases offer QiDian-<version>-portable.zip and QiDian-<version>-setup.exe;
+    auto upgrade downloads exactly those files.
+  - Running the setup while already installed reads the existing install folder
+    and version and offers Upgrade / Repair / Uninstall; the folder cannot be
+    changed. Only a first install asks for a location, and validates completeness,
+    write access and free space before atomically replacing files.
+  - Full history is in CHANGELOG.md; the same content is under About -> Changelog.
+  - Project owner: JujuMLQwQ. Design and implementation: DeepSeek & WorkBuddy,
+    listed separately under About -> Project info.
+  - Report problems with a GitHub Issue. The reward QR code appears in
+    About -> Project info and in the repository README.
+
+# 9. Snapshots and restore
+Settings -> Startup snapshots records all current entries and can restore a saved
+state.
+  - Covers registry, startup folder, Task Scheduler and QiDian hosting; not services.
+  - A fresh snapshot is taken automatically before restoring.
+  - The second confirmation lists every item to be deleted or restored.
+  - Task Scheduler tasks are only overwritten by same-name tasks; the Run value
+    that keeps QiDian itself alive is never removed.
+  - Elevated writes go through the existing broker; no new UAC path is added.
+
+# 10. Detection and health checks
+Duplicate / stale detection: group by normalized target and flag entries pointing
+at the same program; services and HKCU/HKLM double registrations are exempt, and
+a "Duplicate" chip is available.
+Hosted threshold triggers: launch a hosted item only when CPU is below a percent
+and free RAM above an MB value; a maximum wait always lets it through.
+Security check: risk summary and advice on the About / Settings pages.
+Measured boot time: hosted items use real launch timings, other sources estimate
+startup impact from file size.
+
+# 11. Settings overview
+Appearance: dark/light, follow system theme, language (Simplified Chinese,
+            Traditional Chinese, English, Japanese, Korean, Russian, German),
+            page transitions, log auto-scroll, window size and maximized state.
+Behavior: confirm before delete, tray balloons, hide to tray on minimize (off by
+          default, keeps taskbar button), hide to tray on close (on by default),
+          advanced context menu, show all services (including manual/disabled).
+Startup: run at logon, start to tray without a window, administrator residency,
+         auto-start elevation broker.
+Updates: auto check, auto upgrade, check interval.
+Scanning: scan on startup, group filter, sort order.
+Data & Logs: open data folder, view or clear the log, choose how many archived
+             logs to keep.
+
+# 12. Command-line switches (maintenance only)
+  --selftest              full functional self-test, writes QiDianData\selftest.log
+  --selftest-pure         pure functions only, no registry/tasks/filesystem (CI)
+  --shot=<png>            build the real window, scan, render to png and exit
+  --selftest-update=<zip> verify the auto-update extract & validation chain
+  --selftest-assets       verify GitHub asset listing, download and extraction
+  --minimized / --tray    start minimized to the tray
+  --broker-quit           ask the running elevation broker to exit
+  --admin-task=on|off     create/remove the administrator logon task
+
+# 13. Compatibility and troubleshooting
+Target: Windows 7 SP1 or newer + .NET Framework 4.x, no third-party dependencies.
+Only Win32 APIs and .NET 4.0 reference assemblies available since Win7 SP1 are
+used; APIs introduced after 4.6.1 are avoided.
+
+  - Tray icon missing: the app sets IsPromoted=1 for its own path and re-registers
+    the icon, retrying on first launch until the shell creates its cache key.
+    On Windows 11 expand the ^ panel once; afterwards the icon stays. Moving the
+    portable folder is handled the same way.
+  - Self-test task items fail or skip: usually a security suite or sandbox blocks
+    schtasks.exe; disable it and retry. The log explains the environment limit.
+  - Service state "Unknown": SCM enumeration is limited under normal rights;
+    elevation reveals the full picture.
+  - Window will not shrink: 1300x860 is the intended minimum, not a bug; the
+    window is centered on first open.
+  - Data seems missing: check QiDianData next to the exe, not the old
+    %APPDATA%\QiDian folder.
+
+# 14. Uninstall and cleanup
+Setup edition: use the Start menu or the uninstaller in the install folder. It
+clears the uninstall key, desktop shortcut and autostart entry, but deliberately
+keeps QiDianData so preferences, logs and snapshots survive a reinstall; delete
+it manually for a full cleanup. The uninstaller deletes itself after ~10 seconds.
+Portable edition: delete the whole folder, QiDianData included.
+To keep settings, back up QiDianData and copy it back to the same place later.
+
+# 15. Frequently asked questions
+1. Does disabling an entry delete it?
+   No. Registry and startup folder items move to quarantine and can be enabled
+   again unchanged; only "Delete" really removes them.
+
+2. Why does an item say "file missing"?
+   Its command points to a program that no longer exists, usually an uninstall
+   leftover. Deleting it is recommended - otherwise Windows tries it every boot.
+
+3. What is "Always run as administrator" for?
+   It manages machine-wide entries and scheduled tasks. Since v1.18.0 the app
+   starts with highestAvailable, so administrator accounts no longer need it;
+   standard accounts can still use the logon task for silent elevation.
+
+4. Why does the app restart when I elevate?
+   Windows fixes a process' token at startup; it cannot be raised mid-run.
+   QiDian relaunches itself elevated and the old window exits.
+
+5. Portable vs setup?
+   Identical features, both write to QiDianData next to the exe. Portable just
+   unzips; setup adds shortcuts and an uninstall entry, re-running the installer
+   reuses the original folder and offers Upgrade / Repair / Uninstall, and the
+   uninstaller keeps QiDianData (with an option to purge it).
+
+6. Why can't I edit scheduled tasks?
+   Tasks are owned by the system scheduler; change triggers in Windows Task
+   Scheduler. QiDian lists, enables, disables and deletes them.
+
+7. Where does the app go when I close the window?
+   By default it hides in the tray and hosted guarding continues; double-click
+   the tray icon to return, right-click for a full exit. Minimize keeps the
+   taskbar button as usual.
+
+8. Where did the user guide txt go?
+   It is built in: About -> User Guide, merged with the old FAQ. The portable
+   zip no longer ships a separate text file.
+
+9. How can I support the project?
+   Scan the reward QR code at the bottom of About -> Project info, or the same
+   image in the GitHub README.
+
+10. Where are the source and new releases? Who made it?
+    Source, release notes and both editions are at
+    https://github.com/JujuMLQwQ/QiDian-Startup-Manager (Releases page);
+    About -> User Guide -> 8. Automatic updates says the same.
+    Project owner: JujuMLQwQ. Design and implementation: DeepSeek & WorkBuddy.
+
+------------------------------------------------------------
+Project: https://github.com/JujuMLQwQ/QiDian-Startup-Manager
+Owner: JujuMLQwQ   -   Design & implementation: DeepSeek & WorkBuddy
+Source, every release and the auto-update package all come from that repository.

@@ -982,18 +982,8 @@
             <RowDefinition Height="*"/>
           </Grid.RowDefinitions>
           <Grid Grid.Row="0" Margin="2,4,0,14">
-            <!-- 与编辑器 / 详情页同一套头部：返回按钮在左、标题在右、间距与边距完全一致 -->
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="Auto"/>
-              <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-            <Button x:Name="BtnSettingsBack" Grid.Column="0" Style="{StaticResource RowBtn}" Padding="10,6" VerticalAlignment="Top" Margin="0,2,12,0">
-              <StackPanel Orientation="Horizontal">
-                <Path Style="{StaticResource IcoStroke}" Data="{StaticResource IcoBack}" Width="13" Height="13"/>
-                <TextBlock Style="{StaticResource IcoLabel}" Text="返回列表"/>
-              </StackPanel>
-            </Button>
-            <StackPanel Grid.Column="1">
+            <!-- 设置页与其它内页的头部统一：不再放「返回列表」，侧栏导航负责切页 -->
+            <StackPanel>
               <TextBlock Text="设置" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
               <TextBlock Text="偏好设置立即生效，不需要点保存" FontSize="12" Foreground="{DynamicResource MutedBrush}" Margin="0,5,0,0"/>
             </StackPanel>
@@ -1040,6 +1030,8 @@
                     <RadioButton x:Name="Lang2" Style="{StaticResource Chip}" GroupName="lang" Content="日本語" Margin="0,0,8,8"/>
                     <RadioButton x:Name="Lang3" Style="{StaticResource Chip}" GroupName="lang" Content="한국어" Margin="0,0,8,8"/>
                     <RadioButton x:Name="Lang4" Style="{StaticResource Chip}" GroupName="lang" Content="Русский" Margin="0,0,8,8"/>
+                    <RadioButton x:Name="Lang5" Style="{StaticResource Chip}" GroupName="lang" Content="繁體中文" Margin="0,0,8,8"/>
+                    <RadioButton x:Name="Lang6" Style="{StaticResource Chip}" GroupName="lang" Content="Deutsch" Margin="0,0,8,8"/>
                   </WrapPanel>
                   <TextBlock Text="切换语言后启点会自动重启" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
                 </StackPanel>
@@ -1196,6 +1188,15 @@
                     <Button x:Name="BtnBackup" Style="{StaticResource GhostBtn}" Content="备份目录" Margin="0,0,8,8"/>
                     <Button x:Name="BtnReset" Style="{StaticResource GhostBtn}" Content="恢复默认设置" Margin="0,0,8,8"/>
                   </WrapPanel>
+                  <Grid Margin="0,10,0,0">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <StackPanel>
+                      <TextBlock Text="日志保留份数" FontSize="13" Foreground="{DynamicResource TextBrush}"/>
+                      <TextBlock Text="每次启动把上一份日志归档为 qidian.1.log；改小数量会删掉更早的归档" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <ComboBox x:Name="SetLogKeep" Grid.Column="1" Style="{StaticResource ComboStyle}" Width="132"
+                              VerticalAlignment="Center" Margin="12,0,0,0"/>
+                  </Grid>
                 </StackPanel>
               </Border>
 
