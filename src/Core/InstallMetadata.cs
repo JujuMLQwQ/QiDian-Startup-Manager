@@ -57,7 +57,7 @@ namespace QiDian
             }
             if (!string.Equals(a, b, StringComparison.OrdinalIgnoreCase)) return false;
 
-            // 只允许向前校准：同版本、更高版本、无法解析的版本一律不写，绝不把更高版本写低。
+            // 只允许向前校准：同版本与更高版本一律不写；不可解析段按 0 处理，会被当作旧版本自愈校准；绝不把更高版本写低。
             return UpdateChecker.Compare(displayVersion, App.Version) < 0;
         }
 
@@ -82,12 +82,13 @@ namespace QiDian
                 }
                 if (!NeedsSync(oldVersion, location, false)) return "skip:no-need";
 
+                // v1.25.5 P3 收紧：长度先算好再开可写句柄，异常时返回 failed 且不会只写入前一半。
+                int sizeKiB = (int)(new FileInfo(AppPaths.ExePath).Length / 1024);
                 using (RegistryKey write = Registry.CurrentUser.OpenSubKey(key, true))
                 {
                     if (write == null) return "skip:readonly";
                     write.SetValue("DisplayVersion", App.Version, RegistryValueKind.String);
-                    write.SetValue("EstimatedSize",
-                        (int)(new FileInfo(AppPaths.ExePath).Length / 1024), RegistryValueKind.DWord);
+                    write.SetValue("EstimatedSize", sizeKiB, RegistryValueKind.DWord);
                 }
                 AppPaths.Log("卸载键版本校准 " + oldVersion + " -> " + App.Version + " 键=" + key);
                 return "synced:" + oldVersion + "->" + App.Version;
