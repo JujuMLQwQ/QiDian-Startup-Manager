@@ -124,12 +124,33 @@ namespace QiDian
                 {
                     tm.Stop();
                     TrayMenuCheck();
+                    CloseTrayMenuForExit();
                     Console.WriteLine("TRAYMENUDONE");
                     try { _win.Close(); } catch { }
                     app.Shutdown();
                     Environment.Exit(_tmFail == 0 ? 0 : 1);
                 };
                 tm.Start();
+                app.Run();
+                Console.WriteLine("EXIT");
+                return;
+            }
+
+            if (args.Length > 3 && args[3] == "updstate")
+            {
+                var us = new DispatcherTimer();
+                us.Interval = TimeSpan.FromMilliseconds(300);
+                us.Tick += (s, e) =>
+                {
+                    us.Stop();
+                    UpdateStateCheck();
+                    CloseTrayMenuForExit();
+                    Console.WriteLine("UPDSTATEDONE");
+                    try { _win.Close(); } catch { }
+                    app.Shutdown();
+                    Environment.Exit(_usFail == 0 ? 0 : 1);
+                };
+                us.Start();
                 app.Run();
                 Console.WriteLine("EXIT");
                 return;
@@ -523,7 +544,7 @@ namespace QiDian
                     Math.Round(cm.ActualWidth, 1) + "x" + Math.Round(cm.ActualHeight, 1));
                 var texts = new List<string>();
                 var xs = new List<double>();
-                int tickCount = 0, sepCount = 0, itemCount = 0, tickCols = 0;
+                int tickCount = 0, sepCount = 0, itemCount = 0, tickCols = 0, statusCells = 0, clipped = 0;
                 double tickX = -1;
                 bool ticksRight = true;
                 foreach (var it in cm.Items)
@@ -548,7 +569,7 @@ namespace QiDian
                     xs.Add(x);
                     Console.WriteLine("  TRAYMENU item=" + txt.Text + " x=" + x
                         + " tick=" + (tick == null ? "none" : tick.Visibility.ToString())
-                        + (tick != null ? " tickX=" + Math.Round(tick.TranslatePoint(new Point(0, 0), cm).X, 1) : ""));
+                        + (tick != null ? " tickText=" + tick.Text + " tickX=" + Math.Round(tick.TranslatePoint(new Point(0, 0), cm).X, 1) : ""));
                     if (tick != null)
                     {
                         tickCols++;
@@ -559,26 +580,145 @@ namespace QiDian
                             if (tx < x + 20) ticksRight = false;
                         }
                         catch { }
-                        if (tick.Visibility == Visibility.Visible) tickCount++;
+                        // v1.25.4：状态列改承载文字后，tickCount 语义升级为「可见 ✓ 的列数」，
+                        // 否则状态文字列会被误算成勾选，必然假 FAIL。
+                        if (tick.Text == "✓" && tick.Visibility == Visibility.Visible) tickCount++;
+                        if (mi.Tag == tick) statusCells++;
+                        if (txt.ActualWidth > g.ColumnDefinitions[0].ActualWidth + 1 ||
+                            tick.ActualWidth > g.ColumnDefinitions[1].ActualWidth + 1) clipped++;
                     }
                 }
-                Console.WriteLine("  TRAYMENU items=" + itemCount + " sep=" + sepCount + " tick=" + tickCount + " tickX=" + tickX);
-                Tm(itemCount == 9, "菜单项数量（原 6 + 新 3）", "items=" + itemCount);
-                Tm(texts.Contains(I18n.T("检查更新")), "新增「检查更新」入口", "");
-                Tm(texts.Contains(I18n.T("创建桌面快捷方式")), "新增「创建桌面快捷方式」入口", "");
-                Tm(texts.Contains(I18n.T("关于")), "新增「关于」入口", "");
+                Console.WriteLine("  TRAYMENU items=" + itemCount + " sep=" + sepCount + " tick=" + tickCount
+                    + " tickX=" + tickX + " statusCells=" + statusCells + " clipped=" + clipped);
+                Tm(itemCount == 12 || itemCount == 11, "菜单项数量（12 项，裁剪 P1-1 时 11 项）", "items=" + itemCount);
+                Tm(sepCount == 5, "分隔线 5 条", "sep=" + sepCount);
+                Tm(texts.Contains(I18n.T("检查更新")), "「检查更新」入口保留", "");
+                Tm(texts.Contains(I18n.T("创建桌面快捷方式")), "「创建桌面快捷方式」入口保留", "");
+                Tm(texts.Contains(I18n.T("关于")), "「关于」入口保留", "");
+                Tm(texts.Contains(I18n.T("打开数据目录")), "新增「打开数据目录」入口", "");
+                Tm(texts.Contains(I18n.T("打开系统设置")), "新增「打开系统设置」入口", "");
+                if (itemCount == 12) Tm(texts.Contains(I18n.T("使用说明")), "新增「使用说明」入口", "");
+                Tm(statusCells == 1, "只有「检查更新」一行承载状态", "statusCells=" + statusCells);
                 Tm(tickCols == itemCount, "每项都有状态列（未勾选时 Hidden）", "cols=" + tickCols + "/" + itemCount);
-                Tm(tickCount <= 1, "可见勾选不超过一项", "visible=" + tickCount);
+                Tm(tickCount <= 1, "可见 ✓ 不超过一项", "visible=" + tickCount);
                 bool same = xs.Count > 0;
                 double x0 = xs.Count > 0 ? xs[0] : -1;
                 foreach (double x in xs) if (Math.Abs(x - x0) > 0.8) same = false;
                 Tm(same, "所有文字统一左对齐（X 一致）", "x0=" + x0 + " xs=" + string.Join(",", xs.ConvertAll(v => v.ToString()).ToArray()));
-                Tm(x0 >= 0 && x0 <= 22, "文字起点收紧到 18px 左右", "x0=" + x0);
-                Tm(ticksRight && tickX > x0 + 20, "状态标记统一在文字右侧", "tickX=" + tickX + " x0=" + x0);
+                Tm(x0 >= 18 && x0 <= 22, "文字起点维持 18px 左右（未回退 35px 勾选列）", "x0=" + x0);
+                Tm(ticksRight && tickX > x0 + 20, "状态列统一在文字右侧", "tickX=" + tickX + " x0=" + x0);
+                Tm(clipped == 0, "文字列/状态列无裁切溢出", "clipped=" + clipped);
+                Tm(cm.ActualWidth >= 260, "菜单宽度下限 260 DIP", "w=" + Math.Round(cm.ActualWidth, 1));
+                try
+                {
+                    var wa = System.Windows.Forms.Screen.PrimaryScreen.WorkingArea;
+                    double tol = 1.5;
+                    Tm(cm.ActualWidth <= wa.Width - 16 + tol, "菜单宽度不超工作区宽 - 16",
+                        "w=" + Math.Round(cm.ActualWidth, 1) + " workArea=" + wa.Width + "x" + wa.Height);
+                    var p0 = cm.PointToScreen(new Point(0, 0));
+                    var p1 = cm.PointToScreen(new Point(cm.ActualWidth, cm.ActualHeight));
+                    bool inside = p0.X >= wa.Left - tol && p0.Y >= wa.Top - tol &&
+                                  p1.X <= wa.Right + tol && p1.Y <= wa.Bottom + tol;
+                    Tm(inside, "菜单矩形完整落在工作区内",
+                        "rect=(" + Math.Round(p0.X, 1) + "," + Math.Round(p0.Y, 1) + ")-(" +
+                        Math.Round(p1.X, 1) + "," + Math.Round(p1.Y, 1) + ") workArea=" + wa);
+                    // 1024×768 级小屏：PlaceMenu 的工作区夹紧口径下高度也必须留 16px 余量
+                    Tm(cm.ActualHeight <= Math.Min(wa.Height, 768) - 16 + tol,
+                        "菜单高度在 1024x768 级工作区内不越界", "h=" + Math.Round(cm.ActualHeight, 1));
+                }
+                catch (Exception ex) { Tm(false, "工作区几何可测", ex.Message); }
                 GrabPopup("traymenu");
             }
             catch (Exception ex) { Tm(false, "托盘菜单专项无异常", ex.GetType().Name + " " + ex.Message); }
             Console.WriteLine("TRAYMENUSUM pass=" + _tmPass + " fail=" + _tmFail);
+        }
+
+        /// <summary>
+        /// 探针强制退出前先走 TrayHost.CloseMenu() 卸掉 60ms 定时器与全局钩子。
+        /// 直接 Environment.Exit 会在钩子仍挂着时偶发 0xC000041D（用户回调异常），
+        /// 与功能无关但会污染退出码证据；这里只做清理，不改任何收起语义。
+        /// </summary>
+        static void CloseTrayMenuForExit()
+        {
+            try
+            {
+                var t = Tray();
+                var mi = typeof(TrayHost).GetMethod("CloseMenu", BindingFlags.Instance | BindingFlags.NonPublic);
+                if (mi != null && t != null) mi.Invoke(t, null);
+            }
+            catch { }
+        }
+
+        // ================= 更新状态机专项（updstate 模式）=================
+        static int _usPass, _usFail;
+        static void Us(bool ok, string name, string detail)
+        {
+            if (ok) _usPass++; else _usFail++;
+            Console.WriteLine("  UPDSTATE " + (ok ? "PASS " : "FAIL ") + name + (detail.Length > 0 ? " -> " + detail : ""));
+        }
+
+        /// <summary>
+        /// 用 InjectForProbe 注入 8 态快照（不触网、不写盘），既断言快照字段，
+        /// 也在真实弹出的托盘菜单上断言状态列文字 / ToolTip / 颜色与快照同源。
+        /// </summary>
+        static void UpdateStateCheck()
+        {
+            _usPass = 0; _usFail = 0;
+            OpenTrayMenu();
+            System.Threading.Thread.Sleep(350);
+            string stamp = "2026-12-14 09:30";
+            var okSame = new UpdateChecker.Result { Ok = true, Latest = "1.25.4", Newer = false };
+            var okNew = new UpdateChecker.Result { Ok = true, Latest = "1.25.5", Newer = true };
+            var bad = new UpdateChecker.Result { Ok = false, Error = "网络超时，稍后再试" };
+            var cases = new[]
+            {
+                new { Name = "Idle", S = UpdateState.Derive(false, 0, 0, "", null, stamp, true, "1.25.4"), Ph = UpdatePhase.Idle },
+                new { Name = "Checking", S = UpdateState.Derive(true, 0, 0, "", null, stamp, true, "1.25.4"), Ph = UpdatePhase.Checking },
+                new { Name = "UpToDate", S = UpdateState.Derive(false, 0, 0, "", okSame, stamp, true, "1.25.4"), Ph = UpdatePhase.UpToDate },
+                new { Name = "Newer", S = UpdateState.Derive(false, 0, 0, "", okNew, stamp, true, "1.25.4"), Ph = UpdatePhase.Newer },
+                new { Name = "Downloading", S = UpdateState.Derive(false, 1, 45, "", okNew, stamp, true, "1.25.4"), Ph = UpdatePhase.Downloading },
+                new { Name = "ReadyRestart", S = UpdateState.Derive(false, 2, 100, "", okNew, stamp, true, "1.25.4"), Ph = UpdatePhase.ReadyRestart },
+                new { Name = "CheckFailed", S = UpdateState.Derive(false, 0, 0, "", bad, stamp, true, "1.25.4"), Ph = UpdatePhase.CheckFailed },
+                new { Name = "UpdateFailed", S = UpdateState.Derive(false, 0, 0, "无法启动升级脚本", okNew, stamp, true, "1.25.4"), Ph = UpdatePhase.UpdateFailed },
+            };
+            foreach (var c in cases)
+            {
+                UpdateStateHub.InjectForProbe(c.S);
+                System.Threading.Thread.Sleep(90);   // 让 60ms 的 WM_REFRESH 兜底通道有机会跑完
+                var cur = UpdateStateHub.Current;
+                Us(cur.Phase == c.Ph && cur.ShortText == c.S.ShortText
+                    && cur.Title == c.S.Title && cur.StatusText == c.S.StatusText,
+                    "快照字段 " + c.Name, "phase=" + cur.Phase + " short=" + cur.ShortText);
+                Us(cur.Revision > c.S.Revision, "Revision 递增 " + c.Name, "rev=" + cur.Revision);
+                var cell = StatusCell();
+                if (cell == null) { Us(false, "状态列可定位 " + c.Name, "cell=null"); continue; }
+                Us(cell.Text == cur.ShortText, "状态列文字同源 " + c.Name,
+                    "cell=" + cell.Text + " snap=" + cur.ShortText);
+                Us(cur.ShortText.Length == 0 ? cell.Visibility != Visibility.Visible : cell.Visibility == Visibility.Visible,
+                    "状态列可见性 " + c.Name, cell.Visibility.ToString());
+                var brush = cell.Foreground as SolidColorBrush;
+                var want = Shell.ToneBrush(cur.Tone) as SolidColorBrush;
+                Us(brush != null && want != null && brush.Color == want.Color,
+                    "状态列语义色 " + c.Name, "tone=" + cur.Tone);
+                var tip = cell.ToolTip as string;
+                Us(!string.IsNullOrEmpty(tip) && tip.Contains(stamp),
+                    "状态列 ToolTip 含上次检查 " + c.Name, "tip=" + tip);
+            }
+            Console.WriteLine("UPDSTATESUM pass=" + _usPass + " fail=" + _usFail);
+        }
+
+        /// <summary>从 TrayHost 的 _statusCells 反射取状态列；T03 之前的版本没有该字段时返回 null。</summary>
+        static TextBlock StatusCell()
+        {
+            try
+            {
+                var f = typeof(TrayHost).GetField("_statusCells", BindingFlags.Instance | BindingFlags.NonPublic);
+                if (f == null) return null;
+                var list = f.GetValue(Tray()) as System.Collections.IList;
+                if (list == null || list.Count == 0) return null;
+                return list[0] as TextBlock;
+            }
+            catch { return null; }
         }
 
         // ================= 灰盒几何自检（geom 模式）=================
@@ -785,7 +925,7 @@ namespace QiDian
         {
             try
             {
-                var th = new TrayHost(() => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { });
+                var th = new TrayHost(() => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { });
                 var show = typeof(TrayHost).GetMethod("ShowMenu", BindingFlags.NonPublic | BindingFlags.Instance);
                 var fld = typeof(TrayHost).GetField("_menu", BindingFlags.NonPublic | BindingFlags.Instance);
                 if (show == null || fld == null) { GCheck(false, "拿到托盘菜单入口", "no-reflection"); return; }
@@ -1026,7 +1166,7 @@ namespace QiDian
             if (_tray == null)
             {
                 // 探针不走 App.Main，托盘没被创建：自己造一个只为截菜单
-                _tray = new TrayHost(() => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { });
+                _tray = new TrayHost(() => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { });
                 Console.WriteLine("  TRAY built");
             }
             return _tray;

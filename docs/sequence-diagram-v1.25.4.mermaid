@@ -1,0 +1,101 @@
+sequenceDiagram
+    autonumber
+    actor U as 用户
+    participant W as TrayWndProc / 消息循环
+    participant MI as MenuItem.Click (UI)
+    participant APP as App (static)
+    participant SH as Shell (UI)
+    participant HUB as UpdateStateHub
+    participant TH as TrayHost (UI)
+    participant CM as ContextMenu / Popup
+    participant TP as Task.Run / ThreadPool
+    participant UC as UpdateChecker / AutoUpdater
+    participant PL as PollDismiss (60ms TP)
+    participant X as StatusText / 胶囊 / 大卡 / 小卡
+    participant BAT as apply.bat
+
+    rect rgb(232, 242, 255)
+    Note over U,CM: ① 右键弹出菜单读状态
+    U->>W: WM_TRAY / WM_RBUTTONUP
+    W->>TH: ShowMenu()
+    TH->>TH: CloseMenu() 清旧菜单与钩子
+    TH->>CM: new ContextMenu; MenuStyle MinWidth=260; StaysOpen=true; Placement=Absolute
+    TH->>CM: Items.Add 12 项 + 5 Sep (Item 两列 Grid, 状态列 MinWidth=92)
+    TH->>TH: CollectStatusCells(cm) 收 mi.Tag 状态列
+    TH->>HUB: Current (只读快照 Revision=N)
+    HUB-->>TH: UpdateSnapshot(Phase / ShortText / Tone / LastCheck)
+    TH->>CM: RefreshStatus(s) 同步写 TextBlock.Text / ToolTip / Foreground
+    TH->>CM: IsOpen = true
+    CM->>TH: Opened
+    TH->>CM: PlaceMenu(cm) GetCursorPos + DPI + WorkArea 收边
+    TH->>TH: InstallDismissHook(cm) → MeasureMenu(_menuRect) + PopupWndProc + WH_MOUSE_LL/WH_KEYBOARD_LL + 60ms Timer
+    end
+
+    rect rgb(235, 255, 235)
+    Note over U,X: ② 点「检查更新」→「检查中…」→ 终态 (≤200ms / ≤300ms)
+    U->>MI: 点击「检查更新」(keepOpen=true)
+    MI->>MI: 不 CloseMenu; 记 _menuOpenedAt / _holdUntil=1500 / _menuDeadline=8000
+    MI->>APP: ShowUpdateCheck() (不再 ShowWindow，避免抢前台使 Popup 失活)
+    APP->>SH: CheckUpdateFromTray() → CheckUpdateAsync(false)
+    SH->>SH: _updBusy=true; NoteCheck(false); RenderUpdate()
+    SH->>HUB: Publish(Derive→Checking) UI 线程同步
+    HUB-->>TH: Changed 同步事件 (快路径)
+    TH->>TH: RefreshStatus 写状态列「检查中…」(≤200ms)
+    SH->>X: 同源写 正在检查… / 胶囊 / 大卡 / 小卡
+    SH->>TP: Task.Run(Check(8000)).ContinueWith
+    TP->>UC: HTTP GET releases/latest (8s 超时)
+    UC-->>TP: Result(Ok/Latest/Newer/Error/Assets)
+    TP->>SH: Ui(delegate) → _updBusy=false, 写 Settings.Upd*, RenderUpdate(), ResetUpdateTimer()
+    SH->>HUB: Publish(Derive→终态)
+    HUB-->>TH: Changed 快路径 (≤300ms)
+    TH->>TH: RefreshStatus 写终态, 记 _terminalShownAt
+    SH->>X: SetStatus(snap.StatusText) + 胶囊/大卡/小卡同源
+    opt 快路径被 Popup 嵌套帧压住时
+        PL->>PL: 读 Current.Revision != _lastRev
+        PL->>W: PostMessage(_hwnd, WM_REFRESH)
+        W->>TH: RefreshStatus(Current) 幂等去重 (≤60ms 兜底)
+    end
+    PL->>PL: age>=1500 且 终态展示>=600ms，或 age>=8000ms
+    PL->>W: PostMessage(_hwnd, WM_DISMISS)
+    W->>TH: CloseMenu() → 清 _statusCells / 计时字段 + RemoveDismissHook()
+    Note over U,W: 期间点菜单外 / ESC / 再次右键 仍由原钩子即时 CloseMenu，无新增弹窗
+    end
+
+    rect rgb(255, 248, 230)
+    Note over SH,TH: ③ 启动静默检查 → 状态栏 / 托盘回填
+    APP->>SH: _shell.Init() (InitUpdateCard / RestoreUpdateResult / RenderUpdate / ResetUpdateTimer)
+    SH->>HUB: Publish(初始快照)
+    SH->>SH: CheckUpdate && Due(LastUpdateCheck, UpdateHours)?
+    alt 该查 (单次启动最多 1 次)
+        SH->>SH: CheckUpdateAsync(true)
+        SH->>HUB: NoteCheck(true) → CheckCount=1; Publish(Checking)
+        SH->>TP: Task.Run(Check(8000))
+        TP-->>SH: Ui(delegate) 结论
+        SH->>SH: 写 LastUpdateCheck / UpdOk / UpdLatest / UpdNewer / UpdError + Save()
+        SH->>HUB: Publish(终态, silent=true)
+        SH->>X: SetStatus(已自动检查更新 · 结论) + RenderUpdate 胶囊/大卡/小卡
+        SH->>SH: ResetUpdateTimer() 6/12/24h，不新增定时器
+    else 6 小时内已查 / CheckUpdate=false
+        Note over SH,TP: 零网络请求，CheckCount 不增；RestoreUpdateResult 回填胶囊
+    end
+    TH->>HUB: 用户下次右键 → ShowMenu() 读 Current
+    HUB-->>TH: 已是最新 v1.25.4 / 检查失败 + LastCheck(ToolTip)
+    end
+
+    rect rgb(245, 235, 255)
+    Note over SH,BAT: ④ 自动升级 Apply → 重启 (结构保持，仅补快照与 R1~R12 复核证据)
+    SH->>SH: Pick(_upd.Assets, _upd.Latest) → _updPhase=1; RenderUpdate()→Publish(Downloading 0%)
+    SH->>TP: Download(a, pct=>Ui(_updPct=pct; RenderUpdate()))
+    TP->>UC: Download 30s 超时 / 大小校验 → QiDianData/updates/QiDian-update.zip
+    TP->>UC: Extract() central directory / method 0/8 / 中文 exe 名 UTF-8
+    TP->>UC: LooksValid() MZ + ≥200000B
+    UC-->>SH: Ui(delegate) err==null → _updPhase=2; RenderUpdate()→Publish(ReadyRestart)
+    SH->>UC: Apply() 写 apply.bat 并 Process.Start(UseShellExecute=false)
+    UC-->>SH: null（仅代表 bat 已启动）
+    SH->>SH: Settings.LastUpdated=ver; Save(); SetStatus(更新已就绪，即将重启)
+    Note over SH,BAT: R5 缺口: LastUpdated 先写，bat 30 次 copy 全失败时无日志无回执，本版先复核取证
+    SH->>SH: DispatcherTimer 3s → App.Quit()
+    BAT->>BAT: :wait 最多 30 次 (≈60s) copy /Y 覆盖 AppPaths.ExePath
+    BAT->>BAT: start "" "<old>" 拉起新 exe; del /F /Q "<neu>"（既有删除只复核）
+    BAT->>APP: 新 exe 命中单实例互斥 / Wake 事件 / RestoreUpdateResult
+    end

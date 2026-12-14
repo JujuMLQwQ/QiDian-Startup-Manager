@@ -1,0 +1,183 @@
+classDiagram
+    class UpdatePhase {
+        <<enumeration>>
+        Idle
+        Checking
+        UpToDate
+        Newer
+        Downloading
+        ReadyRestart
+        CheckFailed
+        UpdateFailed
+    }
+    class UpdateTone {
+        <<enumeration>>
+        Muted
+        Accent
+        Success
+        RiskMed
+    }
+    class UpdateSnapshot {
+        +UpdatePhase Phase
+        +UpdateTone Tone
+        +bool Busy
+        +int Pct
+        +string Latest
+        +string LastCheck
+        +string ShortText
+        +string Title
+        +string Detail
+        +string StatusText
+        +string BadgeText
+        +bool CanGet
+        +int Revision
+    }
+    class UpdateState {
+        <<static>>
+        +Derive(busy, phase, pct, err, upd, lastCheck, autoUpdate, appVersion, silent) UpdateSnapshot
+    }
+    class UpdateStateHub {
+        <<static>>
+        +UpdateSnapshot Current
+        +int CheckCount
+        +event Action Changed
+        +Publish(UpdateSnapshot s) void
+        +NoteCheck(bool silent) void
+        +InjectForProbe(UpdateSnapshot s) void
+    }
+    class Shell {
+        -UpdateChecker.Result _upd
+        -bool _updBusy
+        -int _updPhase
+        -int _updPct
+        -string _updErr
+        -bool _updCancelled
+        -UpdateSnapshot _updSnap
+        +Init() void
+        +CheckUpdateFromTray() void
+        +SetStatus(string s) void
+        +ShowPage(int p) void
+        +OpenDataDirFromTray() void
+        +OpenSystemEntryFromTray() void
+        +ShowManualFromTray() void
+        +CaptureUpdate() UpdateSnapshot
+        -RenderUpdate() void
+        -CheckUpdateAsync(bool silent) void
+        -StartAutoUpdate() void
+        -ResetUpdateTimer() void
+        -RestoreUpdateResult() void
+        -OpenPath(string dir) void
+        -ShowAboutTab(int i) void
+        +SystemEntryTarget(int kind) string
+        +SystemEntryArgs(int kind) string
+    }
+    class TrayHost {
+        -ContextMenu _menu
+        -List~TextBlock~ _statusCells
+        -int _appliedRev
+        -int _lastRev
+        -int _menuOpenedAt
+        -int _holdUntil
+        -int _menuDeadline
+        -Action x12
+        +TrayHost(12 x Action)
+        +Dispose() void
+        +Toast(string msg) void
+        -ShowMenu() void
+        -CloseMenu() void
+        -Item(text, click, strong, check, statusHost, keepOpen) MenuItem
+        -SetStatusCell(TextBlock, UpdateSnapshot, bool?) void
+        -CollectStatusCells(ContextMenu) void
+        -RefreshStatus(UpdateSnapshot) void
+        -OnUpdateStateChanged() void
+        -PollDismiss() void
+        -TrayWndProc(hwnd, msg, wParam, lParam, handled) IntPtr
+        -PlaceMenu(ContextMenu) void
+        -MeasureMenu(ContextMenu) void
+        -InstallDismissHook(ContextMenu) void
+    }
+    class App {
+        <<static>>
+        +string Version
+        +TrayHost Tray
+        +ShowWindow() void
+        +ShowUpdateCheck() void
+        +ShowDataDir() void
+        +ShowSystemSettings() void
+        +ShowManual() void
+        +Quit() void
+    }
+    class Settings {
+        +bool CheckUpdate
+        +bool AutoUpdate
+        +bool Notify
+        +int UpdateHours
+        +string LastUpdateCheck
+        +string LastUpdated
+        +string UpdLatest
+        +bool UpdOk
+        +bool UpdNewer
+        +string UpdError
+    }
+    class UpdateChecker {
+        <<static>>
+        +Check(int timeoutMs) Result
+        +Due(string stamp, int hours) bool
+        +Compare(string a, string b) int
+    }
+    class AutoUpdater {
+        <<static>>
+        +Pick(List~Asset~, string ver) Asset
+        +Download(Asset, Action~int~) string
+        +Extract() string
+        +LooksValid() bool
+        +Apply() string
+        +Cancel() void
+    }
+    class I18n {
+        <<static>>
+        +T(string key) string
+        +A(string zh, string en, string ja, string ko, string ru) void
+        +LogText(string s) string
+        -InitOverrides() void
+        -German(string zh, string en) string
+    }
+    class PageProbe {
+        <<static>>
+        +Main(string[] args) void
+        -TrayMenuCheck() void
+        -UpdateStateCheck() void
+        -Tray() TrayHost
+        -Pump(int ms) void
+    }
+    class MenuStyle {
+        +MinWidth = 260
+    }
+    class MainWindowXaml {
+        +StatusText
+        +StatusRight
+        +BtnUpdateBadge
+        +MenuItemStyle
+        +MenuSeparatorStyle
+    }
+
+    UpdateState ..> UpdateSnapshot : creates
+    UpdateStateHub o-- UpdateSnapshot : holds Current (readonly copy)
+    UpdateStateHub ..> TrayHost : Changed (sync, UI thread)
+    Shell ..> UpdateState : CaptureUpdate calls Derive
+    Shell ..> UpdateStateHub : Publish (only call site in RenderUpdate)
+    Shell --> Settings : reads/writes Upd*
+    Shell ..> UpdateChecker : Task.Run(Check 8000)
+    Shell ..> AutoUpdater : StartAutoUpdate / Cancel
+    Shell ..> MainWindowXaml : Find~T~ controls
+    App --> Shell : _shell (private)
+    App --> TrayHost : creates with 12 Actions
+    TrayHost ..> UpdateStateHub : Current / Changed / WM_REFRESH
+    TrayHost --> MenuStyle : Style via TryFindResource
+    TrayHost ..> I18n : T(text) for 12 items
+    Shell ..> I18n : T / LogText
+    PageProbe ..> TrayHost : reflection ShowMenu / _menu
+    PageProbe ..> UpdateStateHub : InjectForProbe (8 states)
+    PageProbe ..> Shell : constructs + Init
+    UpdateSnapshot --> UpdatePhase
+    UpdateSnapshot --> UpdateTone

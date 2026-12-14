@@ -4,6 +4,20 @@
 
 ---
 
+## v1.25.4 托盘可自治、更新状态同源与自升级链路复核
+
+按用户四条反馈（托盘加 2~3 个按钮、按钮加宽放状态且点击「检查更新」要有反应、启动时自动检查一次更新、重构安装器后复核自动更新并全量检查测试）一起落地，仍由 **DeepSeek 与 WorkBuddy 共同推进**。改动前快照 `H:/Core/_pre_v1254` 保留，全程不碰真机安装 `D:\Stftware\QiDian`、不写注册表、不新增删除。
+
+- **托盘三个新入口**：「打开数据目录」（复用 `Shell.OpenPath(AppPaths.DataDir)`）、「打开系统设置」（固定 `SystemEntryTarget(0)/Args(0)`，异常只落日志与状态栏、不弹阻塞对话框）、「使用说明」（`ShowPage(2)` + `ShowAboutTab(1)`），七语文案与德语真译**已存在**，未重复造 key；菜单由 9 项 4 分隔线扩到 12 项 5 分隔线，`TrayHost` 构造 12 个 `Action`，三处接线顺序一致，探针两处仍为空委托。
+- **单一状态源**：新增 `src/Core/UpdateState.cs`（`UpdatePhase` 八态 / `UpdateTone` / 全 readonly 的 `UpdateSnapshot` / 纯函数 `UpdateState.Derive` / 只读静态桥 `UpdateStateHub`）。`Shell` 私有字段仍是唯一可写状态源，`RenderUpdate()` 是 `Publish` 唯一调用点，`CaptureUpdate()` 每次重新派生；状态栏、`BtnUpdateBadge`、设置页大卡、关于页小卡、托盘状态列全量读同一份快照。
+- **加宽与状态列**：`MenuStyle` 加 `MinWidth=260`（WPF 取 `max(自适应,260)`）；`Item()` 保持两列 Grid + 两个 TextBlock，列 1 `Auto + MinWidth=92 + MaxWidth=92` 定宽、右对齐、`TextTrimming` 只给状态列，文字列起点仍 18px 绝不裁切；状态文字只放「检查更新」行，✓ 仍只在「开机自动启动」行；ToolTip 给完整原因与上次检查时刻，颜色随 `UpdateTone`。`MeasureMenu`/`PlaceMenu`/钩子/`WM_DISMISS` 语义全不改，菜单打开期间尺寸恒定。
+- **点击即有反应**：新增 `WM_REFRESH=0x8008` 与既有 60ms `_dismissWatch` 组成双通道刷新（`Changed` 同步快路径绝不 `BeginInvoke`，线程池只读值类型 + `PostMessage` 兜底），两路按 `Revision` 幂等去重。「检查更新」行 `keepOpen=true`：不 `CloseMenu()`，最短保持 1500ms、终态最短可见 600ms、硬上限 8000ms 自动收起；其余 11 项仍第一件事 `CloseMenu()`，点外部/ESC/再次右键收起路径全不改。`Program.ShowUpdateCheck()` 去掉 `ShowWindow()`（`ShowWindow()` 函数体一字不动），这是本版唯一对既有 9 项动作语义的调整。
+- **启动口径**：`Shell.Init()` 的 `CheckUpdate && Due(...)`、`ResetUpdateTimer()`、`Settings.Upd*` 持久化、`StartAutoUpdate()` 触发条件、`App.Quit()` 3 秒定时全不改；新增 `NoteCheck(silent)` 只计数，静默结论写一次轻量状态栏回执 `已自动检查更新 · <结论>`，不 Toast、不弹窗、不抢焦点；发现新版后的自动升级行为不变。
+- **自动升级 12 项复核**：`docs/增量复核-v1.25.4.md` 逐项 `PASS / FAIL / 限制说明`。实证 P0 缺陷（R5/R9：`Apply()` 返回 null 只代表 bat 已启动却立即写 `LastUpdated`，30 次 `copy /Y` 全失败无日志无回执）按「只新增不删除」修：交付前 `LooksValid()` 前置校验、bat 成功/失败写 `update-result.txt` 回执、启动时读回执落日志与状态栏、收紧 `LastUpdated` 写入时机；`Pick`/`Download`/`Extract`/`Apply`/`Cancel` 架构不变，`del /F /Q` 与既有 `File.Delete` 只复核未调整。R10（`copy /Y` 不更新 `DisplayVersion` → `Setup.Compare` 失真）涉及写注册表，本版只给结论与改动清单，交 team-lead 确认后再动。
+- **回归（真实退出码与计数）**：`build.sh` / `build_installer.sh` / `_probe/build_probe.sh` 全 0；`--selftest-pure` **114 / 0 / 0**（v1.25.3 为 97 / 0 / 0）、`--selftest` **167 / 0 / 1**、`--shot` 0；`--selftest-update=dist/QiDian-1.25.3-portable.zip` 退出码 0（解出 1526784 B、PE 校验通过）；`--selftest-assets` 的 `资产自检 ok=True latest=1.25.3 assets=2`（710211 / 1662464）通过但 Download 段因本环境 `github.com` 不可达 30s 超时、退出码 1，如实标注；七语 `traymenu` 各 **20/20**、`updstate` 八态注入各 **48/48**；`traystrict` 3/3、`geom` 16/16、`sysentry` 12/12、`deskshortcut` 17/17、`anim` `ALLDONE`；双形态（便携 / 隔离 Probe 安装版）各 114/0/0 + `--shot` 0，隔离安装/卸载退出码全 0。
+- **翻译与文档**：新增 9 条词条（`A()` 1017 / 去重 key 935 / `_de` 941 / 覆盖 **935 / 935 = 100%**），每条 `A(...)` 与 `_de[...]` 成对、德语零英文回退；`SI18n` 109 条零空零英文回退零汉字；七语 README、六语内置说明书、兼容性说明、发展计划、card.svg、pack.ps1、release.json 同步；`CHANGELOG` 只在头部追加。
+- **如实标注的未验证链路**：真机正式升级的 `copy /Y`、`highestAvailable` 提权状态、重启前后版本对照未实跑（系统级动作需先出评估与改动清单确认）；`github.com` 下载链路受环境限制；首轮 Git Bash 下探针退出码偶发 127 / -1073740771（日志全 PASS、stderr 为空）已定位为强制退出前钩子未卸，补 `CloseTrayMenuForExit()` 后终审七语 `traymenu` / `updstate` 全部退出码 0；Win7 SP1 真机验证仍待环境。
+
 ## v1.25.3 安装器按钮文字刷新、侧栏对齐统一与托盘菜单扩展
 
 按用户三条反馈（安装器完成页按钮文字、侧栏按钮对齐、托盘菜单左对齐并加新按钮）一起落地，仍由 **DeepSeek 与 WorkBuddy 共同推进**。改动前快照 `H:/Core/_pre_v1253` 保留。

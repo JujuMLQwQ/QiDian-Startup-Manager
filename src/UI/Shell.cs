@@ -351,6 +351,7 @@ namespace QiDian
 
             t0 = Prof.Span("Init 管理员与托盘状态", t0);
             SetStatus(I18n.T("就绪") + " · " + I18n.T("正在扫描启动项…"));
+            NoteApplyResult();   // 放在状态栏初始文案之后，保证失败回执不会被覆盖
             // 启动必定扫描一次，但要等首帧画完：splash 的滑动动画先跑起来，别跟加载抢 CPU
             _win.Dispatcher.BeginInvoke(new Action(StartScan), DispatcherPriority.ApplicationIdle);
         }
@@ -3021,6 +3022,13 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.25.4", new string[]
+            {
+                I18n.T("托盘新增「打开数据目录 / 打开系统设置 / 使用说明」三个入口，右键即可直达排障位置与内置手册。"),
+                I18n.T("托盘菜单加宽，并在「检查更新」行右侧显示实时状态：检查中、已是最新、新版、下载进度、检查失败都就地可见。"),
+                I18n.T("更新状态收敛为单一数据源，状态栏、标题栏胶囊、设置页大卡与关于页小卡同源；点「检查更新」后菜单保持到结论。"),
+                I18n.T("启动时自动检查仍只查一次且不打扰，结论写一次轻量状态栏回执；自动升级链路完成 12 项复核并留下真实运行证据。"),
+            });
             AddLog(host, "v1.25.3", new string[]
             {
                 I18n.T("修复安装器进入完成页时按钮文字停在「取消」：自绘控件文字变更补上重绘，不必把鼠标移上去就会显示「完成」与「立即运行」。"),
@@ -3446,6 +3454,31 @@ namespace QiDian
         int _updPct;
         string _updErr = "";
         bool _updCancelled;   // 本次启动里用户点过「暂不更新」，不再自动重试
+        UpdateSnapshot _updSnap;   // 仅缓存最近一次 RenderUpdate 的只读快照，不是状态源
+
+        /// <summary>唯一派生入口：把 Shell 私有字段折算成一份不可变快照，不写状态、不触网。</summary>
+        internal UpdateSnapshot CaptureUpdate()
+        {
+            return CaptureUpdate(false);
+        }
+
+        internal UpdateSnapshot CaptureUpdate(bool silent)
+        {
+            return UpdateState.Derive(_updBusy, _updPhase, _updPct, _updErr, _upd,
+                Settings.Current.LastUpdateCheck, Settings.Current.AutoUpdate, App.Version, silent);
+        }
+
+        /// <summary>语义色 → 主题画刷；与 RenderUpdate / TrayHost 状态列共用一套映射。</summary>
+        internal static SolidColorBrush ToneBrush(UpdateTone tone)
+        {
+            switch (tone)
+            {
+                case UpdateTone.Accent: return Theme.Accent;
+                case UpdateTone.Success: return Theme.Success;
+                case UpdateTone.RiskMed: return Theme.RiskMed;
+                default: return Theme.TextMuted;
+            }
+        }
 
         /// <summary>自动检查的可选间隔（小时）。</summary>
         static readonly int[] UpdateIntervals = { 6, 12, 24 };
@@ -3488,6 +3521,23 @@ namespace QiDian
             RestoreUpdateResult();
             RenderUpdate();
             ResetUpdateTimer();
+        }
+
+        /// <summary>
+        /// v1.25.4 R5/R9 回执：延时脚本 30 次 copy 全失败时，下个进程启动留一条日志与轻量状态栏回执，
+        /// 不弹窗、不 Toast、不抢焦点、不删结果文件、不重试升级。
+        /// </summary>
+        void NoteApplyResult()
+        {
+            try
+            {
+                string r = AutoUpdater.ReadApplyResult();
+                if (string.IsNullOrEmpty(r)) return;
+                AppPaths.Log("上次自动更新交付结论：" + r);
+                if (r.IndexOf("FAILED", StringComparison.OrdinalIgnoreCase) >= 0)
+                    SetStatus(I18n.T("自动更新失败") + " · " + I18n.T("无法启动升级脚本"));
+            }
+            catch (Exception ex) { AppPaths.Log(ex, "上次自动更新交付结论"); }
         }
 
         /// <summary>把上次检查的结论塞回来：没过期的启动也能直接看到「已是最新 / 发现新版本」。</summary>
@@ -3600,6 +3650,15 @@ namespace QiDian
                         RenderUpdate();
                         return;
                     }
+                    // v1.25.4 R5：收紧 LastUpdated 写入时机，交付前再复核一次主程序可用性。
+                    if (!AutoUpdater.LooksValid())
+                    {
+                        _updPhase = 0;
+                        _updErr = "更新包里的主程序不可用";
+                        RenderUpdate();
+                        SetStatus(I18n.T("自动更新失败") + " · " + I18n.T(_updErr));
+                        return;
+                    }
                     Settings.Current.LastUpdated = ver;
                     Settings.Current.Save();
                     SetStatus(I18n.T("更新已就绪，即将重启"));
@@ -3639,60 +3698,14 @@ namespace QiDian
             var nowBtn = Find<Button>("BtnUpdateNow");
             var getBtn = Find<Button>("BtnUpdateGet");
 
-            string t = I18n.T("尚未检查");
-            string sub = I18n.T("按需检查 GitHub 上的最新版本");
-            SolidColorBrush col = Theme.TextMuted;
-            bool canGet = false;
-
-            if (_updPhase == 1)
-            {
-                t = I18n.T("正在下载更新") + " " + _updPct + "%";
-                sub = I18n.T("下载完成后会自动替换并重启，可点「暂不更新」取消");
-                col = Theme.Accent;
-                canGet = true;
-            }
-            else if (_updPhase == 2)
-            {
-                t = I18n.T("更新已就绪，即将重启");
-                sub = I18n.T("新版本会在重启后生效");
-                col = Theme.Accent;
-            }
-            else if (_updErr.Length > 0)
-            {
-                t = I18n.T("自动更新失败");
-                sub = I18n.T(_updErr);
-                col = Theme.RiskMed;
-                if (_upd != null && _upd.Ok && _upd.Newer) canGet = true;
-            }
-            else if (_updBusy)
-            {
-                t = I18n.T("正在检查…");
-                sub = I18n.T("正在向 GitHub 查询最新版本");
-                col = Theme.Accent;
-            }
-            else if (_upd != null)
-            {
-                if (!_upd.Ok)
-                {
-                    t = I18n.T("检查失败");
-                    sub = I18n.LogText(I18n.T(_upd.Error));
-                    col = Theme.RiskMed;
-                }
-                else if (_upd.Newer)
-                {
-                    t = I18n.T("发现新版本") + " v" + _upd.Latest;
-                    sub = I18n.T("当前版本") + " v" + App.Version + " · " +
-                        (Settings.Current.AutoUpdate ? I18n.T("可以自动升级到新版本") : I18n.T("点「去下载」打开发布页"));
-                    col = Theme.Accent;
-                    canGet = true;
-                }
-                else
-                {
-                    t = I18n.T("已是最新版本") + " v" + App.Version;
-                    sub = I18n.T("GitHub 上没有更新的正式版");
-                    col = Theme.Success;
-                }
-            }
+            // 单一状态源：所有文案与颜色都从这一份快照读；Publish 在这里是唯一发布点。
+            var snap = CaptureUpdate();
+            _updSnap = snap;
+            UpdateStateHub.Publish(snap);
+            string t = snap.Title;
+            string sub = snap.Detail;
+            SolidColorBrush col = ToneBrush(snap.Tone);
+            bool canGet = snap.CanGet;
 
             if (title != null) title.Text = t;
             if (hint != null) hint.Text = sub;
@@ -3723,15 +3736,8 @@ namespace QiDian
             var badge = Find<Button>("BtnUpdateBadge");
             if (badge != null)
             {
-                string bt;
-                SolidColorBrush bc;
-                if (_updPhase == 1) { bt = I18n.T("正在下载更新") + " " + _updPct + "%"; bc = Theme.Accent; }
-                else if (_updPhase == 2) { bt = I18n.T("即将重启"); bc = Theme.Accent; }
-                else if (_updBusy) { bt = I18n.T("正在检查…"); bc = Theme.Accent; }
-                else if (_upd == null) { bt = I18n.T("检查更新"); bc = Theme.TextMuted; }
-                else if (!_upd.Ok) { bt = I18n.T("检查失败"); bc = Theme.RiskMed; }
-                else if (_upd.Newer) { bt = I18n.T("发现新版本") + " v" + _upd.Latest; bc = Theme.Accent; }
-                else { bt = I18n.T("已是最新"); bc = Theme.Success; }
+                string bt = snap.BadgeText;
+                SolidColorBrush bc = ToneBrush(snap.BadgeTone);
                 var btxt = Find<TextBlock>("UpdBadgeText");
                 if (btxt != null) btxt.Text = bt;
                 var bdot = Find<Ellipse>("UpdBadgeDot");
@@ -3744,7 +3750,7 @@ namespace QiDian
             var ab = Find<TextBlock>("UpdateState");
             if (ab != null) ab.Text = t + " · " + sub;
             var abSm = Find<TextBlock>("UpdAboutState");
-            if (abSm != null) abSm.Text = _updBusy ? I18n.T("正在检查…") : (_upd == null ? I18n.T("尚未检查") : t);
+            if (abSm != null) abSm.Text = snap.AboutText;
             var abBtn = Find<Button>("BtnCheckUpdate");
             if (abBtn != null)
             {
@@ -3758,11 +3764,38 @@ namespace QiDian
         /// <summary>托盘「检查更新」入口；与设置页「立即检查」同链路。</summary>
         public void CheckUpdateFromTray() { CheckUpdateAsync(false); }
 
+        /// <summary>托盘「打开数据目录」：与设置页 BtnDataDir 完全同一个方法。</summary>
+        public void OpenDataDirFromTray() { OpenPath(AppPaths.DataDir); }
+
+        /// <summary>托盘「打开系统设置」：固定 kind=0 的系统启动应用页，异常只落日志与状态栏，不弹阻塞对话框。</summary>
+        public void OpenSystemEntryFromTray()
+        {
+            string target = SystemEntryTarget(0);
+            if (target == null) return;
+            try
+            {
+                var psi = new ProcessStartInfo(target, SystemEntryArgs(0));
+                psi.UseShellExecute = true;
+                Process.Start(psi);
+                SetStatus(I18n.T("已打开系统设置"));
+            }
+            catch (Exception ex)
+            {
+                AppPaths.Log(ex, "托盘系统设置入口 " + target);
+                SetStatus(I18n.T("无法打开系统设置"));
+            }
+        }
+
+        /// <summary>托盘「使用说明」：直接落到关于页的使用说明子页签，纯页面导航。</summary>
+        public void ShowManualFromTray() { ShowPage(2); ShowAboutTab(1); }
+
         void CheckUpdateAsync(bool silent)
         {
             if (_updBusy) return;
+            UpdateStateHub.NoteCheck(silent);
             _updBusy = true;
             RenderUpdate();
+            if (!silent) SetStatus(CaptureUpdate().StatusText);
             Task.Run(delegate () { return UpdateChecker.Check(8000); }).ContinueWith(delegate (Task<UpdateChecker.Result> t)
             {
                 UpdateChecker.Result res;
@@ -3780,15 +3813,11 @@ namespace QiDian
                     Settings.Current.Save();
                     RenderUpdate();
                     ResetUpdateTimer();
-                    if (res.Ok && res.Newer)
-                    {
-                        if (Settings.Current.AutoUpdate && !_updCancelled && Settings.Current.LastUpdated != res.Latest)
-                            StartAutoUpdate();
-                        else
-                            SetStatus(I18n.T("发现新版本") + " v" + res.Latest + " · " + I18n.T("去「关于」页下载"));
-                    }
-                    else if (!silent)
-                        SetStatus(res.Ok ? I18n.T("已是最新版本") : I18n.T("检查失败") + " · " + I18n.T(res.Error));
+                    // 结论统一由同一份快照生成：手动路径写完整结论，启动静默路径只写一次轻量回执。
+                    SetStatus(CaptureUpdate(silent).StatusText);
+                    if (res.Ok && res.Newer &&
+                        Settings.Current.AutoUpdate && !_updCancelled && Settings.Current.LastUpdated != res.Latest)
+                        StartAutoUpdate();
                 });
             });
         }

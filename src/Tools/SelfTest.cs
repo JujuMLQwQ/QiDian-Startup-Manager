@@ -249,6 +249,64 @@ namespace QiDian
             Check(BootStats.FormatUptime(-5, 0) == "00:00:00", "负数运行时长钳到零", "FormatUptime 接受了负数");
             string dayText = BootStats.FormatUptime(172800, 1);
             Check(dayText.StartsWith("2") && dayText.EndsWith(I18n.T("天")), "天数样式带单位且按天取整", "天数样式=" + dayText);
+
+            // v1.25.4 统一更新状态机：Derive 纯函数 8 态逐态断言（不碰 UI / Dispatcher / 网络）
+            string stamp = "2026-12-14 09:30";
+            UpdateChecker.Result okSame = new UpdateChecker.Result { Ok = true, Latest = "1.25.4", Newer = false };
+            UpdateChecker.Result okNew = new UpdateChecker.Result { Ok = true, Latest = "1.25.5", Newer = true };
+            UpdateChecker.Result badResult = new UpdateChecker.Result { Ok = false, Error = "网络超时，稍后再试" };
+            var sIdle = UpdateState.Derive(false, 0, 0, "", null, stamp, true, "1.25.4");
+            var sChecking = UpdateState.Derive(true, 0, 0, "", null, stamp, true, "1.25.4");
+            var sUptoDate = UpdateState.Derive(false, 0, 0, "", okSame, stamp, true, "1.25.4");
+            var sNewer = UpdateState.Derive(false, 0, 0, "", okNew, stamp, true, "1.25.4");
+            var sDownloading = UpdateState.Derive(false, 1, 45, "", okNew, stamp, true, "1.25.4");
+            var sReady = UpdateState.Derive(false, 2, 100, "", okNew, stamp, true, "1.25.4");
+            var sCheckFailed = UpdateState.Derive(false, 0, 0, "", badResult, stamp, true, "1.25.4");
+            var sUpdateFailed = UpdateState.Derive(false, 0, 0, "无法启动升级脚本", okNew, stamp, true, "1.25.4");
+            Check(sIdle.Phase == UpdatePhase.Idle && sIdle.ShortText == "" && sIdle.Tone == UpdateTone.Muted,
+                "状态机 Idle：状态列留空且为 Muted", "Idle 态=" + sIdle.Phase + "/" + sIdle.ShortText);
+            Check(sChecking.Phase == UpdatePhase.Checking && sChecking.Busy && sChecking.ShortText == I18n.T("检查中…"),
+                "状态机 Checking：状态列显示检查中", "Checking 态=" + sChecking.Phase);
+            Check(sUptoDate.Phase == UpdatePhase.UpToDate && sUptoDate.Tone == UpdateTone.Success
+                && sUptoDate.ShortText == I18n.T("已是最新") + " v1.25.4",
+                "状态机 UpToDate：短文案带版本号且为 Success", "UpToDate 态=" + sUptoDate.ShortText);
+            Check(sNewer.Phase == UpdatePhase.Newer && sNewer.ShortText == I18n.T("有新版") + " v1.25.5" && sNewer.CanGet,
+                "状态机 Newer：短文案带服务器版本且可升级", "Newer 态=" + sNewer.ShortText);
+            Check(sDownloading.Phase == UpdatePhase.Downloading && sDownloading.Pct == 45
+                && sDownloading.ShortText == I18n.T("下载中") + " 45%",
+                "状态机 Downloading：短文案带下载百分比", "Downloading 态=" + sDownloading.ShortText);
+            Check(sReady.Phase == UpdatePhase.ReadyRestart && sReady.ShortText == I18n.T("即将重启"),
+                "状态机 ReadyRestart：短文案为即将重启", "ReadyRestart 态=" + sReady.ShortText);
+            Check(sCheckFailed.Phase == UpdatePhase.CheckFailed && sCheckFailed.Tone == UpdateTone.RiskMed
+                && sCheckFailed.Title == I18n.T("检查失败") && sCheckFailed.Detail.Length > 0,
+                "状态机 CheckFailed：原因只进 Detail 不进 ShortText", "CheckFailed 态=" + sCheckFailed.ShortText);
+            Check(sUpdateFailed.Phase == UpdatePhase.UpdateFailed && sUpdateFailed.Tone == UpdateTone.RiskMed,
+                "状态机 UpdateFailed：错误优先于检查结论", "UpdateFailed 态=" + sUpdateFailed.Phase);
+            Check(sDownloading.Busy == false && sChecking.Busy == true, "Busy 只等于 Checking 态", "Busy 语义不符");
+            Check(sIdle.Latest == "" && sNewer.Latest == "1.25.5" && sNewer.LastCheck == stamp,
+                "快照附带 Latest 与 LastCheck 原文", "快照字段缺失");
+            var sSilent = UpdateState.Derive(false, 0, 0, "", okSame, stamp, true, "1.25.4", true);
+            Check(sSilent.StatusText.StartsWith(I18n.T("已自动检查更新") + " · "),
+                "静默结论带轻量回执前缀", "silent StatusText=" + sSilent.StatusText);
+            Check(!sUptoDate.StatusText.StartsWith(I18n.T("已自动检查更新")),
+                "手动结论不带静默前缀", "manual StatusText=" + sUptoDate.StatusText);
+            int rev0 = UpdateStateHub.Current.Revision;
+            UpdateStateHub.Publish(sNewer);
+            Check(UpdateStateHub.Current.Revision > rev0 && UpdateStateHub.Current.ShortText == sNewer.ShortText,
+                "静态桥 Publish 单调递增 Revision 且只读副本正确", "Revision=" + UpdateStateHub.Current.Revision);
+            int cnt = UpdateStateHub.CheckCount;
+            UpdateStateHub.NoteCheck(true);
+            Check(UpdateStateHub.CheckCount == cnt + 1, "NoteCheck 只计数不改变状态", "CheckCount 未递增");
+
+            // R1：Pick 硬编码资产名与 Release 实际资产命名一致
+            var assets = new List<AutoUpdater.Asset>();
+            assets.Add(new AutoUpdater.Asset { Name = "QiDian-1.25.5-portable.zip", Url = "https://example.invalid/p.zip", Size = 700000 });
+            assets.Add(new AutoUpdater.Asset { Name = "QiDian-1.25.5-setup.exe", Url = "https://example.invalid/s.exe", Size = 1600000 });
+            var picked = AutoUpdater.Pick(assets, "1.25.5");
+            Check(picked != null && picked.Name == "QiDian-1.25.5-portable.zip",
+                "R1 资产名 QiDian-<ver>-portable.zip 可命中", "Pick 未找到便携版资产");
+            Check(AutoUpdater.Pick(assets, "1.25.6") == null, "R1 版本不匹配时 Pick 返回 null", "Pick 误命中别的版本");
+            Check(AutoUpdater.Pick(null, "1.25.5") == null, "R1 空资产清单安全返回 null", "Pick 对 null 抛错");
         }
 
         // ---------- 0.7 启动项快照（只读闭环，绝不真的还原） ----------

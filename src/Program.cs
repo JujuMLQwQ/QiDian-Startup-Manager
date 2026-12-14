@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -17,7 +18,7 @@ namespace QiDian
 {
     public static class App
     {
-        public const string Version = "1.25.3";
+        public const string Version = "1.25.4";
         /// <summary>与安装器 Program.AppName 保持一致：桌面快捷方式、开始菜单与卸载入口都用这个名字。</summary>
         public const string AppName = "启点启动管理器";
         const string MutexName = "QiDianStartupManager.SingleInstance";
@@ -286,7 +287,7 @@ namespace QiDian
 
             long tTray = Prof.Now;
             Tray = new TrayHost(ShowWindow, ShowSettingsPage, ShowLogPage, () => { _shell.StartScan(); }, ToggleSelfStart, Quit,
-                ShowUpdateCheck, ShowAboutPage, ShowDesktopShortcut);
+                ShowUpdateCheck, ShowAboutPage, ShowDesktopShortcut, ShowDataDir, ShowSystemSettings, ShowManual);
             Tray.InstallTaskbarHook(win);
             Prof.Span("托盘图标", tTray);
             // 窗口在前台时也把托盘图标钉住：切换最小化/最大化、重新激活都补一次
@@ -502,10 +503,33 @@ namespace QiDian
             if (_shell != null) _shell.ShowPage(2);
         }
 
-        /// <summary>托盘「检查更新」：先亮出主窗口，再走与设置页按钮相同的手动检查链路。</summary>
-        public static void ShowUpdateCheck()
+        /// <summary>托盘「打开数据目录」：与设置页 BtnDataDir 同链路，只开目录不亮出窗口。</summary>
+        public static void ShowDataDir()
+        {
+            if (_shell != null) _shell.OpenDataDirFromTray();
+        }
+
+        /// <summary>托盘「打开系统设置」：固定系统启动应用页，只开系统界面不改注册表。</summary>
+        public static void ShowSystemSettings()
+        {
+            if (_shell != null) _shell.OpenSystemEntryFromTray();
+        }
+
+        /// <summary>托盘「使用说明」：亮出窗口后直达关于页的使用说明子页签。</summary>
+        public static void ShowManual()
         {
             ShowWindow();
+            if (_shell != null) _shell.ShowManualFromTray();
+        }
+
+        /// <summary>
+        /// 托盘「检查更新」：与设置页按钮相同的手动检查链路。
+        /// v1.25.4 起不再 ShowWindow()：SetForegroundWindow + Topmost 抖动会抢前台，
+        /// 使 StaysOpen 的 Popup 被 WPF 当成失活立刻关掉，与「菜单保持到结论」直接冲突。
+        /// SetStatus / RenderUpdate 只写 TextBlock，窗口隐藏时同样生效。ShowWindow() 函数体未改。
+        /// </summary>
+        public static void ShowUpdateCheck()
+        {
             if (_shell != null) _shell.CheckUpdateFromTray();
         }
 
@@ -655,6 +679,13 @@ namespace QiDian
         IntPtr _mouseHook, _keyHook;
         LowLevelMouseProc _mouseProc, _keyProc;
         readonly Action _open, _settings, _log, _rescan, _auto, _quit, _checkUpdate, _about, _deskShortcut;
+        readonly Action _openDataDir, _openSysSettings, _openManual;
+
+        // 托盘状态列：只收 statusHost 行（当前只有「检查更新」），其余行仍按 ✓ / Hidden 渲染。
+        readonly List<TextBlock> _statusCells = new List<TextBlock>();
+        int _appliedRev = -1, _lastRev = -1;
+        // TickCount 差值比较，防回绕；只在「检查更新」被点击后的保持窗口内非 0。
+        volatile int _menuOpenedAt, _holdUntil, _menuDeadline, _terminalShownAt;
 
         const int NIM_ADD = 0, NIM_MODIFY = 1, NIM_DELETE = 2;
         const int NIF_MESSAGE = 0x01, NIF_ICON = 0x02, NIF_TIP = 0x04, NIF_INFO = 0x10;
@@ -672,6 +703,7 @@ namespace QiDian
 
         const int WM_TRAY = 0x8001;          // WM_APP + 1：托盘回调消息
         const int WM_DISMISS = 0x8007;       // WM_APP + 7：线程池请求收起托盘菜单
+        const int WM_REFRESH = 0x8008;       // WM_APP + 8：线程池请求只读刷新状态列（不改 IsOpen / _menuRect / 钩子）
         const int WM_LBUTTONDBLCLK = 0x0203;
         const int WM_RBUTTONUP = 0x0205;
 
@@ -746,6 +778,8 @@ namespace QiDian
                 MeasureMenu(cm);
                 _watchPrimed = false;
                 _primedAt = Environment.TickCount;
+                // 开菜单瞬间 Current 已经是当下结论，别再补一次无意义的 WM_REFRESH。
+                _lastRev = UpdateStateHub.Current.Revision;
                 // 主路径：把 Win32 钩子挂到 Popup 自己的 HWND。StaysOpen 的 Popup 会捕获鼠标，
                 // 点菜单外面的 WM_LBUTTONDOWN 一定送到这个窗口；ComponentDispatcher 的线程消息
                 // 事件只收得到 WPF 内部注册消息，收不到它。
@@ -896,11 +930,110 @@ namespace QiDian
                 int lb = GetAsyncKeyState(VK_LBUTTON) & 0x8001;
                 int rb = GetAsyncKeyState(VK_RBUTTON) & 0x8001;
                 if (esc != 0) { UiCloseMenu(); return; }
-                if (lb == 0 && rb == 0) return;
+                if (lb == 0 && rb == 0) { PollRefreshAndHold(); return; }
                 CursorPoint cp;
-                if (GetCursorPos(out cp) && !_menuRect.Contains(new Point(cp.X, cp.Y))) UiCloseMenu();
+                if (GetCursorPos(out cp) && !_menuRect.Contains(new Point(cp.X, cp.Y))) { UiCloseMenu(); return; }
+                PollRefreshAndHold();
             }
             catch { }
+        }
+
+        /// <summary>
+        /// 线程池边界：只读 int / Revision 等值类型并 PostMessage，绝不碰任何 DependencyObject。
+        /// 兜底慢路径：Changed 快路径被 Popup 嵌套 DispatcherFrame 压住时，60ms 内投递 WM_REFRESH；
+        /// 同时按 Q3 口径在终态显示 600ms 后（或硬上限 8000ms）投递 WM_DISMISS。
+        /// </summary>
+        void PollRefreshAndHold()
+        {
+            int rev = UpdateStateHub.Current.Revision;
+            if (rev != _lastRev)
+            {
+                _lastRev = rev;
+                try { PostMessage(_hwnd, WM_REFRESH, IntPtr.Zero, IntPtr.Zero); } catch { }
+            }
+            if (_menuDeadline == 0) return;
+            int now = Environment.TickCount;
+            int age = now - _menuOpenedAt;
+            bool terminalShown = _terminalShownAt != 0 && now - _terminalShownAt >= 600;
+            if (age >= _menuDeadline || (age >= _holdUntil && terminalShown))
+            {
+                _menuDeadline = 0;   // 只投一次，避免连发 WM_DISMISS
+                try { PostMessage(_hwnd, WM_DISMISS, IntPtr.Zero, IntPtr.Zero); } catch { }
+            }
+        }
+
+        /// <summary>Changed 快路径：必须同调用栈、绝不 BeginInvoke（实测嵌套帧会压住近 2 秒）。</summary>
+        void OnUpdateStateChanged()
+        {
+            if (_menu == null) return;
+            try
+            {
+                var app = System.Windows.Application.Current;
+                if (app == null || !app.Dispatcher.CheckAccess()) return;
+                RefreshStatus(UpdateStateHub.Current);
+            }
+            catch (Exception ex) { AppPaths.Log(ex, "托盘状态快路径"); }
+        }
+
+        /// <summary>收集 statusHost 行的状态列；ShowMenu 在 IsOpen=true 之前调用。</summary>
+        void CollectStatusCells(ContextMenu cm)
+        {
+            _statusCells.Clear();
+            foreach (object it in cm.Items)
+            {
+                var mi = it as MenuItem;
+                if (mi == null) continue;
+                var cell = mi.Tag as TextBlock;
+                if (cell != null) _statusCells.Add(cell);
+            }
+        }
+
+        /// <summary>状态文字 + 可选 ✓ 的统一渲染点；文字列绝不裁切，状态列超宽只裁自身并留 ToolTip 全文。</summary>
+        void SetStatusCell(TextBlock cell, UpdateSnapshot s, bool? check)
+        {
+            if (cell == null || s == null) return;
+            bool host = cell.Tag is bool && (bool)cell.Tag;
+            string text = "";
+            bool visible = false;
+            SolidColorBrush brush = Theme.TextMuted;
+            string tip = null;
+            if (host)
+            {
+                tip = s.Detail + " · " + I18n.T("上次检查") + "：" + s.LastCheck;
+                if (!string.IsNullOrEmpty(s.ShortText))
+                {
+                    text = s.ShortText;
+                    visible = true;
+                    brush = Shell.ToneBrush(s.Tone);
+                }
+                // 接口预留：未来某行既要状态又要勾选时按 ✓ 前缀拼接。
+                if (check.HasValue && check.Value) { text = "✓ " + text; visible = true; }
+            }
+            else if (check.HasValue && check.Value)
+            {
+                text = "✓";
+                visible = true;
+                brush = Theme.Accent;
+            }
+            cell.Text = text;
+            cell.Visibility = visible ? Visibility.Visible : Visibility.Hidden;
+            cell.Foreground = brush;
+            cell.ToolTip = tip;
+        }
+
+        /// <summary>幂等：两条刷新通道最终都落到这里，按 Revision 去重；终态记下首次显示时刻。</summary>
+        void RefreshStatus(UpdateSnapshot s)
+        {
+            if (s == null || s.Revision <= _appliedRev) return;
+            _appliedRev = s.Revision;
+            _lastRev = s.Revision;
+            foreach (var cell in _statusCells) SetStatusCell(cell, s, null);
+            bool terminal = !s.Busy && s.Phase != UpdatePhase.Idle;
+            if (terminal)
+            {
+                if (_terminalShownAt == 0) _terminalShownAt = Environment.TickCount;
+            }
+            else _terminalShownAt = 0;
         }
 
         /// <summary>
@@ -936,11 +1069,16 @@ namespace QiDian
         }
 
         public TrayHost(Action open, Action openSettings, Action openLog, Action rescan, Action toggleAuto, Action quit,
-            Action checkUpdate, Action about, Action deskShortcut)
+            Action checkUpdate, Action about, Action deskShortcut,
+            Action openDataDir, Action openSysSettings, Action openManual)
         {
             _open = open; _settings = openSettings; _log = openLog;
             _rescan = rescan; _auto = toggleAuto; _quit = quit;
             _checkUpdate = checkUpdate; _about = about; _deskShortcut = deskShortcut;
+            _openDataDir = openDataDir; _openSysSettings = openSysSettings; _openManual = openManual;
+
+            // 快路径：Shell.RenderUpdate() → Publish → Changed 同步派发（只在 UI 线程直接刷新）。
+            UpdateStateHub.Changed += OnUpdateStateChanged;
 
             // 托盘图标安装版 / 便携版走的是同一套代码：QiDian.portable 只改数据目录，不关托盘。
             try { _icon = LoadAppIcon(); }
@@ -1108,6 +1246,12 @@ namespace QiDian
 
         IntPtr TrayWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
+            // 纯读消息：不改 IsOpen、不改 _menuRect、不卸/装钩子、不抢前台焦点。
+            if (msg == WM_REFRESH)
+            {
+                if (_menu != null) RefreshStatus(UpdateStateHub.Current);
+                return IntPtr.Zero;
+            }
             if (msg == WM_DISMISS) { CloseMenu(); return IntPtr.Zero; }
             if (msg == WM_TRAY)
             {
@@ -1164,12 +1308,16 @@ namespace QiDian
                 cm.Items.Add(Sep());
                 cm.Items.Add(Item("开机自动启动", _auto, false, SelfStart.IsEnabled()));
                 cm.Items.Add(Sep());
-                cm.Items.Add(Item("检查更新", _checkUpdate, false, null));
+                cm.Items.Add(Item("检查更新", _checkUpdate, false, null, true, true));
                 cm.Items.Add(Item("创建桌面快捷方式", _deskShortcut, false, null));
+                cm.Items.Add(Sep());
+                cm.Items.Add(Item("打开数据目录", _openDataDir, false, null));
+                cm.Items.Add(Item("打开系统设置", _openSysSettings, false, null));
                 cm.Items.Add(Sep());
                 cm.Items.Add(Item("设置…", _settings, false, null));
                 cm.Items.Add(Item("操作日志", _log, false, null));
                 cm.Items.Add(Item("关于", _about, false, null));
+                cm.Items.Add(Item("使用说明", _openManual, false, null));
                 cm.Items.Add(Sep());
                 cm.Items.Add(Item("退出启点", _quit, false, null));
                 cm.Opened += (s, e) =>
@@ -1186,6 +1334,9 @@ namespace QiDian
                 };
                 cm.Closed += (s, e) => { RemoveDismissHook(); if (_menu == cm) _menu = null; };
                 _menu = cm;
+                // 右键弹出瞬间状态列就是当下真实结论（US4）：先收状态列再按 Revision 幂等刷新。
+                CollectStatusCells(cm);
+                RefreshStatus(UpdateStateHub.Current);
                 cm.IsOpen = true;
             }
             catch (Exception ex) { AppPaths.Log(ex, "托盘菜单"); }
@@ -1193,6 +1344,11 @@ namespace QiDian
 
         void CloseMenu()
         {
+            // 只追加清理：不动原有 IsOpen=false / _menu=null / RemoveDismissHook 的顺序与语义。
+            _statusCells.Clear();
+            _appliedRev = -1;
+            _lastRev = -1;
+            _menuOpenedAt = _holdUntil = _terminalShownAt = _menuDeadline = 0;
             try { if (_menu != null) { _menu.IsOpen = false; _menu = null; } } catch { }
             RemoveDismissHook();   // 任何一条收起路径都先把轮询停掉，退出时不留后台定时器
         }
@@ -1234,9 +1390,11 @@ namespace QiDian
             catch { }
         }
 
-        /// <summary>菜单项：文字统一左对齐（起点 6+12=18px），勾选状态移到右侧，
-        /// 不再用 17px 前置勾选列把文字推到中间；整行铺满，hover 高亮也是整行。</summary>
-        MenuItem Item(string text, Action click, bool strong, bool? check)
+        /// <summary>菜单项：两列 Grid（列 0 * 左对齐文字，起点 6+12=18px；列 1 Auto/MinWidth=92 右对齐状态）。
+        /// 不回退旧 35px 勾选列，文字列绝不裁切；状态列用 TextTrimming + ToolTip 承载长译。
+        /// 只有「检查更新」行 statusHost=true 且 keepOpen=true，其余 11 项点击第一件事仍是 CloseMenu()。</summary>
+        MenuItem Item(string text, Action click, bool strong, bool? check,
+                      bool statusHost = false, bool keepOpen = false)
         {
             var mi = new MenuItem();
             var win = System.Windows.Application.Current.MainWindow;
@@ -1244,7 +1402,7 @@ namespace QiDian
             if (ist != null) mi.Style = ist;
             var row = new Grid();
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MinWidth = 92 });
             var lbl = new TextBlock
             {
                 Text = I18n.T(text),
@@ -1254,21 +1412,33 @@ namespace QiDian
             if (strong) { lbl.FontWeight = FontWeights.SemiBold; lbl.Foreground = Theme.TextMain; }
             Grid.SetColumn(lbl, 0);
             row.Children.Add(lbl);
-            var tick = new TextBlock
+            var cell = new TextBlock
             {
                 Text = "✓", FontSize = 11,
                 Foreground = Theme.Accent,
                 Margin = new Thickness(12, 0, 0, 0),
+                MaxWidth = 92,   // 与 MinWidth 一起把状态列钉成定宽，菜单打开期间尺寸恒定、_menuRect 不重算
+                TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Right,
+                Tag = statusHost ? (object)true : null,
                 Visibility = check.HasValue && check.Value ? Visibility.Visible : Visibility.Hidden
             };
-            Grid.SetColumn(tick, 1);
-            row.Children.Add(tick);
+            Grid.SetColumn(cell, 1);
+            row.Children.Add(cell);
+            SetStatusCell(cell, UpdateStateHub.Current, check);
             mi.Header = row;
+            mi.Tag = statusHost ? cell : null;
             mi.Click += (s, e) =>
             {
-                CloseMenu();   // 常开模式下必须自己收，否则点完还挂着
+                if (!keepOpen) CloseMenu();   // 常开模式下必须自己收，否则点完还挂着
+                else
+                {
+                    _menuOpenedAt = Environment.TickCount;
+                    _holdUntil = 1500;
+                    _menuDeadline = 8000;
+                    _terminalShownAt = 0;
+                }
                 try { click(); } catch (Exception ex) { AppPaths.Log(ex, "托盘菜单"); }
             };
             return mi;
@@ -1323,6 +1493,7 @@ namespace QiDian
 
         public void Dispose()
         {
+            try { UpdateStateHub.Changed -= OnUpdateStateChanged; } catch { }
             RemoveDismissHook();
             try { if (_hookSource != null) { _hookSource.RemoveHook(TrayWndProc); _hookSource = null; } } catch { }
             RemoveIcon();

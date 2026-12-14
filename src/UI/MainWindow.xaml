@@ -363,6 +363,8 @@
 
     <!-- ========== 右键菜单 ========== -->
     <Style x:Key="MenuStyle" TargetType="ContextMenu">
+      <!-- v1.25.4：菜单宽度下限 260 DIP，实际取 max(自适应, 260)；不改 MeasureMenu / PlaceMenu -->
+      <Setter Property="MinWidth" Value="260"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ContextMenu">

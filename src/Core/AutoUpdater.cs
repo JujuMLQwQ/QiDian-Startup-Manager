@@ -161,9 +161,13 @@ namespace QiDian
         {
             try
             {
+                // v1.25.4 R5 前置校验：解出的主程序不可用时别启动注定失败的延时脚本，
+                // 否则 LastUpdated 会先写进去，30 次 copy 全失败后静默卡在旧版本。
+                if (!LooksValid()) return "更新包里的主程序不可用";
                 string bat = Path.Combine(WorkDir, "apply.bat");
                 string old = AppPaths.ExePath;
                 string neu = NewExe;
+                string resultPath = Path.Combine(WorkDir, "update-result.txt");
                 var sb = new StringBuilder();
                 sb.AppendLine("@echo off");
                 sb.AppendLine("set /a N=0");
@@ -173,16 +177,20 @@ namespace QiDian
                 sb.AppendLine("ping 127.0.0.1 -n 2 >nul");
                 sb.AppendLine("copy /Y \"" + neu + "\" \"" + old + "\" >nul");
                 sb.AppendLine("if errorlevel 1 goto wait");
+                // v1.25.4 R9 回执：只新增写结果文件，不改 :wait 重试、不改 del /F /Q、不新增删除。
+                sb.AppendLine("echo OK > \"" + resultPath + "\"");
                 sb.AppendLine("start \"\" \"" + old + "\"");
                 sb.AppendLine("del /F /Q \"" + neu + "\" >nul");
                 sb.AppendLine(":end");
+                sb.AppendLine("if %N% GEQ 30 echo FAILED >> \"" + resultPath + "\"");
                 File.WriteAllText(bat, sb.ToString(), Encoding.Default);
                 var psi = new System.Diagnostics.ProcessStartInfo(bat);
                 psi.UseShellExecute = false;
                 psi.CreateNoWindow = true;
                 psi.WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden;
                 System.Diagnostics.Process.Start(psi);
-                AppPaths.Log("自动更新已交付延时脚本，等待重启到新版本");
+                AppPaths.Log("自动更新已交付延时脚本，等待重启到新版本；源=" + neu +
+                    " 目标=" + old + " 最多重试=30 结果回执=" + resultPath);
                 return null;
             }
             catch (Exception ex)
@@ -190,6 +198,19 @@ namespace QiDian
                 AppPaths.Log(ex, "自动更新应用");
                 return "无法启动升级脚本";
             }
+        }
+
+        /// <summary>读上次延时脚本的交付结论（最后一行 OK / FAILED）；只读，不删文件、不改状态。</summary>
+        public static string ReadApplyResult()
+        {
+            try
+            {
+                string p = Path.Combine(WorkDir, "update-result.txt");
+                if (!File.Exists(p)) return "";
+                string[] lines = File.ReadAllLines(p, Encoding.Default);
+                return lines.Length == 0 ? "" : lines[lines.Length - 1].Trim();
+            }
+            catch { return ""; }
         }
 
         /// <summary>暂不更新：清掉半成品，不动当前正在运行的 exe。</summary>

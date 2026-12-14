@@ -4,7 +4,7 @@
 
 Ein einziger Ort für alles, was Windows automatisch startet. Windows verteilt die Startpositionen auf die Run-Schlüssel der Registrierung, die Autostart-Ordner, die Anmelde- und Starttrigger der Aufgabenplanung sowie die automatisch startenden Windows-Dienste. Qidian führt sie alle in einer Liste zusammen und ergänzt eine **fünfte Startquelle: gehosteter Start** – ein eigener Hintergrunddienst von Qidian startet Ihre Programme in der von Ihnen festgelegten Reihenfolge mit Verzögerungen.
 
-> Version 1.25.3 · Einzelne exe-Datei · Keine Fremdabhängigkeiten · Windows 7 SP1 / 8 / 8.1 / 10 / 11 · Eingebaut: 简体中文 / 繁體中文 / English / 日本語 / 한국어 / Русский / Deutsch
+> Version 1.25.4 · Einzelne exe-Datei · Keine Fremdabhängigkeiten · Windows 7 SP1 / 8 / 8.1 / 10 / 11 · Eingebaut: 简体中文 / 繁體中文 / English / 日本語 / 한국어 / Русский / Deutsch
 
 [![Release](https://img.shields.io/github/v/release/JujuMLQwQ/QiDian-Startup-Manager?color=7C5CFF&label=release)](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/JujuMLQwQ/QiDian-Startup-Manager/total?color=3BA55D&label=downloads)](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/releases)
@@ -54,9 +54,9 @@ Ein selbst gezeichnetes rahmenloses WPF-Fenster mit hellem und dunklem Design, u
 
 ## Aktualisierungen
 
-Aktuell **v1.25.3**: **Schaltflächen auf der Abschlussseite des Installers korrigiert** (selbstgezeichnete Steuerelemente zeichnen bei Textänderungen neu, «Fertig» / «Jetzt starten» erscheinen sofort ohne Mausbewegung), **die drei Seitenleisten-Schaltflächen sind linksbündig** wie die sechs Navigationspunkte, und **das Tray-Menü ist linksbündig mit geringerem Einzug plus drei neuen Einträgen** (Nach Updates suchen / Über / Desktopverknüpfung erstellen; Häkchen rechts).
+Aktuell **v1.25.4**: **drei neue Tray-Einträge** (Datenordner öffnen / Systemeinstellungen öffnen / Anleitung), **ein 260 DIP breites Menü mit lebendiger Statusspalte neben «Nach Updates suchen»** (Wird geprüft… / Aktuell / Neu / Ladefortschritt / Prüfung fehlgeschlagen), **ein einziger Update-Zustand für Statuszeile, Titelbadge, Einstellungskarte und Infokarte**, **das Menü bleibt bis zum Ergebnis offen**, **die automatische Prüfung beim Start hinterlässt nur eine kurze Statuszeile** sowie **eine 12-Punkte-Prüfung der Selbstaktualisierung und die Behebung des stillen Fehlschlags des Batch-Skripts**.
 
-Vorherige **v1.25.2**: **In den Einstellungen gibt es neu «Desktopverknüpfung erstellen»** (die portable Version kann das fehlende Desktopsymbol nachtragen, und wer den Haken bei der Installation entfernt hat, kann es später anlegen; Name und Eigenschaften entsprechen der Verknüpfung des Installers), **nur hinzufügen, nie überschreiben** (bei einer gleichnamigen Datei erscheint ein klarer Hinweis, es wird nichts überschrieben oder gelöscht) sowie **die Sonderprüfung deskshortcut, die in einem isolierten Ordner tatsächlich erzeugt und die Eigenschaften zurückliest, ohne den echten Desktop zu berühren**.
+Vorherige **v1.25.3**: **Schaltflächen auf der Abschlussseite des Installers korrigiert** (selbstgezeichnete Steuerelemente zeichnen bei Textänderungen neu, «Fertig» / «Jetzt starten» erscheinen sofort ohne Mausbewegung), **die drei Seitenleisten-Schaltflächen sind linksbündig** wie die sechs Navigationspunkte, und **das Tray-Menü ist linksbündig mit geringerem Einzug plus drei neuen Einträgen** (Nach Updates suchen / Über / Desktopverknüpfung erstellen; Häkchen rechts).
 
 > Diese Ausgabe hat alle drei Ebenen der Selbstprüfung einmal durchlaufen – Black-Box (echtes Rendern / isoliertes Installieren, Aktualisieren, Reparieren, Deinstallieren / Sieben-Sprachen-Sonde), White-Box (Selbsttest reiner Funktionen) und Gray-Box (Vermessung der echten Fenstergeometrie + Screenshots mehrerer Assistentenseiten) – und wurde mit einem vor den Änderungen angefertigten Quelltext-Snapshot verglichen. Einzelheiten in [CHANGELOG.md](CHANGELOG.md).
 
@@ -64,8 +64,8 @@ Vorherige **v1.25.2**: **In den Einstellungen gibt es neu «Desktopverknüpfung 
 
 | Version | Wesentliche Änderungen |
 | --- | --- |
+| v1.25.4 | Drei neue Tray-Einträge und ein 260-DIP-Menü, acht Zustände und eine statische Brücke in UpdateState.cs, Statusspalte mit zweikanaliger Aktualisierung, stiller Startbericht, 12-Punkte-Prüfung der Selbstaktualisierung und die R5/R9-Korrekturen; sieben Sprachen x 40 Seiten + beide Formen + isolierte Installationsregression vollständig grün |
 | v1.25.3 | Neuzeichnung des selbstgezeichneten Installer-Textes mit A/B-Probe, einheitliche RowBtn-Ausrichtung, zweispaltiges linksbündiges Tray-Menü mit drei Einträgen, traymenu-Prüfung auf Chinesisch und Deutsch; sieben Sprachen x 40 Seiten + beide Formen + isolierte Installationsregression vollständig grün |
-| v1.25.2 | Desktopverknüpfung für QiDian selbst mit einem Klick (gleicher Name und gleiche Eigenschaften wie der Installer), Erkennung gleichnamiger Dateien ohne Überschreiben, deskshortcut-Prüfung im isolierten Ordner 17/17; sieben Sprachen × 40 Seiten + beide Formen + isolierte Installationsregression vollständig grün |
 
 Frühere Änderungen siehe [CHANGELOG.md](CHANGELOG.md).
 
