@@ -1,4 +1,4 @@
-QiDian Start-Manager - Benutzerhandbuch (v1.25.0)
+QiDian Start-Manager - Benutzerhandbuch (v1.25.2)
 =====================================
 Dieses Handbuch ist in die App integriert: Über -> Benutzerhandbuch. Eine
 separate Textdatei wird nicht mehr mitgeliefert.
@@ -120,6 +120,11 @@ Sammelaktionen: darüber lassen sich Gruppe / Tag setzen, Einträge sperren oder
                 entsperren, Befehle kopieren und eine Liste exportieren; vor dem
                 massiven Umschalten erscheint eine Übersicht, Strg+A wählt alle
                 Einträge des aktuellen Filters aus.
+Desktopverknüpfung: Die Karte in den Einstellungen ergänzt das Symbol für die
+                     portable Version bzw. legt es später an, wenn der Haken bei der
+                     Installation entfernt wurde; Name und Eigenschaften entsprechen
+                     der Verknüpfung des Installers. Eine gleichnamige Datei wird nur
+                     gemeldet, nie überschrieben oder gelöscht.
 Kontextmenü: Befehl kopieren, Speicherort öffnen, Details anzeigen; erweiterte
              Einträge lassen sich in den Einstellungen abschalten.
 

@@ -2405,6 +2405,7 @@ namespace QiDian
             var b1 = Find<Button>("BtnDataDir"); if (b1 != null) b1.Click += (s, e) => OpenPath(AppPaths.DataDir);
             var b2 = Find<Button>("BtnLog"); if (b2 != null) b2.Click += (s, e) => ShowPage(3);
             var b3 = Find<Button>("BtnBackup"); if (b3 != null) b3.Click += (s, e) => OpenPath(AppPaths.BackupDir);
+            var bDs = Find<Button>("BtnDesktopShortcut"); if (bDs != null) bDs.Click += (s, e) => CreateDesktopShortcut();
             var b4 = Find<Button>("BtnReset"); if (b4 != null) b4.Click += (s, e) =>
             {
                 if (!Dialogs.Confirm(_win, I18n.T("恢复默认设置"), I18n.T("恢复默认设置") + "？")) return;
@@ -2723,6 +2724,32 @@ namespace QiDian
             catch (Exception ex) { ShowMessage(I18n.T("打不开位置"), ex.Message, true); }
         }
 
+        /// <summary>设置页「创建桌面快捷方式」：只新增文件，已有同名文件一律不碰，结果如实回显。</summary>
+        void CreateDesktopShortcut()
+        {
+            string detail;
+            string r = DesktopShortcut.Create(out detail);
+            switch (r)
+            {
+                case "created":
+                    SetStatus(I18n.T("已创建桌面快捷方式"));
+                    ShowMessage(I18n.T("已创建桌面快捷方式"), I18n.T("桌面快捷方式已放在桌面，双击即可打开启点。") + "\n" + detail, false);
+                    break;
+                case "exists-ours":
+                    SetStatus(I18n.T("桌面快捷方式已存在"));
+                    ShowMessage(I18n.T("桌面快捷方式已存在"), I18n.T("桌面上已有指向当前启点的快捷方式，未做任何改动。") + "\n" + detail, false);
+                    break;
+                case "name-conflict":
+                    SetStatus(I18n.T("桌面已有同名文件"));
+                    ShowMessage(I18n.T("桌面已有同名文件"), I18n.T("桌面上已存在同名文件，为安全起见未覆盖、未删除。") + "\n" + detail, true);
+                    break;
+                default:
+                    SetStatus(I18n.T("创建桌面快捷方式失败"));
+                    ShowMessage(I18n.T("创建桌面快捷方式失败"), detail, true);
+                    break;
+            }
+        }
+
         void OpenLog()
         {
             try
@@ -2993,6 +3020,12 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.25.2", new string[]
+            {
+                I18n.T("设置页新增「创建桌面快捷方式」：便携版可补桌面图标，安装时取消勾选也能事后补建，与安装器生成的快捷方式同名同属性。"),
+                I18n.T("只新增不覆盖：桌面上已有同名文件时明确提示，绝不覆盖或删除任何已有文件；桌面目录不可写时如实报错。"),
+                I18n.T("页面探针新增 deskshortcut 专项，在隔离目录真实创建并读回快捷方式属性，不污染真实桌面。"),
+            });
             AddLog(host, "v1.25.1", new string[]
             {
                 I18n.T("移除安装器第二页「安装完成后启动软件」选项：与完成页「立即运行 / 完成」重复决策，默认勾选还会在进入完成页瞬间自动启动，架空用户选择。"),

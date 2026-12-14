@@ -159,6 +159,25 @@ namespace QiDian
                 return;
             }
 
+            if (args.Length > 3 && args[3] == "deskshortcut")
+            {
+                var ds = new DispatcherTimer();
+                ds.Interval = TimeSpan.FromMilliseconds(300);
+                ds.Tick += (s, e) =>
+                {
+                    ds.Stop();
+                    DeskShortcutCheck(Path.Combine(_out, "deskprobe"));
+                    Console.WriteLine("DESKSHORTCUTDONE");
+                    try { _win.Close(); } catch { }
+                    app.Shutdown();
+                    Environment.Exit(_dsFail == 0 ? 0 : 1);
+                };
+                ds.Start();
+                app.Run();
+                Console.WriteLine("EXIT");
+                return;
+            }
+
             _names.Add("list"); _acts.Add(() => { });
             _names.Add("list_end"); _acts.Add(ScrollEnd);
             // 托管来源单独抓一张：用户报过这一页的分类按钮和别处不一样
@@ -379,6 +398,87 @@ namespace QiDian
                 }
             }
             Console.WriteLine("SYSENTRYSUM pass=" + _sePass + " fail=" + _seFail);
+        }
+
+        // ================= 桌面快捷方式专项（deskshortcut 模式）=================
+        // 在隔离目录里真实创建 .lnk 并读回属性，验证「只新增不覆盖」边界，绝不碰真实桌面。
+        static int _dsPass, _dsFail;
+        static void Ds(bool ok, string what, string detail)
+        {
+            if (ok) { _dsPass++; Console.WriteLine("DESKSHORTCUT [PASS] " + what + "  " + detail); }
+            else { _dsFail++; Console.WriteLine("DESKSHORTCUT [FAIL] " + what + "  " + detail); }
+        }
+
+        static object ShortcutProp(string lnk, string prop)
+        {
+            Type t = Type.GetTypeFromProgID("WScript.Shell");
+            object sh = Activator.CreateInstance(t);
+            object sc = t.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, sh, new object[] { lnk });
+            return t.InvokeMember(prop, BindingFlags.GetProperty, null, sc, null);
+        }
+
+        static string Prop(string lnk, string name)
+        {
+            try { object o = ShortcutProp(lnk, name); return o == null ? "" : o.ToString(); }
+            catch (Exception ex) { return "<ERR " + ex.Message + ">"; }
+        }
+
+        static void DeskShortcutCheck(string dir)
+        {
+            try
+            {
+                Ds(DesktopShortcut.LnkName == App.AppName, "快捷方式名与主程序 AppName 一致", DesktopShortcut.LnkName);
+                Directory.CreateDirectory(dir);
+                DesktopShortcut.TestDir = dir;
+                Ds(string.Equals(DesktopShortcut.DesktopDir, dir, StringComparison.OrdinalIgnoreCase),
+                    "测试目录注入生效（真实桌面不受影响）", dir);
+                string lnk = DesktopShortcut.LnkPath;
+                Ds(string.Equals(Path.GetFileName(lnk), App.AppName + ".lnk", StringComparison.OrdinalIgnoreCase),
+                    "文件名与安装器一致", Path.GetFileName(lnk));
+                Ds(!File.Exists(lnk), "隔离目录起始无同名文件", lnk);
+
+                string detail;
+                string r = DesktopShortcut.Create(out detail);
+                Ds(r == "created", "首次创建返回 created", r + " " + detail);
+                Ds(File.Exists(lnk), ".lnk 真实落盘", lnk);
+                Ds(string.Equals(DesktopShortcut.ReadTarget(lnk), AppPaths.ExePath, StringComparison.OrdinalIgnoreCase),
+                    "TargetPath 指向当前程序", DesktopShortcut.ReadTarget(lnk));
+                Ds(string.Equals(Prop(lnk, "WorkingDirectory"), AppPaths.ExeDir, StringComparison.OrdinalIgnoreCase),
+                    "WorkingDirectory 正确", Prop(lnk, "WorkingDirectory"));
+                Ds(Prop(lnk, "IconLocation").IndexOf(AppPaths.ExePath, StringComparison.OrdinalIgnoreCase) >= 0,
+                    "IconLocation 指向程序自身图标", Prop(lnk, "IconLocation"));
+                Ds(Prop(lnk, "Description") == DesktopShortcut.LnkName, "Description 正确", Prop(lnk, "Description"));
+
+                long len = new FileInfo(lnk).Length;
+                DateTime stamp = File.GetLastWriteTimeUtc(lnk);
+                string r2 = DesktopShortcut.Create(out detail);
+                Ds(r2 == "exists-ours", "重复创建返回 exists-ours", r2);
+                Ds(new FileInfo(lnk).Length == len && File.GetLastWriteTimeUtc(lnk) == stamp,
+                    "重复创建未改写已有 .lnk", "len=" + len + " stamp=" + stamp.ToString("o"));
+
+                // 同名但不是本程序的快捷方式：另开隔离子目录，全程不删除任何文件
+                string cdir = Path.Combine(dir, "conflict");
+                Directory.CreateDirectory(cdir);
+                DesktopShortcut.TestDir = cdir;
+                string conflict = DesktopShortcut.LnkPath;
+                File.WriteAllText(conflict, "NOT-A-SHORTCUT");
+                string r3 = DesktopShortcut.Create(out detail);
+                Ds(r3 == "name-conflict", "同名普通文件返回 name-conflict", r3);
+                Ds(File.ReadAllText(conflict) == "NOT-A-SHORTCUT", "同名文件内容未被动过", "unchanged");
+
+                DesktopShortcut.TestDir = Path.Combine(dir, "nonexistent");
+                string r4 = DesktopShortcut.Create(out detail);
+                Ds(r4 == "failed", "目录不可用时返回 failed", r4 + " " + detail);
+
+                DesktopShortcut.TestDir = null;
+                string real = DesktopShortcut.DesktopDir;
+                Ds(!string.IsNullOrEmpty(real) &&
+                   string.Equals(Path.GetFileName(DesktopShortcut.LnkPath), App.AppName + ".lnk", StringComparison.OrdinalIgnoreCase),
+                    "复位后解析回真实桌面（未创建任何文件）", real);
+                Ds(DesktopShortcut.TestDir == null, "测试注入已复位", "null");
+            }
+            catch (Exception ex) { Ds(false, "专项异常", ex.ToString()); }
+            Console.WriteLine("DESKSHORTCUTSUM pass=" + _dsPass + " fail=" + _dsFail);
         }
 
         // ================= 灰盒几何自检（geom 模式）=================

@@ -4,6 +4,17 @@
 
 ---
 
+## v1.25.2 设置页一键创建桌面快捷方式
+
+按用户「继续增加个小的新功能，添加快捷方式到桌面」反馈，经口径确认后落地为 **给启点自身创建桌面快捷方式**（便携版补桌面图标、安装时取消勾选可事后补建），仍由 **DeepSeek 与 WorkBuddy 共同推进**。改动前快照 `H:/Core/_pre_v1252` 保留。
+
+- **放置点**：设置页「数据与日志」之后新增「桌面快捷方式」卡，含「创建桌面快捷方式」按钮与说明；点击经 `Shell.CreateDesktopShortcut()` 按四种结果分别回显（新建成功 / 已存在指向当前启点 / 同名文件冲突 / 失败），路径与原因如实写进提示与日志。
+- **实现**：新增 `src/Core/DesktopShortcut.cs`，用与安装器 `Setup.Shortcut()`、`FolderSource.ApplyCreate()` 同源的 `WScript.Shell` COM 写 `.lnk`；`TargetPath` = `AppPaths.ExePath`、`WorkingDirectory` = `AppPaths.ExeDir`、`IconLocation` = 自身图标、`Description` = 应用名。主程序补 `App.AppName` 常量，与安装器 `Program.AppName`、快捷方式文件名三处统一为「启点启动管理器.lnk」，因此安装版与便携版生成的图标可互相识别。`build.sh` 与 `_probe/build_probe.sh` 的 `src/Core/*.cs` 通配自动纳入新文件，`-r` 引用列表不变。
+- **工程边界**：只在桌面**新增**一个 `.lnk`，全程无 `File.Delete` / `Directory.CreateDirectory`，不覆盖、不删除、不主动创建桌面目录；写入前 `File.Exists` 检查，同名时读回 `TargetPath` 与当前 exe 比较，区分「已存在且是本程序」与「同名但不是本程序」，后者明确提示且不做任何改动。不写注册表、不改启动项、不碰服务保护，桌面属于当前用户故不需要提权；桌面目录不存在或不可写时返回 `failed` 并如实报错。
+- **可测性**：`DesktopShortcut.TestDir` 仅供页面探针注入隔离目录，`deskshortcut` 专项在其中真实创建 `.lnk` 并读回 `TargetPath` / `WorkingDirectory` / `IconLocation` / `Description`，验证重复创建不改写、同名普通文件不被触碰、无效目录返回失败，**全程不污染真实桌面**；白盒只测纯函数与失败边界。
+- **七语与文档**：新增 13 条主词条（含 3 条关于页 v1.25.2 更新日志）与 13 条德语真译，繁中由字表自动转换；七语 README、六语内置说明书、兼容性说明、发展计划、card.svg、pack.ps1、release.json 同步。
+- **回归**：白盒 `--selftest-pure` 97/0/0（新增 6 项桌面快捷方式纯函数断言）、正式产物提权黑盒 `--selftest` 153/0/0；源码级静态断言 51/51 PASS；新增 `deskshortcut` 隔离目录专项 17/17 PASS（真实创建并读回 `.lnk` 属性）、`sysentry` 专项 12/12；翻译审计 `A()` 1004 / key 922 / `_de` 928 / 覆盖 922/922=100%、`SI18n` 109 条零空零英文回退、七语 README 审计 PASS；七语 40 页 `CLIPSUM`/`ALIGNSUM` 全绿，设置页新卡中 / 德截图人工核对无裁剪重叠；`geom` 独立重跑 3 次 16/16、`traystrict` 3/3（首轮 1 项 FAIL 与 1 轮 INCONCLUSIVE 均为外部光标干扰，如实标注）；`tray` / `anim` 全绿；安装器七语 × 3 页共 21 张截图 + `DumpLayout` 全 0；双形态各 97/0/0 + `--shot` 退出码 0；隔离安装（`--silent --no-launch`）/ 卸载全 0。
+
 ## v1.25.1 安装器启动决策去重与全量选项复核
 
 按用户「第二页『安装完成后启动』与第三页『立即运行 / 完成』冲突，全方面检查」反馈收口，仍由 **DeepSeek 与 WorkBuddy 共同推进**。改动前快照 `H:/Core/_pre_v1251` 保留。

@@ -1,4 +1,4 @@
-QiDian Startup Manager - User Guide (v1.25.0)
+QiDian Startup Manager - User Guide (v1.25.2)
 =====================================
 This guide is built into the app: About -> User Guide. No separate txt file is needed.
 
@@ -103,6 +103,10 @@ System settings: on the Registry / Startup folder / Task Scheduler / Services pa
 Batch actions: the "Batch actions" button can set a group / tag, lock or unlock, copy
                commands or export a list for the selection; bulk enable/disable shows
                an impact summary first, and Ctrl+A selects all filtered entries.
+Desktop shortcut: the "Desktop shortcut" card in Settings creates the icon for the
+                  portable build, or restores it if unchecked during setup; it uses the
+                  same name and properties as the installer's shortcut. An existing
+                  same-named file is reported but never overwritten or deleted.
 Context menu: copy command, open location, view details; advanced entries can be
               turned off in Settings.
 

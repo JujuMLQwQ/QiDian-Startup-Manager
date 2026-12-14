@@ -130,6 +130,17 @@ namespace QiDian
             Check(Shell.SystemEntryArgs(2, v1607) == "" && Shell.SystemEntryArgs(4, v1607) == "", "msc 入口不带额外参数", "msc 入口被拼了参数");
             Line("OSVersion=" + OsInfo.Ver + " 当前注册表入口=" + Shell.SystemEntryTarget(0) + " 参数=" + Shell.SystemEntryArgs(0));
 
+            // v1.25.2 桌面快捷方式：只测纯函数与失败边界，绝不在真实桌面创建文件
+            Check(DesktopShortcut.LnkName == App.AppName, "桌面快捷方式名与 AppName 一致", "与安装器生成的图标不同名");
+            Check(Path.GetFileName(DesktopShortcut.LnkPath) == App.AppName + ".lnk", "桌面快捷方式文件名正确", "LnkPath 拼错");
+            Check(!string.IsNullOrEmpty(DesktopShortcut.DesktopDir) && Path.IsPathRooted(DesktopShortcut.DesktopDir), "能解析到真实桌面目录", "DesktopDirectory 为空或相对路径");
+            Check(DesktopShortcut.ReadTarget(Path.Combine(AppPaths.DataDir, "no-such-file.lnk")) == null, "读不存在的快捷方式返回 null", "ReadTarget 对缺失文件未返回 null");
+            DesktopShortcut.TestDir = Path.Combine(AppPaths.DataDir, "desk-never-exists");
+            string dsDetail;
+            Check(DesktopShortcut.Create(out dsDetail) == "failed", "目录不可用时创建失败且不写文件", "无效目录竟然返回成功");
+            DesktopShortcut.TestDir = null;
+            Check(DesktopShortcut.TestDir == null, "测试注入已复位", "TestDir 未复位会污染真实桌面路径");
+
             // v1.15.0 服务深化：全为纯内存计算，不读注册表、不碰真实服务
             Check(ServiceInfo.HasUnquotedPathRisk(@"C:\Program Files\foo\a.exe"), "识别未加引号且含空格的服务路径", "Unquoted Service Path 形态没认出来");
             Check(!ServiceInfo.HasUnquotedPathRisk("\"C:\\Program Files\\foo\\a.exe\""), "加了引号的服务路径不算风险", "已加引号却被误报");

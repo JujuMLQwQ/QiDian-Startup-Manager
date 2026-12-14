@@ -4,7 +4,7 @@
 
 A single place to manage everything Windows starts automatically. Windows scatters startup locations across the registry Run keys, Startup folders, Task Scheduler logon/boot triggers, and services set to start at boot. QiDian pulls all of them into one list, and adds a **fifth kind of startup: Hosted Startup** — a QiDian-owned daemon that launches your programs in the delay order you choose.
 
-> Version 1.25.1 · Single-file exe · No third-party dependencies · Windows 7 SP1 / 8 / 8.1 / 10 / 11 · Built-in 简体中文 / 繁體中文 / English / 日本語 / 한국어 / Русский / Deutsch
+> Version 1.25.2 · Single-file exe · No third-party dependencies · Windows 7 SP1 / 8 / 8.1 / 10 / 11 · Built-in 简体中文 / 繁體中文 / English / 日本語 / 한국어 / Русский / Deutsch
 
 [![Release](https://img.shields.io/github/v/release/JujuMLQwQ/QiDian-Startup-Manager?color=7C5CFF&label=release)](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/JujuMLQwQ/QiDian-Startup-Manager/total?color=3BA55D&label=downloads)](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/releases)
@@ -54,9 +54,9 @@ A custom-drawn borderless WPF window with light/dark themes switched at runtime 
 
 ## Updates
 
-Current **v1.25.1**: **Removed the "Launch the app after install" option from the options page** (it duplicated the completion page's "Run now / Done" choice, and being checked by default launched the app before the user could decide), **the completion page is now the only place that decides whether to launch**, while silent installs keep `--launch` / `--no-launch`; **all six custom options and nine silent switches were audited and confirmed effective**.
+Current **v1.25.2**: **Settings now has a "Create desktop shortcut" button** (portable builds can add the missing desktop icon, and users who unchecked it during setup can create it later; it uses the same name and properties as the installer's shortcut), **add-only, never overwrite** (an existing same-named file produces a clear message and is never overwritten or deleted), and **a deskshortcut probe that really creates and reads back .lnk properties in an isolated folder, without touching the real desktop**.
 
-Previous **v1.25.0**: **Open system settings shortcuts on all four system source pages** (one click opens Startup apps / Startup folder / Task Scheduler / Services, with commands chosen for Win7 / Win8+ / Win10 1607+), **expanded batch actions** (group / tag / lock / copy commands / export list — local metadata only), **an impact summary before bulk actions and Ctrl+A select-all**, and **structured GitHub Issue forms with a matching label set**.
+Previous **v1.25.1**: **Removed the "Launch the app after install" option from the options page** (it duplicated the completion page's "Run now / Done" choice, and being checked by default launched the app before the user could decide), **the completion page is now the only place that decides whether to launch**, while silent installs keep `--launch` / `--no-launch`; **all six custom options and nine silent switches were audited and confirmed effective**.
 
 > This release ran all three layers of self-checks — black-box (real rendering / isolated install, upgrade, repair, uninstall / seven-language probe), white-box (pure-function self-test), and gray-box (real window geometry measurements + multi-page wizard screenshots) — and compared against a source snapshot taken before the changes. See [CHANGELOG.md](CHANGELOG.md).
 
@@ -64,8 +64,8 @@ Previous **v1.25.0**: **Open system settings shortcuts on all four system source
 
 | Version | Main changes |
 | --- | --- |
+| v1.25.2 | One-click desktop shortcut for QiDian itself (same name and properties as the installer), add-only same-name detection, deskshortcut isolated-folder probe 17/17; seven languages × 40 pages + both forms + isolated install regression all green |
 | v1.25.1 | Removed the redundant launch-after-install option, unified the launch decision on the completion page, kept silent parameters unchanged, audited six options and nine switches; seven languages × 40 pages + both forms + isolated install regression all green; fixed the swallowed ampersand in custom-drawn labels |
-| v1.25.0 | System settings shortcuts for four sources with per-OS branching, batch metadata actions with impact summary, Ctrl+A select-all, five structured GitHub Issue templates and labels; seven languages × 40 pages + both forms + isolated install regression all green |
 
 For earlier versions see [CHANGELOG.md](CHANGELOG.md).
 
