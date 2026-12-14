@@ -130,6 +130,19 @@ namespace QiDian
             Check(Shell.SystemEntryArgs(2, v1607) == "" && Shell.SystemEntryArgs(4, v1607) == "", "msc 入口不带额外参数", "msc 入口被拼了参数");
             Line("OSVersion=" + OsInfo.Ver + " 当前注册表入口=" + Shell.SystemEntryTarget(0) + " 参数=" + Shell.SystemEntryArgs(0));
 
+            // v1.25.5 R10：卸载键版本校准的纯判定边界。只算布尔值，绝不读/写注册表。
+            string r10OtherDir = Path.Combine(Path.GetTempPath(), "QiDianR10NeverExists");
+            Check(InstallMetadata.DefaultUninstallKey == @"Software\Microsoft\Windows\CurrentVersion\Uninstall\QiDianStartupManager",
+                "默认卸载键路径与安装器常量一致", "InstallMetadata.DefaultUninstallKey 与 Installer.cs 的 UninstallKey 不一致");
+            Check(!InstallMetadata.NeedsSync("1.25.4", AppPaths.ExeDir, true), "便携版不校准卸载键", "便携版竟然会写卸载键");
+            Check(!InstallMetadata.NeedsSync("", AppPaths.ExeDir, false), "键版本为空不校准", "空 DisplayVersion 被放行");
+            Check(!InstallMetadata.NeedsSync("1.25.4", "", false), "安装目录为空不校准", "空 InstallLocation 被放行");
+            Check(!InstallMetadata.NeedsSync("1.25.4", r10OtherDir, false), "安装目录与 exe 目录不同不校准", "目录不匹配竟然会写别人的卸载键");
+            Check(!InstallMetadata.NeedsSync(App.Version, AppPaths.ExeDir, false), "同版本不校准", "同版本被重复写入");
+            Check(!InstallMetadata.NeedsSync("99.0.0", AppPaths.ExeDir, false), "更高版本不校准", "更高版本可能被写低");
+            Check(InstallMetadata.NeedsSync("1.25.4", AppPaths.ExeDir, false), "旧版本且目录一致时校准", "真正需要校准的场景被漏掉");
+            Check(InstallMetadata.NeedsSync("1.25.4", AppPaths.ExeDir.ToUpperInvariant(), false), "安装目录大小写不敏感归一", "目录比较区分了大小写");
+
             // v1.25.2 桌面快捷方式：只测纯函数与失败边界，绝不在真实桌面创建文件
             Check(DesktopShortcut.LnkName == App.AppName, "桌面快捷方式名与 AppName 一致", "与安装器生成的图标不同名");
             Check(Path.GetFileName(DesktopShortcut.LnkPath) == App.AppName + ".lnk", "桌面快捷方式文件名正确", "LnkPath 拼错");

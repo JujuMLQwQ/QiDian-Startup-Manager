@@ -4,6 +4,18 @@
 
 ---
 
+## v1.25.5 修复 R10：安装版自动升级后卸载键版本不同步
+
+按用户「是 bug 就修」拍板，把 v1.25.4 复核里唯一挂起的 R10 真修掉，仍由 **DeepSeek 与 WorkBuddy 共同推进**。改动前快照 `H:/Core/_pre_v1255` 保留；**真机正式卸载键 `HKCU\...\Uninstall\QiDianStartupManager` 零改动**（本轮实测基线 `DisplayVersion=1.25.4` / `InstallLocation=D:\Stftware\QiDian`，六次前后对照逐字一致），所有写注册表行为只发生在隔离键上，不新增任何删除类操作。
+
+- **根因**：安装器 `Setup.Install` 用 `File.Replace` 换 exe 并写卸载键的 `DisplayVersion` / `EstimatedSize`；自动更新 `apply.bat` 只 `copy /Y` 覆盖 exe，不更新卸载键 → 安装版自升级后「exe 新版、卸载键旧版」，控制面板与安装向导显示旧版，`Setup.Compare` / `CanInstall` 的防降级与同版本重装判定失真。
+- **修法**：新增 `src/Core/InstallMetadata.cs`，由**新 exe 启动时幂等自愈校准**（`src/Core/*.cs` 通配自动纳入，`-r` 引用集一行不改）。`NeedsSync()` 为纯判定，`Sync()` 只在安装版、键非空、安装目录与 `AppPaths.ExeDir` 归一后一致、`UpdateChecker.Compare(旧版, App.Version) < 0` 时写；只读 / 可写都用 `Registry.CurrentUser.OpenSubKey`，**绝不 `CreateSubKey`**、绝不删除键或值、绝不写 HKLM，只 `SetValue` `DisplayVersion` 与 `EstimatedSize` 两个值；`UninstallKey` 支持 `QIDIAN_UNINSTALL_KEY` 供隔离回归注入，正式运行恒为默认键。`App.Main` 只新增一行 try/catch 调用，其余逻辑一字未动。
+- **选型**：不用 `apply.bat` 的 `reg add`（转义 / 代码页 / 权限耦合，且要改明确不改的 `AutoUpdater.cs`），不改走 setup.exe 静默升级（要动 `Pick`/`Download`/`Extract`/`Apply` 架构）；与 bat 完全解耦、复用安装器本就写 HKCU 的最小权限面。校准只写日志，不进状态栏 / 托盘 / 大卡，本轮**零新增 UI 文案**，`I18n.cs` / `InstallerI18n.cs` / `AutoUpdater.cs` / `src/app.manifest` 与 6 个 `-resource:` 全零改动。
+- **自检**：`SelfTest.PureCase()` 增 9 条 `NeedsSync` 边界纯断言（不碰注册表），`--selftest-pure` **123 / 0 / 0**（v1.25.4 为 114 / 0 / 0）、`--selftest` **176 / 0 / 1**（167 / 0 / 1）；`build.sh` / `build_installer.sh` / `_probe/build_probe.sh` / `build_verify_v1255.sh` / `git diff --check` 全 0；`--selftest-update=dist/QiDian-1.25.4-portable.zip`、`--shot` 退出码 0；`InstallerProbe.cs` 由当前 `Installer.cs`（v1.25.5）重生成并重编 `qidian_setup_probe.exe`。
+- **R10 自愈链路真跑**（`H:/Core/_out/qd1255/08b_r10_final.log`）：隔离键 `…\QiDianStartupManagerR10Probe` 上五场景全 PASS 且退出码全 0 —— 旧版 + 目录一致 `卸载键校准=synced:1.25.4->1.25.5`（`EstimatedSize=1518` 与 exe 体积一致）、再跑 `skip:no-need`、目录不匹配 `skip:no-need`（版本保持 1.25.4）、更高版本 `99.0.0` `skip:no-need`（未被写低）、便携版 `skip:portable`；附加键不存在场景 `skip:no-key` 且未创建键。每一步前后都读正式键并断言完全一致。
+- **翻译与文档**：`A()` 1029 / 去重 key 947 / `_de` 953 / 覆盖 **947 / 947 = 100%**（本轮零新增词条），`SI18n` 109 条，关于页 v1.25.5 段复用 3 条既有七语词条，七语 README 全量审计 **PASS**（只留 v1.25.5 / v1.25.4）；版本号四处一致；`docs/增量复核-v1.25.5.md` 记录根因、选型、改动清单、校准 / 不写条件、回归证据表与真机键零改动声明。
+- **如实标注的未验证链路**：真机端到端升级（`copy /Y` → 新 exe 首次启动 → 正式键校准）因不碰真机安装未实跑，用隔离键注入覆盖同一条代码路径；`highestAvailable` 提权状态下的注册表写入未实跑（运行类验证用仅清单改 `asInvoker` 的验证副本 + trap 恢复并重编正式产物）；`skip:readonly` / `failed:` 分支只做静态审查；Win7 SP1 真机与 `github.com` 下载链路仍受环境限制；七语 40 页灰盒与各专项本轮未全量重跑（未改 UI 布局与文案）。
+
 ## v1.25.4 托盘可自治、更新状态同源与自升级链路复核
 
 按用户四条反馈（托盘加 2~3 个按钮、按钮加宽放状态且点击「检查更新」要有反应、启动时自动检查一次更新、重构安装器后复核自动更新并全量检查测试）一起落地，仍由 **DeepSeek 与 WorkBuddy 共同推进**。改动前快照 `H:/Core/_pre_v1254` 保留，全程不碰真机安装 `D:\Stftware\QiDian`、不写注册表、不新增删除。

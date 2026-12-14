@@ -4,7 +4,7 @@
 
 A single place to manage everything Windows starts automatically. Windows scatters startup locations across the registry Run keys, Startup folders, Task Scheduler logon/boot triggers, and services set to start at boot. QiDian pulls all of them into one list, and adds a **fifth kind of startup: Hosted Startup** — a QiDian-owned daemon that launches your programs in the delay order you choose.
 
-> Version 1.25.4 · Single-file exe · No third-party dependencies · Windows 7 SP1 / 8 / 8.1 / 10 / 11 · Built-in 简体中文 / 繁體中文 / English / 日本語 / 한국어 / Русский / Deutsch
+> Version 1.25.5 · Single-file exe · No third-party dependencies · Windows 7 SP1 / 8 / 8.1 / 10 / 11 · Built-in 简体中文 / 繁體中文 / English / 日本語 / 한국어 / Русский / Deutsch
 
 [![Release](https://img.shields.io/github/v/release/JujuMLQwQ/QiDian-Startup-Manager?color=7C5CFF&label=release)](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/JujuMLQwQ/QiDian-Startup-Manager/total?color=3BA55D&label=downloads)](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/releases)
@@ -54,9 +54,9 @@ A custom-drawn borderless WPF window with light/dark themes switched at runtime 
 
 ## Updates
 
-Current **v1.25.4**: **three new tray entries** (Open data folder / Open system settings / How to use), **a wider 260 DIP menu with a live status column on the Check for updates row** (Checking... / Up to date / New version / Download progress / Check failed), **one update state machine shared by the status bar, title badge, settings card and About card**, **the menu staying open until the check finishes**, **one lightweight status-bar receipt for the silent startup check**, and **a 12-point review of the self-update chain with the silent batch failure now logged and reported**.
+Current **v1.25.5**: **fixed the uninstall metadata going stale after an installed build self-updates** (`copy /Y` swaps only the exe and leaves `DisplayVersion` behind, skewing the installer downgrade guard and same-version reinstall decision), **idempotent self-healing calibration on the next launch of the new exe** (only for installed builds whose directory matches and whose recorded version is older; writes just `DisplayVersion` and `EstimatedSize`, never creates or deletes a key), **HKCU-only scope on the existing uninstall key** (no HKLM writes, no changes to the Run value, shortcuts or other uninstall values), **calibration recorded only in the log, never in the UI** (status bar, tray, cards and all seven-language strings untouched), plus **five isolated real-run scenarios with a before/after comparison proving the production uninstall key was untouched**.
 
-Previous **v1.25.3**: **fixed the installer finish-page buttons** (self-drawn controls now repaint on text change, so "Finish" / "Run now" appear immediately without hovering), **the three sidebar buttons are left-aligned** to match the six source navigation items, and **the tray menu is left-aligned with a tighter indent plus three new entries** (Check for updates / About / Create desktop shortcut, with the check mark moved right).
+Previous **v1.25.4**: **three new tray entries** (Open data folder / Open system settings / How to use), **a wider 260 DIP menu with a live status column on the Check for updates row** (Checking... / Up to date / New version / Download progress / Check failed), **one update state machine shared by the status bar, title badge, settings card and About card**, **the menu staying open until the check finishes**, **one lightweight status-bar receipt for the silent startup check**, and **a 12-point review of the self-update chain with the silent batch failure now logged and reported**.
 
 > This release ran all three layers of self-checks — black-box (real rendering / isolated install, upgrade, repair, uninstall / seven-language probe), white-box (pure-function self-test), and gray-box (real window geometry measurements + multi-page wizard screenshots) — and compared against a source snapshot taken before the changes. See [CHANGELOG.md](CHANGELOG.md).
 
@@ -64,8 +64,8 @@ Previous **v1.25.3**: **fixed the installer finish-page buttons** (self-drawn co
 
 | Version | Main changes |
 | --- | --- |
+| v1.25.5 | R10 fix: idempotent uninstall-key version calibration in InstallMetadata.cs, only two values written and no key created or deleted, 9 pure self-test assertions, five isolated real-run scenarios with the real uninstall key unchanged; build, self-tests and seven-language README audit all pass |
 | v1.25.4 | Three new tray entries and a 260 DIP menu, an eight-state snapshot with a read-only bridge in UpdateState.cs, a live status column with dual-channel refresh, a silent startup receipt, a 12-point self-update review and the R5/R9 fixes; seven languages x 40 pages + both forms + isolated install regression all green |
-| v1.25.3 | Installer self-drawn text repaint fix with an A/B probe, unified RowBtn alignment, two-column left-aligned tray menu with three new entries, bilingual zh/de traymenu probe; seven languages x 40 pages + both forms + isolated install regression all green |
 
 For earlier versions see [CHANGELOG.md](CHANGELOG.md).
 
