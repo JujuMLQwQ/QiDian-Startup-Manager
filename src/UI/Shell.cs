@@ -226,6 +226,7 @@ namespace QiDian
                     _kindFilter = k;
                     _stateFilter = k >= 0 ? _stateByKind[k] : 0;
                     BuildChips();
+                    UpdateSystemEntry();
                     ShowPage(0);
                     ApplyFilter();
                 };
@@ -266,6 +267,19 @@ namespace QiDian
             if (bClear != null) bClear.Click += (s, e) => { if (_list != null) _list.SelectedItems.Clear(); UpdateBatchBar(); };
             var gOn = Find<Button>("BtnGroupOn"); if (gOn != null) gOn.Click += (s, e) => GroupEnable(true);
             var gOff = Find<Button>("BtnGroupOff"); if (gOff != null) gOff.Click += (s, e) => GroupEnable(false);
+            var bEnt = Find<Button>("BtnSysEntry"); if (bEnt != null) bEnt.Click += (s, e) => OpenSystemEntry();
+            var bMore = Find<Button>("BtnBatchMore"); if (bMore != null) bMore.Click += (s, e) => OpenBatchActions();
+            UpdateSystemEntry();
+            // Extended 模式下 WPF 不默认接管 Ctrl+A，这里补上「全选当前筛选结果」
+            if (_list != null) _list.PreviewKeyDown += (s, e) =>
+            {
+                if (e.Key == Key.A && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+                {
+                    try { _list.SelectAll(); } catch { }
+                    e.Handled = true;
+                    UpdateBatchBar();
+                }
+            };
 
             BindStat("StatReg", 0); BindStat("StatFolder", 1); BindStat("StatTask", 2); BindStat("StatHosted", 3);
             BindStat("StatService", 4);
@@ -1499,6 +1513,153 @@ namespace QiDian
             foreach (var x in list) _view.Add(x);
         }
 
+        // ================= 系统设置入口 =================
+        /// <summary>四种系统原生来源对应的 Windows 自带管理界面；起点托管是自家实现，没有系统设置页。
+        /// 传 Version 的重载是纯函数，供白盒自检覆盖各系统版本分支。</summary>
+        internal static string SystemEntryTarget(int kind, System.Version ver)
+        {
+            bool win7 = ver != null && ver.Major == 6 && ver.Minor == 1;
+            bool settingsUri = ver != null && ver.Major >= 10 && ver.Build >= 14393;
+            switch (kind)
+            {
+                // 注册表 Run 没有专属设置页：Win8+ 的任务管理器「启动」页最接近，
+                // Win10 1607+ 起有 ms-settings:startup-apps，Win7 只能走 msconfig。
+                case 0:
+                    if (win7) return "msconfig.exe";
+                    if (settingsUri) return "ms-settings:startup-apps";
+                    return "taskmgr.exe";
+                case 1: return "explorer.exe";          // shell:startup
+                case 2: return "taskschd.msc";
+                case 4: return "services.msc";
+                default: return null;
+            }
+        }
+
+        internal static string SystemEntryTarget(int kind) { return SystemEntryTarget(kind, OsInfo.Ver); }
+
+        internal static string SystemEntryArgs(int kind, System.Version ver)
+        {
+            bool win7 = ver != null && ver.Major == 6 && ver.Minor == 1;
+            bool settingsUri = ver != null && ver.Major >= 10 && ver.Build >= 14393;
+            if (kind == 0 && !win7 && !settingsUri) return "/0 /startup";
+            if (kind == 1) return "shell:startup";
+            return "";
+        }
+
+        internal static string SystemEntryArgs(int kind) { return SystemEntryArgs(kind, OsInfo.Ver); }
+
+        static string SystemEntryLabel(int kind)
+        {
+            switch (kind)
+            {
+                case 0: return "注册表";
+                case 1: return "启动文件夹";
+                case 2: return "任务计划";
+                case 4: return "服务";
+                default: return "";
+            }
+        }
+
+        void UpdateSystemEntry()
+        {
+            var b = Find<Button>("BtnSysEntry");
+            if (b == null) return;
+            string target = SystemEntryTarget(_kindFilter);
+            b.Visibility = target == null ? Visibility.Collapsed : Visibility.Visible;
+            if (target == null) return;
+            b.ToolTip = I18n.T("打开系统设置") + " · " + I18n.T(SystemEntryLabel(_kindFilter)) + " (" + target + ")";
+        }
+
+        void OpenSystemEntry()
+        {
+            string target = SystemEntryTarget(_kindFilter);
+            if (target == null) return;
+            try
+            {
+                // .msc / ms-settings: URI 必须走 shell 关联；不强制 runas，
+                // 已提权时子进程继承高完整性，未提权时改动交由系统 UAC 处理。
+                var psi = new ProcessStartInfo(target, SystemEntryArgs(_kindFilter));
+                psi.UseShellExecute = true;
+                Process.Start(psi);
+                SetStatus(I18n.T("已打开系统设置"));
+            }
+            catch (Exception ex)
+            {
+                AppPaths.Log(ex, "系统设置入口 " + target);
+                ShowMessage(I18n.T("无法打开系统设置"), ex.Message, true);
+            }
+        }
+
+        // ================= 批量扩展动作 =================
+        void OpenBatchActions()
+        {
+            if (_list == null) return;
+            var targets = new List<StartupEntry>();
+            foreach (var o in _list.SelectedItems) { var e = o as StartupEntry; if (e != null) targets.Add(e); }
+            if (targets.Count == 0) return;
+            var act = Dialogs.ShowBatchActions(_win, targets.Count);
+            if (act == null || act.Mode == 0) return;
+            ApplyBatchMeta(targets, act);
+        }
+
+        /// <summary>批量动作只写 entries.json、剪贴板或备份目录，不删除任何启动项、不改服务配置。</summary>
+        void ApplyBatchMeta(List<StartupEntry> targets, Dialogs.BatchAction act)
+        {
+            int ok = 0;
+            var errs = new List<string>();
+            var sb = new StringBuilder();
+            foreach (var e in targets)
+            {
+                try
+                {
+                    switch (act.Mode)
+                    {
+                        case 1: EntryMeta.Save(e.Id, e.Note, e.Tag, e.Locked, act.Value); e.Group = act.Value; break;
+                        case 2: EntryMeta.Save(e.Id, e.Note, act.Value, e.Locked, e.Group); e.Tag = act.Value; break;
+                        case 3: EntryMeta.Save(e.Id, e.Note, e.Tag, true, e.Group); e.Locked = true; break;
+                        case 4: EntryMeta.Save(e.Id, e.Note, e.Tag, false, e.Group); e.Locked = false; break;
+                        case 5: sb.AppendLine(e.Name + "\t" + (e.Command ?? "")); break;
+                        case 6: sb.AppendLine(BatchExportLine(e)); break;
+                    }
+                    ok++;
+                }
+                catch (Exception ex) { AppPaths.Log(ex, "批量操作 " + e.Name); errs.Add(e.Name); }
+            }
+            string result = sb.ToString();
+            if (act.Mode == 5)
+            {
+                try { Clipboard.SetText(result); } catch (Exception ex) { AppPaths.Log(ex, "复制命令"); }
+            }
+            else if (act.Mode == 6)
+            {
+                try
+                {
+                    if (!Directory.Exists(AppPaths.BackupDir)) Directory.CreateDirectory(AppPaths.BackupDir);
+                    string file = System.IO.Path.Combine(AppPaths.BackupDir, "批量清单_" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".txt");
+                    string head = I18n.T("名称") + "\t" + I18n.T("来源") + "\t" + I18n.T("状态") + "\t" + I18n.T("命令");
+                    File.WriteAllText(file, head + "\n" + result, Encoding.UTF8);
+                    SetStatus(I18n.T("已导出备份") + " " + System.IO.Path.GetFileName(file));
+                }
+                catch (Exception ex) { AppPaths.Log(ex, "导出批量清单"); ShowMessage(I18n.T("导出失败"), ex.Message, true); }
+            }
+            if (act.Mode >= 1 && act.Mode <= 4)
+            {
+                ApplyFilter();
+                SyncGroupBox();
+                UpdateBatchBar();
+                SetStatus(I18n.T("已批量修改") + " " + ok + " " + I18n.T("项"));
+            }
+            else if (act.Mode == 5) SetStatus(I18n.T("已复制") + " " + ok + " " + I18n.T("项"));
+            AppPaths.Log("[批量] mode=" + act.Mode + " ok=" + ok + " 失败=" + errs.Count
+                + " 项=" + string.Join(",", targets.Select(x => x.Name).ToArray()));
+            if (errs.Count > 0) ShowMessage(I18n.T("部分失败"), string.Join("\n", errs.ToArray()), true);
+        }
+
+        static string BatchExportLine(StartupEntry e)
+        {
+            return (e.Name ?? "") + "\t" + e.KindText + "\t" + e.StateText + "\t" + (e.Command ?? "");
+        }
+
         // ================= 分组 / 排序 / 批量 =================
         void SyncSortBox()
         {
@@ -1593,6 +1754,25 @@ namespace QiDian
                 SetStatus(locked > 0 ? I18n.T("选中的项都已被保护") : I18n.T("没有需要改的项"));
                 return;
             }
+            // 执行前给一份影响摘要：哪些要动、哪些跳过、跳过的原因分别是什么
+            var workSet = new HashSet<StartupEntry>(work);
+            int skipLocked = 0, skipSvc = 0, skipSame = 0;
+            foreach (var x in targets)
+            {
+                if (workSet.Contains(x)) continue;
+                if (x.Locked && (bulkServices || x.Kind != SourceKind.Service) && x.Disabled == enable) skipLocked++;
+                else if (!bulkServices && x.Kind == SourceKind.Service && !x.Locked && x.Disabled == enable) skipSvc++;
+                else skipSame++;
+            }
+            string summary;
+            try
+            {
+                summary = string.Format(I18n.T("将影响 {0} 项，跳过 {1} 项（已保护 {2}，无需改动 {3}，系统服务 {4}）"),
+                    work.Count, targets.Count - work.Count, skipLocked, skipSame, skipSvc);
+            }
+            catch { summary = I18n.T("批量操作确认") + " " + work.Count; }
+            if (!Dialogs.Confirm(_win, I18n.T("批量操作确认"),
+                summary + "\n" + (enable ? I18n.T("启用") : I18n.T("禁用")))) return;
             var admin = work.FirstOrDefault(x => x.NeedsAdmin);
             if (admin != null && !Priv.CanLocal && !NeedAdmin(admin, enable ? I18n.T("启用") : I18n.T("禁用"))) return;
             foreach (var e in work) e.Busy = true;
@@ -1601,6 +1781,7 @@ namespace QiDian
             {
                 int ok = 0;
                 var errs = new List<string>();
+                var lines = new List<string>();
                 foreach (var e in work)
                 {
                     try
@@ -1614,9 +1795,17 @@ namespace QiDian
                             case SourceKind.Hosted: HostedSource.SetEnabled(e, enable); break;
                         }
                         ok++;
+                        lines.Add("[OK] " + e.Name);
                     }
-                    catch (Exception ex) { AppPaths.Log(ex, "批量切换 " + e.Name); errs.Add(e.Name); }
+                    catch (Exception ex)
+                    {
+                        AppPaths.Log(ex, "批量切换 " + e.Name);
+                        errs.Add(e.Name);
+                        lines.Add("[ERR] " + e.Name + " " + ex.Message);
+                    }
                 }
+                AppPaths.Log("[批量启停] 目标=" + (enable ? "启用" : "禁用")
+                    + " 成功=" + ok + " 失败=" + errs.Count + "\n" + string.Join("\n", lines.ToArray()));
                 Ui(delegate ()
                 {
                     foreach (var e in work) { e.Busy = false; if (!errs.Contains(e.Name)) e.Disabled = !enable; }
@@ -2804,6 +2993,14 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.25.0", new string[]
+            {
+                I18n.T("四种系统来源页新增「打开系统设置」入口：一键进入 Windows 自带的启动应用页、启动文件夹、任务计划程序与服务管理器。"),
+                I18n.T("入口按系统版本分支：Win7 走 msconfig，Win8+ 走任务管理器启动页，Win10 1607+ 走设置里的启动应用页；不强制提权，改动交由系统 UAC 处理。"),
+                I18n.T("批量操作扩展：可批量设置分组 / 标签 / 上锁解锁、复制选中项命令、导出选中项清单，只写本地元数据与备份，不删除启动项。"),
+                I18n.T("批量启停执行前先给出影响摘要并确认，逐项结果写进日志；列表新增 Ctrl+A 全选当前筛选结果。"),
+                I18n.T("GitHub Issues 改用结构化表单：问题、功能、安装、服务与权限、使用问题五类模板，配套标签与文档入口。"),
+            });
             AddLog(host, "v1.24.0", new string[]
             {
                 I18n.T("新增服务保护总开关：默认开启，关闭时需通过风险警告与当前界面语言的逐字输入验证，七语各自独立短语且禁止粘贴。"),

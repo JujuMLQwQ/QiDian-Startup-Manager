@@ -283,6 +283,56 @@ namespace QiDian
             return d.Show();
         }
 
+        /// <summary>批量扩展动作的选择结果。0 取消 / 1 分组 / 2 标签 / 3 上锁 / 4 解锁 / 5 复制命令 / 6 导出清单。</summary>
+        public sealed class BatchAction
+        {
+            public int Mode;
+            public string Value = "";
+        }
+
+        /// <summary>批量条上的「批量操作」对话框：只收集动作与参数，实际写入由 Shell 完成。</summary>
+        public static BatchAction ShowBatchActions(Window owner, int count)
+        {
+            var d = new Dlg(owner, I18n.T("批量操作"), 470, 420, true);
+            d.Body.Children.Add(Lbl(I18n.T("已选") + " " + count + " " + I18n.T("项"), 12, Theme.TextSub, false));
+            d.Gap(4);
+            d.Section(I18n.T("选择操作"));
+            string[] labels = {
+                I18n.T("设置分组"), I18n.T("设置标签"), I18n.T("上锁"), I18n.T("解锁"),
+                I18n.T("复制选中项命令"), I18n.T("导出选中项清单") };
+            var radios = new RadioButton[labels.Length];
+            for (int i = 0; i < labels.Length; i++)
+            {
+                var rb = new RadioButton();
+                rb.GroupName = "batchact";
+                rb.Content = labels[i];
+                rb.Foreground = Theme.TextSub;
+                rb.FontSize = 12.5;
+                rb.FontFamily = Theme.FontUI;
+                rb.Margin = new Thickness(2, 5, 0, 5);
+                rb.IsChecked = i == 0;
+                d.Add(rb);
+                radios[i] = rb;
+            }
+            var val = d.Input(I18n.T("分组或标签名"), "", "");
+            var hint = Lbl(I18n.T("留空表示清除"), 11, Theme.TextMuted, false);
+            hint.Margin = new Thickness(2, 4, 0, 0);
+            d.Add(hint);
+            var act = new BatchAction();
+            var bOk = Btn(I18n.T("确定"), () =>
+            {
+                int mode = 0;
+                for (int i = 0; i < radios.Length; i++) if (radios[i].IsChecked == true) { mode = i + 1; break; }
+                act.Mode = mode;
+                act.Value = (val.Text ?? "").Trim();
+                d.Result = true; d.W.Close();
+            }, 0);
+            var bNo = Btn(I18n.T("取消"), () => { d.Result = false; d.W.Close(); }, 1);
+            d.Bar.Children.Add(bNo); d.Bar.Children.Add(bOk);
+            if (!d.Show()) return null;
+            return act.Mode == 0 ? null : act;
+        }
+
         // ================= 详情 =================
         public static void ShowDetails(Window owner, StartupEntry e)
         {

@@ -1,0 +1,88 @@
+name: "🔑 服务与权限"
+description: "系统服务、服务保护开关、提权代理相关的问题与风险反馈"
+title: "[服务/权限] "
+labels: ["service"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## ⚠️ 请先读
+        这一区涉及系统服务与提权链路。启点的工程边界是：不删除服务、不改 ImagePath、不执行 sc.exe，
+        只对启动类型（自动 / 手动 / 禁用）与运行态做白名单内的操作。提交前请勿在真机上运行来自 issue 的建议命令。
+
+  - type: input
+    id: version
+    attributes:
+      label: "📦 启点版本"
+      placeholder: "v1.25.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: protection
+    attributes:
+      label: "🛡️ 服务保护开关"
+      description: "设置页最下方的「服务保护」，关闭需要逐字输入验证"
+      options:
+        - 开启（默认）
+        - 已关闭并通过验证
+        - 不确定
+    validations:
+      required: true
+
+  - type: dropdown
+    id: broker
+    attributes:
+      label: "🔌 提权代理状态"
+      options:
+        - 已启用（管理员权限）
+        - 普通权限，未启用
+        - 不确定
+    validations:
+      required: true
+
+  - type: input
+    id: svcname
+    attributes:
+      label: "🏷️ 涉及的服务名"
+      description: "服务页显示的内部名称（不是显示名），例如 RpcSs"
+      placeholder: "例如 RpcSs；不涉及具体服务填「无」"
+
+  - type: dropdown
+    id: starttype
+    attributes:
+      label: "⚙️ 启动类型"
+      options:
+        - 自动（2）
+        - 自动延迟
+        - 手动（3）
+        - 触发启动
+        - 禁用（4）
+        - 不确定
+    validations:
+      required: true
+
+  - type: textarea
+    id: what
+    attributes:
+      label: "🤔 发生了什么？"
+      placeholder: "例如：关闭保护后，关键服务仍显示为已保护，批量操作仍然跳过"
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: "📋 日志"
+      description: "「关于 → 查看日志」；涉及提权代理时请一并附上代理返回的错误"
+      render: shell
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: "✅ 检查清单"
+      options:
+        - label: "我理解服务操作可能造成系统功能失效，且启点无法自动还原"
+          required: true
+        - label: "我已提供开关状态与提权代理状态"
+          required: true

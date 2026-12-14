@@ -4,6 +4,22 @@
 
 ---
 
+## v1.25.0 系统设置入口、批量扩展与 GitHub Issues 组件化
+
+按用户「4 个系统方式都增加入口，快捷打开系统设置界面」「批量能力再补一补」「参考 qq-chat-exporter 的 issues 做一个」三点反馈收口，仍由 **DeepSeek 与 WorkBuddy 共同推进**。改动前快照 `H:/Core/_pre_v1250` 保留。
+
+- **四种系统来源的系统设置入口**：筛选行右侧新增一个 `BtnSysEntry` 按钮，只在注册表 / 启动文件夹 / 任务计划 / 服务四个系统原生来源页出现（`_kindFilter` 驱动 `UpdateSystemEntry()`），文案固定为「打开系统设置」、ToolTip 动态显示对应来源与目标，避免七语长译撑爆筛选行。起点托管是自家实现、没有系统设置页，按讨论结论不加。
+- **按系统版本分支**：`SystemEntryTarget()` / `SystemEntryArgs()` 用 `OsInfo.IsWin7` / `IsWin8` / `IsWin10 + Build >= 14393` 分支 —— Win7 → `msconfig.exe`；Win8 / 8.1 及早版本 Win10 → `taskmgr.exe /0 /startup`；Win10 1607+ → `ms-settings:startup-apps`；启动文件夹 → `explorer.exe shell:startup`；任务计划 → `taskschd.msc`；服务 → `services.msc`。一律 `UseShellExecute = true`（`.msc` / `ms-settings:` 需 shell 关联），**不强制 `runas`**：已提权时子进程继承高完整性，未提权时改动交由系统 UAC。注册表页入口只负责打开界面，不做「自动选中某项」（mmc 无可靠参数），单项级定位沿用原有 `regedit` / `explorer /select,`。
+- **批量扩展动作**：批量条新增「批量操作」按钮 → `Dialogs.ShowBatchActions()` 收集动作，`Shell.ApplyBatchMeta()` 执行。支持批量设置分组 / 标签、上锁 / 解锁（只写 `entries.json`）、复制选中项命令（剪贴板）、导出选中项清单（`QiDianData/备份/批量清单_*.txt`）。全部为本地可逆或只读动作，**不含删除、不含批量转换启动方式**（转换会摘掉原位置，落在删除类边界内），也不改服务配置。
+- **批量启停影响摘要与逐项结果**：`ApplyBatch()` 执行前用 `Dialogs.Confirm` 给出「将影响 N 项、跳过 M 项及原因（已保护 / 无需改动 / 系统服务）」，确认后才动手；`Task.Run` 内逐项记 `[OK]` / `[ERR]` 并写一条汇总日志。列表补 `PreviewKeyDown` 的 Ctrl+A 全选（`Extended` 模式下 WPF 默认不接管）。
+- **GitHub Issues 组件化**：参考 `shuakami/qq-chat-exporter/issues` 的做法，新增 `.github/ISSUE_TEMPLATE/` 下 `config.yml`（`blank_issues_enabled: false` + 5 条文档 / 发布页 / 计划的 `contact_links`）与 5 份 Issue Forms：`bug_report` / `feature_request` / `install_issue` / `service_issue` / `question`，标题前缀统一 `[BUG]` / `[功能]` / `[安装]` / `[服务/权限]` / `[问题]`。表单按启点自身语义重写（启点版本、系统版本、使用形态、启动来源、权限状态、服务保护开关、提权代理、安装阶段与静默参数等），不是照抄参考仓库。仓库补齐 `feature-request` / `installation` / `service` / `needs-info` / `In progress` / `pinned` / `verified` / `win7-needed` 八个标签。
+- **七语与文档**：新增 22 条主词条（含 5 条关于页更新日志）与对应德语真译，繁中由字表自动转换；七语 README、内置说明书、兼容性说明、发展计划、card.svg、pack.ps1、release.json 同步。
+- **回归**：白盒 `--selftest-pure` 91/0/0（新增 8 项入口版本分支断言）、正式产物提权黑盒 `--selftest` 147/0/0；翻译审计 `A()` 987 / 去重 905 / `_de` 911 / 覆盖 905/905；七语 40 页 `CLIPSUM`/`ALIGNSUM` 全绿；新增 `sysentry` 控件专项 12/12 PASS；`geom` 独立重跑 3 次 16/16、`traystrict` 3/3（首轮的 1 项 FAIL 与 1 轮 INCONCLUSIVE 均为外部光标干扰，如实标注）；双形态各 91/0/0 + `--shot` 退出码 0；隔离安装 / 卸载全 0。
+
+沿用 v1.17.0 起的已知限制：Win7 SP1 真机验证待环境（本版 Win7 分支仅做代码级版本判断，无真机）；VirusTotal 查毒经确认取消。
+
+---
+
 ## v1.24.0 服务保护总开关、七语验证与安装器对齐修复
 
 - **服务保护总开关**：`Settings.ServiceProtection` 默认开启。设置页新增开关，**关闭时**弹出风险警告与逐字输入验证：`I18n.ProtectionPhrases` 提供七语各自独立短语（简体 / 繁体用「了解 / 瞭解」区分），按当前界面语言取用，严格 `StringComparison.Ordinal` 匹配、禁止粘贴（`DataObject.AddPastingHandler` + 拦截 Ctrl+V / Shift+Insert），不匹配则窗口不关闭、开关回弹为开启。

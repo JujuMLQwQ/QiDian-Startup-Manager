@@ -1,0 +1,61 @@
+name: "💡 功能建议"
+description: "想让启点多一点专业能力？把场景说清楚就好"
+title: "[功能] "
+labels: ["feature-request"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## 👋 先谢谢你
+        提之前可以扫一眼 [发展计划](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/blob/main/docs/%E5%8F%91%E5%B1%95%E8%AE%A1%E5%88%92.md)，避免和已排期的内容重复。
+
+  - type: textarea
+    id: scenario
+    attributes:
+      label: "🎯 你遇到的场景"
+      description: "什么情况下会用到这个功能？现在是怎么绕过去的？"
+      placeholder: "例如：装机时要一次性关掉十几条启动项，只能一条条点"
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: "✨ 期望的做法"
+      placeholder: "描述你希望看到的交互或结果，不必写实现方案"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: "🧭 主要涉及"
+      options:
+        - 列表与批量操作
+        - 注册表 / 启动文件夹
+        - 任务计划
+        - 起点托管
+        - 服务与权限
+        - 安装器 / 发版
+        - 多语言与文档
+        - 其他
+    validations:
+      required: true
+
+  - type: dropdown
+    id: risk
+    attributes:
+      label: "⚠️ 是否涉及系统级改动"
+      description: "涉及注册表 HKLM、系统服务、提权代理的建议会先做独立评估"
+      options:
+        - 否，纯界面 / 本地数据
+        - 是，涉及注册表或系统服务
+        - 不确定
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: "🔁 考虑过的替代方案"
+      placeholder: "有没有现成的系统工具或启点已有功能能部分满足？"

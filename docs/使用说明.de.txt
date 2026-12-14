@@ -1,4 +1,4 @@
-QiDian Start-Manager - Benutzerhandbuch (v1.24.0)
+QiDian Start-Manager - Benutzerhandbuch (v1.25.0)
 =====================================
 Dieses Handbuch ist in die App integriert: Über -> Benutzerhandbuch. Eine
 separate Textdatei wird nicht mehr mitgeliefert.
@@ -112,6 +112,14 @@ Sortieren: Quelle+Name / Name / Startauswirkung / Status.
 Suche: das Feld oben filtert in Echtzeit nach Name, Befehl, Herausgeber und Ort.
 Stapel: mehrere Zeilen markieren zeigt die Stapelleiste für alle aktivieren /
         alle deaktivieren / Auswahl aufheben.
+Systemeinstellungen: auf den Seiten „Registrierung" / „Autostart-Ordner" /
+                     „Aufgabenplanung" / „Dienste" öffnet die Schaltfläche in der
+                     Filterzeile die passende Windows-Verwaltung (msconfig unter Win7,
+                     Registerkarte „Autostart" ab Win8, „Start-Apps" ab Win10 1607).
+Sammelaktionen: darüber lassen sich Gruppe / Tag setzen, Einträge sperren oder
+                entsperren, Befehle kopieren und eine Liste exportieren; vor dem
+                massiven Umschalten erscheint eine Übersicht, Strg+A wählt alle
+                Einträge des aktuellen Filters aus.
 Kontextmenü: Befehl kopieren, Speicherort öffnen, Details anzeigen; erweiterte
              Einträge lassen sich in den Einstellungen abschalten.
 

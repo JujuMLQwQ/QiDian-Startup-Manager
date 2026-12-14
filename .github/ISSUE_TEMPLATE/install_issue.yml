@@ -1,0 +1,81 @@
+name: "📦 安装与卸载"
+description: "安装器、静默安装、升级重装或卸载出问题时用这个"
+title: "[安装] "
+labels: ["installation"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## 👋 开始前
+        - [ ] 确认用的是 [最新 Release](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/releases/latest) 的 setup.exe
+        - [ ] 安装版与便携版是两种形态，别把便携版的问题归到安装器
+
+  - type: input
+    id: version
+    attributes:
+      label: "📦 安装包版本"
+      placeholder: "v1.25.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: stage
+    attributes:
+      label: "🧭 出问题的阶段"
+      options:
+        - 第一页（模式选择 / 同版本重装 / 防降级）
+        - 第二页（选项与安装语言）
+        - 第三页（目录与校验）
+        - 安装过程
+        - 完成页与「安装完成后启动」
+        - 卸载
+        - 静默安装（--silent）
+    validations:
+      required: true
+
+  - type: input
+    id: installed
+    attributes:
+      label: "🔖 当前已安装版本"
+      description: "同版本重装与防降级逻辑会读卸载键里的 DisplayVersion"
+      placeholder: "例如 1.24.0；全新安装填「无」"
+    validations:
+      required: true
+
+  - type: input
+    id: dir
+    attributes:
+      label: "📁 安装目录"
+      placeholder: "例如 D:\\Stftware\\QiDian（可脱敏）"
+
+  - type: textarea
+    id: args
+    attributes:
+      label: "⌨️ 使用过的命令行参数"
+      description: "例如 --silent --ui-lang=de-DE --step=1 --launch --force-dir"
+      render: shell
+      placeholder: "没有就填「无」"
+
+  - type: textarea
+    id: what
+    attributes:
+      label: "🤔 发生了什么？"
+      placeholder: "例如：已装 1.24.0 时点「升级」仍写着升级到 v1.24.0"
+    validations:
+      required: true
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: "📸 截图"
+      description: "安装器可用 --step=<n> --shot=<png> 逐页截图，直接拖到这里"
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: "✅ 检查清单"
+      options:
+        - label: "我已确认下载的是 setup.exe 而不是 portable.zip"
+          required: true
+        - label: "我已提供出错阶段与已安装版本"
+          required: true

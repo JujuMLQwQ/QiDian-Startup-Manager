@@ -1,0 +1,17 @@
+blank_issues_enabled: false
+contact_links:
+  - name: "📖 使用说明（七语）"
+    url: https://github.com/JujuMLQwQ/QiDian-Startup-Manager#readme
+    about: "先看 README；程序内「关于 → 使用说明」还有七语完整手册"
+  - name: "🧩 兼容性说明"
+    url: https://github.com/JujuMLQwQ/QiDian-Startup-Manager/blob/main/docs/%E5%85%BC%E5%AE%B9%E6%80%A7%E8%AF%B4%E6%98%8E.md
+    about: "支持的系统版本、权限模型与 Win7 SP1 兼容边界"
+  - name: "📦 下载最新版"
+    url: https://github.com/JujuMLQwQ/QiDian-Startup-Manager/releases/latest
+    about: "反馈前请确认已升级到最新版；便携版与安装版都在 Release 资产里"
+  - name: "📜 完整更新历史"
+    url: https://github.com/JujuMLQwQ/QiDian-Startup-Manager/blob/main/CHANGELOG.md
+    about: "按版本查某次改动是不是已经修过"
+  - name: "🗺️ 发展计划"
+    url: https://github.com/JujuMLQwQ/QiDian-Startup-Manager/blob/main/docs/%E5%8F%91%E5%B1%95%E8%AE%A1%E5%88%92.md
+    about: "看看想提的功能是不是已经在计划里"

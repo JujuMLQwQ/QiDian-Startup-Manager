@@ -140,6 +140,25 @@ namespace QiDian
                 return;
             }
 
+            if (args.Length > 3 && args[3] == "sysentry")
+            {
+                var se = new DispatcherTimer();
+                se.Interval = TimeSpan.FromMilliseconds(300);
+                se.Tick += (s, e) =>
+                {
+                    se.Stop();
+                    SysEntryCheck();
+                    Console.WriteLine("SYSENTRYDONE");
+                    try { _win.Close(); } catch { }
+                    app.Shutdown();
+                    Environment.Exit(_seFail == 0 ? 0 : 1);
+                };
+                se.Start();
+                app.Run();
+                Console.WriteLine("EXIT");
+                return;
+            }
+
             _names.Add("list"); _acts.Add(() => { });
             _names.Add("list_end"); _acts.Add(ScrollEnd);
             // 托管来源单独抓一张：用户报过这一页的分类按钮和别处不一样
@@ -322,6 +341,44 @@ namespace QiDian
             if (sv == null) { Console.WriteLine("  NO-SCROLLVIEWER"); return; }
             sv.ScrollToEnd();
             Console.WriteLine("  scrolled extent=" + sv.ExtentHeight + " viewport=" + sv.ViewportHeight + " offset=" + sv.VerticalOffset + " canScroll=" + sv.CanContentScroll);
+        }
+
+        // ================= 系统设置入口与批量操作专项（v1.25.0）=================
+        static int _sePass, _seFail;
+        static void Se(bool ok, string what, string detail)
+        {
+            if (ok) { _sePass++; Console.WriteLine("SYSENTRY [PASS] " + what + "  " + detail); }
+            else { _seFail++; Console.WriteLine("SYSENTRY [FAIL] " + what + "  " + detail); }
+        }
+
+        /// <summary>逐页切换来源，检查入口按钮可见性与 ToolTip 目标；不真的启动外部系统进程。</summary>
+        static void SysEntryCheck()
+        {
+            var b = _win.FindName("BtnSysEntry") as Button;
+            var more = _win.FindName("BtnBatchMore") as Button;
+            Se(b != null, "筛选行存在系统设置入口按钮", b == null ? "missing" : Convert.ToString(b.Content));
+            Se(more != null, "批量条存在批量操作按钮", more == null ? "missing" : Convert.ToString(more.Content));
+            string[] navs = { "NavAll", "NavReg", "NavFolder", "NavTask", "NavHosted", "NavService" };
+            bool[] expect = { false, true, true, true, false, true };
+            string[] targets = { "", "ms-settings:startup-apps|taskmgr.exe|msconfig.exe", "explorer.exe", "taskschd.msc", "", "services.msc" };
+            for (int i = 0; i < navs.Length; i++)
+            {
+                var rb = _win.FindName(navs[i]) as RadioButton;
+                if (rb == null) { Se(false, navs[i] + " 导航项存在", "missing"); continue; }
+                rb.IsChecked = true;
+                _win.UpdateLayout();
+                bool vis = b != null && b.Visibility == Visibility.Visible;
+                Se(vis == expect[i], navs[i] + " 入口可见性", "visible=" + vis + " expect=" + expect[i]);
+                if (expect[i] && b != null)
+                {
+                    string tip = b.ToolTip == null ? "" : b.ToolTip.ToString();
+                    bool hit = false;
+                    foreach (var t in targets[i].Split('|'))
+                        if (t.Length > 0 && tip.IndexOf(t, StringComparison.Ordinal) >= 0) hit = true;
+                    Se(hit, navs[i] + " ToolTip 指向正确目标", tip);
+                }
+            }
+            Console.WriteLine("SYSENTRYSUM pass=" + _sePass + " fail=" + _seFail);
         }
 
         // ================= 灰盒几何自检（geom 模式）=================

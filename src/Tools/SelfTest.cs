@@ -115,6 +115,21 @@ namespace QiDian
             Check(svcEntry.KindText == I18n.T("服务"), "服务分类有独立类型文本", "KindText 未分流 Service");
             Check(object.ReferenceEquals(svcEntry.KindBrush, Theme.Accent4), "服务分类使用第五种分类色", "KindBrush 未指向 Accent4");
 
+            // v1.25.0 系统设置入口：纯函数覆盖 Win7 / Win8+ / Win10 1607+ 三条分支
+            var v7 = new Version(6, 1, 7601);
+            var v8 = new Version(6, 2, 9200);
+            var v10 = new Version(10, 0, 10240);
+            var v1607 = new Version(10, 0, 14393);
+            Check(Shell.SystemEntryTarget(0, v7) == "msconfig.exe", "Win7 注册表入口走 msconfig", "Win7 分支未命中");
+            Check(Shell.SystemEntryTarget(0, v8) == "taskmgr.exe" && Shell.SystemEntryArgs(0, v8) == "/0 /startup", "Win8 注册表入口走任务管理器启动页", "Win8 分支或参数不对");
+            Check(Shell.SystemEntryTarget(0, v10) == "taskmgr.exe", "早期 Win10 仍走任务管理器启动页", "Build 号阈值判错");
+            Check(Shell.SystemEntryTarget(0, v1607) == "ms-settings:startup-apps" && Shell.SystemEntryArgs(0, v1607) == "", "Win10 1607+ 走设置里的启动应用页", "设置页分支或参数不对");
+            Check(Shell.SystemEntryTarget(1, v1607) == "explorer.exe" && Shell.SystemEntryArgs(1, v1607) == "shell:startup", "启动文件夹入口指向 shell:startup", "启动文件夹参数不对");
+            Check(Shell.SystemEntryTarget(2, v7) == "taskschd.msc" && Shell.SystemEntryTarget(4, v7) == "services.msc", "任务计划与服务入口 Win7 也可用", "Win7 下缺少 msc 入口");
+            Check(Shell.SystemEntryTarget(3, v1607) == null && Shell.SystemEntryTarget(-1, v1607) == null, "起点托管与总览页没有系统设置入口", "不该出现的入口被放行");
+            Check(Shell.SystemEntryArgs(2, v1607) == "" && Shell.SystemEntryArgs(4, v1607) == "", "msc 入口不带额外参数", "msc 入口被拼了参数");
+            Line("OSVersion=" + OsInfo.Ver + " 当前注册表入口=" + Shell.SystemEntryTarget(0) + " 参数=" + Shell.SystemEntryArgs(0));
+
             // v1.15.0 服务深化：全为纯内存计算，不读注册表、不碰真实服务
             Check(ServiceInfo.HasUnquotedPathRisk(@"C:\Program Files\foo\a.exe"), "识别未加引号且含空格的服务路径", "Unquoted Service Path 形态没认出来");
             Check(!ServiceInfo.HasUnquotedPathRisk("\"C:\\Program Files\\foo\\a.exe\""), "加了引号的服务路径不算风险", "已加引号却被误报");

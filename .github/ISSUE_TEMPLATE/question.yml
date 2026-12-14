@@ -1,0 +1,54 @@
+name: "❓ 使用问题"
+description: "不确定怎么用、某个开关是什么意思，来这里问"
+title: "[问题] "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## 👋 提问前
+        程序内「关于 → 使用说明」有七语完整手册；[README](https://github.com/JujuMLQwQ/QiDian-Startup-Manager#readme)
+        也列了主要功能。确认不是已有文档里写过的内容再来提问。
+
+  - type: input
+    id: version
+    attributes:
+      label: "📦 启点版本"
+      placeholder: "v1.25.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: "🧭 想问的是"
+      options:
+        - 启动来源的区别（注册表 / 文件夹 / 任务 / 托管 / 服务）
+        - 启用、禁用与删除的区别
+        - 服务保护与提权代理
+        - 安装、升级与卸载
+        - 多语言、主题与托盘
+        - 数据目录、日志与备份
+        - 其他
+    validations:
+      required: true
+
+  - type: textarea
+    id: what
+    attributes:
+      label: "💬 你想做什么？"
+      placeholder: "例如：想让某个程序只在插上电源时启动，不知道该用哪种方式"
+    validations:
+      required: true
+
+  - type: textarea
+    id: tried
+    attributes:
+      label: "🔁 已经试过什么"
+      placeholder: "试过哪些开关或文档里的做法，结果如何？"
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: "📸 截图"
+      description: "有界面疑问时贴一张图会快很多"

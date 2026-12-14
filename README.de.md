@@ -4,7 +4,7 @@
 
 Ein einziger Ort für alles, was Windows automatisch startet. Windows verteilt die Startpositionen auf die Run-Schlüssel der Registrierung, die Autostart-Ordner, die Anmelde- und Starttrigger der Aufgabenplanung sowie die automatisch startenden Windows-Dienste. Qidian führt sie alle in einer Liste zusammen und ergänzt eine **fünfte Startquelle: gehosteter Start** – ein eigener Hintergrunddienst von Qidian startet Ihre Programme in der von Ihnen festgelegten Reihenfolge mit Verzögerungen.
 
-> Version 1.24.0 · Einzelne exe-Datei · Keine Fremdabhängigkeiten · Windows 7 SP1 / 8 / 8.1 / 10 / 11 · Eingebaut: 简体中文 / 繁體中文 / English / 日本語 / 한국어 / Русский / Deutsch
+> Version 1.25.0 · Einzelne exe-Datei · Keine Fremdabhängigkeiten · Windows 7 SP1 / 8 / 8.1 / 10 / 11 · Eingebaut: 简体中文 / 繁體中文 / English / 日本語 / 한국어 / Русский / Deutsch
 
 [![Release](https://img.shields.io/github/v/release/JujuMLQwQ/QiDian-Startup-Manager?color=7C5CFF&label=release)](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/JujuMLQwQ/QiDian-Startup-Manager/total?color=3BA55D&label=downloads)](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/releases)
@@ -54,9 +54,9 @@ Ein selbst gezeichnetes rahmenloses WPF-Fenster mit hellem und dunklem Design, u
 
 ## Aktualisierungen
 
-Aktuell **v1.24.0**: **Hauptschalter für den Dienstschutz** (standardmäßig aktiv; zum Deaktivieren sind eine Risikowarnung und die wortgetreue Eingabe eines Textes in der aktuellen Oberflächensprache nötig — sieben eigenständige Phrasen, Einfügen gesperrt), **geometrisch zentrierter selbst gezeichneter Text** (behebt 1–4 px Versatz nach oben in Dropdowns, Schaltern, Karten und Titelleiste), **die Option „App nach der Installation starten" funktioniert jetzt**, **bei gleicher Version heißt es „Neu installieren", bei einer neueren Version ist der erste Eintrag ausgegraut**; der Schutzstatus wird jeder Anfrage an den Broker mitgegeben.
+Aktuell **v1.25.0**: **«Systemeinstellungen öffnen» auf allen vier Systemquellen-Seiten** (ein Klick öffnet Start-Apps / Autostart-Ordner / Aufgabenplanung / Dienste, mit verzweigten Befehlen für Win7 / Win8+ / Win10 1607+), **erweiterte Sammelaktionen** (Gruppe / Tag / Sperren / Befehle kopieren / Liste exportieren – nur lokale Metadaten), **Wirkungsübersicht vor Sammelaktionen und Strg+A** sowie **strukturierte GitHub-Issue-Formulare mit passenden Labels**.
 
-Vorherige **v1.23.0**: **alle 867 deutschen Einträge vollständig übersetzt** (Abdeckung 100 %, englischer Rückfall entfernt), **vollständige eingebaute Handbücher für alle sieben Sprachen** (vier neue: Japanisch / Koreanisch / Russisch / Deutsch), **selbst gezeichnete dunkle Dropdowns im Installationsprogramm** (abgerundeter Rahmen, eigener Dreieckspfeil und aufgeklappte Liste statt des weißen Systemquadrats) sowie die Bereinigung chinesischer Reste in den japanischen / koreanischen / russischen Einträgen und in den deutschen Übersetzungen.
+Vorherige **v1.24.0**: **Hauptschalter für den Dienstschutz** (standardmäßig aktiv; zum Deaktivieren sind eine Risikowarnung und die wortgetreue Eingabe eines Textes in der aktuellen Oberflächensprache nötig — sieben eigenständige Phrasen, Einfügen gesperrt), **geometrisch zentrierter selbst gezeichneter Text** (behebt 1–4 px Versatz nach oben in Dropdowns, Schaltern, Karten und Titelleiste), **die Option „App nach der Installation starten" funktioniert jetzt**, **bei gleicher Version heißt es „Neu installieren", bei einer neueren Version ist der erste Eintrag ausgegraut**; der Schutzstatus wird jeder Anfrage an den Broker mitgegeben.
 
 > Diese Ausgabe hat alle drei Ebenen der Selbstprüfung einmal durchlaufen – Black-Box (echtes Rendern / isoliertes Installieren, Aktualisieren, Reparieren, Deinstallieren / Sieben-Sprachen-Sonde), White-Box (Selbsttest reiner Funktionen) und Gray-Box (Vermessung der echten Fenstergeometrie + Screenshots mehrerer Assistentenseiten) – und wurde mit einem vor den Änderungen angefertigten Quelltext-Snapshot verglichen. Einzelheiten in [CHANGELOG.md](CHANGELOG.md).
 
@@ -64,8 +64,8 @@ Vorherige **v1.23.0**: **alle 867 deutschen Einträge vollständig übersetzt** 
 
 | Version | Wesentliche Änderungen |
 | --- | --- |
+| v1.25.0 | Systemeinstellungs-Einstiege für vier Quellen mit OS-Verzweigung, Sammelaktionen für Metadaten mit Wirkungsübersicht, Strg+A, fünf strukturierte GitHub-Issue-Vorlagen und Labels; sieben Sprachen × 40 Seiten + beide Formen + isolierte Installationsregression vollständig grün |
 | v1.24.0 | Dienstschutz-Schalter mit Bestätigungseingabe in sieben Sprachen, geometrisch zentrierter Installer-Text, reparierte Autostart-Option, Neuinstallation gleicher Version und Downgrade-Sperre; sieben Sprachen × 40 Seiten + beide Formen + isolierte Installationsregression vollständig grün |
-| v1.23.0 | Alle 867 deutschen Einträge übersetzt, eingebaute Handbücher auf Japanisch / Koreanisch / Russisch / Deutsch, vollständig selbst gezeichnete Dropdowns des Installationsprogramms, Bereinigung chinesischer Reste und Korrektur mehrzeiliger Einträge; sieben Sprachen × 40 Seiten + 16 Gray-Box-Prüfungen + beide Paketformen vollständig grün |
 
 Frühere Änderungen siehe [CHANGELOG.md](CHANGELOG.md).
 

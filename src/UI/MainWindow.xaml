@@ -812,6 +812,9 @@
                              VerticalAlignment="Center" Margin="8,0,0,0"/>
                 </WrapPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                  <!-- 系统设置入口：只在四种系统原生来源页出现，命令与提示随来源切换 -->
+                  <Button x:Name="BtnSysEntry" Style="{StaticResource RowBtn}" Height="30" Content="打开系统设置"
+                          Margin="0,0,8,0" Padding="10,4" FontSize="11.5" Visibility="Collapsed"/>
                   <ComboBox x:Name="GroupBox" Style="{StaticResource ComboStyle}" Width="152" Height="30"/>
                   <ComboBox x:Name="SortBox" Style="{StaticResource ComboStyle}" Width="152" Height="30" Margin="8,0,0,0"/>
                 </StackPanel>
@@ -827,6 +830,7 @@
                   <Button x:Name="BtnBatchOn" Style="{StaticResource RowBtn}" Content="全部启用" Margin="10,0,0,0" Padding="10,4" FontSize="11.5"/>
                   <Button x:Name="BtnBatchOff" Style="{StaticResource RowBtn}" Content="全部禁用" Margin="6,0,0,0" Padding="10,4" FontSize="11.5"/>
                   <Button x:Name="BtnBatchClear" Style="{StaticResource RowBtn}" Content="取消选择" Margin="6,0,0,0" Padding="10,4" FontSize="11.5"/>
+                  <Button x:Name="BtnBatchMore" Style="{StaticResource RowBtn}" Content="批量操作" Margin="6,0,0,0" Padding="10,4" FontSize="11.5"/>
                   <Button x:Name="BtnGroupOn" Style="{StaticResource RowBtn}" Content="启用整组" Margin="10,0,0,0" Padding="10,4" FontSize="11.5" Visibility="Collapsed"/>
                   <Button x:Name="BtnGroupOff" Style="{StaticResource RowBtn}" Content="禁用整组" Margin="6,0,0,0" Padding="10,4" FontSize="11.5" Visibility="Collapsed"/>
                 </StackPanel>
