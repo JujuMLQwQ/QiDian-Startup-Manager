@@ -1231,6 +1231,22 @@ namespace QiDian
             A("更新包解析失败", "Failed to parse the update package", "更新パッケージの解析に失敗しました", "업데이트 패키지 분석에 실패했습니다", "Не удалось разобрать пакет обновления");
             A("更新包里的主程序不可用", "Main program in the update package is unusable", "更新パッケージのメインプログラムが使用できません", "업데이트 패키지의 주 프로그램을 사용할 수 없습니다", "Основная программа в пакете обновления непригодна");
             A("无法启动升级脚本", "Cannot start the upgrade script", "アップグレードスクリプトを起動できません", "업그레이드 스크립트를 시작할 수 없습니다", "Не удаётся запустить сценарий обновления");
+            // v1.25.7 关于页新增 3 条：七语真译成对（简体 / English / 日本語 / 한국어 / Русский / _twWords 繁中 / _de 德译）
+            A("安装器第一页的安装目录改为镜像第二页真正使用的目录，预置或浏览改目录、返回概览时都不再显示过期路径；标题也改成中性的「安装状态」。",
+              "The installer's first page now mirrors the folder actually used on the second page, so a preset or browsed folder and returning to the overview never show a stale path; the caption is now the neutral \"Installation status\".",
+              "インストーラー 1 ページ目のインストール先は 2 ページ目で実際に使うフォルダーを映すようになり、事前指定・参照で変更した場合や概要に戻った場合も古いパスが残りません。見出しも中立的な「インストール状態」になりました。",
+              "설치 관리자 첫 페이지의 설치 폴더는 두 번째 페이지에서 실제로 쓰는 폴더를 그대로 보여 줍니다. 미리 지정하거나 찾아보기로 바꾼 뒤 개요로 돌아와도 이전 경로가 남지 않으며, 제목도 중립적인 '설치 상태'로 바뀌었습니다.",
+              "На первой странице установщика теперь показана папка, которая реально используется на второй: предустановленный или выбранный через «Обзор» путь и возврат к обзору больше не оставляют устаревший путь; заголовок стал нейтральным — «Состояние установки».");
+            A("标题栏关闭按钮的悬停圆角背景与 ✕ 图标重新按同一矩形居中；第二页语言标签不再压到下拉框，长路径与长文案用省略号收尾。",
+              "The close button's hover background and the ✕ glyph are centered on the same rectangle again; language labels on the second page no longer run into the dropdowns, and long paths or captions end with an ellipsis.",
+              "タイトルバーの閉じるボタンはホバー背景と ✕ を同じ矩形で中央揃えにしました。2 ページ目の言語ラベルがドロップダウンに重ならなくなり、長いパスや文言は省略記号で収まります。",
+              "제목 표시줄 닫기 단추의 마우스 오버 배경과 ✕ 아이콘을 같은 사각형 기준으로 가운데 정렬했습니다. 두 번째 페이지의 언어 레이블이 드롭다운을 덮지 않으며, 긴 경로와 문구는 줄임표로 처리됩니다.",
+              "Фон при наведении кнопки закрытия и значок ✕ снова центрированы по одному прямоугольнику; подписи языков на второй странице больше не заходят на выпадающие списки, а длинные пути и тексты завершаются многоточием.");
+            A("侧栏来源、分类胶囊与分组筛选切换列表时补上进场动画，和从设置页切回列表的整页过渡走同一套开关；七语下重排了安装器第二页的标签列。",
+              "Switching lists via the sidebar sources, filter chips or group selector now plays the same entrance animation, governed by the same toggle as the full-page transition when returning from Settings; the label column on installer page two was re-laid out for all seven languages.",
+              "サイドバーのソース・絞り込みチップ・グループ選択で一覧を切り替えるときも登場アニメーションを追加し、設定から戻るページ全体の遷移と同じアニメーション設定に従います。インストーラー 2 ページ目のラベル列を七言語向けに再配置しました。",
+              "사이드바 출처, 필터 칩, 그룹 선택으로 목록을 바꿀 때도 등장 애니메이션이 재생되며 설정에서 돌아올 때의 페이지 전환과 같은 애니메이션 설정을 따릅니다. 설치 관리자 두 번째 페이지의 레이블 열을 7개 언어에 맞춰 다시 배치했습니다.",
+              "При переключении списков через источники на боковой панели, чипы фильтров или выбор группы теперь проигрывается анимация появления под тем же переключателем, что и переход всей страницы из настроек; колонку подписей на второй странице установщика переразметили для всех семи языков.");
         }
 
 
@@ -2227,6 +2243,12 @@ namespace QiDian
             _de["更新包解析失败"] = "Update-Paket konnte nicht ausgelesen werden";
             _de["更新包里的主程序不可用"] = "Hauptprogramm im Update-Paket ist nicht brauchbar";
             _de["无法启动升级脚本"] = "Update-Skript kann nicht gestartet werden";
+            _de["安装器第一页的安装目录改为镜像第二页真正使用的目录，预置或浏览改目录、返回概览时都不再显示过期路径；标题也改成中性的「安装状态」。"] =
+                "Die erste Seite des Installers zeigt jetzt den Ordner, der auf der zweiten Seite tatsächlich verwendet wird: ein vorgegebener oder über „Durchsuchen“ gewählter Pfad und die Rückkehr zur Übersicht lassen keinen veralteten Pfad mehr stehen; die Überschrift heißt jetzt neutral „Installationsstatus“.";
+            _de["标题栏关闭按钮的悬停圆角背景与 ✕ 图标重新按同一矩形居中；第二页语言标签不再压到下拉框，长路径与长文案用省略号收尾。"] =
+                "Hover-Hintergrund und ✕ der Schaltfläche „Schließen“ sind wieder auf demselben Rechteck zentriert; die Sprachbeschriftungen auf Seite zwei überlappen die Dropdowns nicht mehr, lange Pfade und Texte enden mit Auslassungspunkten.";
+            _de["侧栏来源、分类胶囊与分组筛选切换列表时补上进场动画，和从设置页切回列表的整页过渡走同一套开关；七语下重排了安装器第二页的标签列。"] =
+                "Beim Wechsel der Listen über Seitenleiste, Filter-Chips oder Gruppenauswahl läuft nun dieselbe Einblendanimation unter demselben Schalter wie der Seitenübergang aus den Einstellungen; die Beschriftungsspalte auf Seite zwei des Installers wurde für alle sieben Sprachen neu angeordnet.";
             A("安装器支持七语界面与安装语言选择：按 Windows 显示语言自动选界面语言，选项页可随时切换，切换后重建窗体并完整保留已选选项。", "The installer now has a seven-language UI with a language selector: it picks the Windows display language automatically, lets you switch at any time, and rebuilds the window without losing your choices.", "インストーラーが 7 言語に対応し、言語選択が可能になりました。Windows の表示言語から自動選択し、オプション画面でいつでも切り替えられ、切り替えても選択内容は保持されます。", "설치 관리자가 7개 언어 UI와 언어 선택을 지원합니다. Windows 표시 언어를 자동으로 선택하고, 옵션 페이지에서 언제든 바꿀 수 있으며 선택한 항목은 그대로 유지됩니다.", "Установщик получил интерфейс на семи языках и выбор языка: он определяется по языку Windows, переключается на странице параметров, а при переключении окно пересоздаётся с сохранением всех выбранных настроек.");
             A("安装器新增自定义选项：软件默认语言、主题偏好、安装器语言、安装完成后启动软件，连同原有快捷方式与开机自启开关共七项；静默安装支持 --ui-lang / --lang / --theme / --launch。", "New custom options: app default language, theme preference, installer language and launch after install, alongside the existing shortcut and autostart switches (seven in total); silent installs accept --ui-lang / --lang / --theme / --launch.", "カスタム オプションを追加：アプリの既定の言語、テーマ、インストーラーの言語、インストール後の起動。既存のショートカット・自動起動と合わせ 7 項目。サイレント導入は --ui-lang / --lang / --theme / --launch に対応。", "사용자 지정 옵션 추가: 앱 기본 언어, 테마, 설치 관리자 언어, 설치 후 실행. 기존 바로 가기·자동 시작과 합쳐 7개 항목. 자동 설치는 --ui-lang / --lang / --theme / --launch 지원.", "Новые параметры: язык программы, тема, язык установщика и запуск после установки — вместе с прежними переключателями ярлыков и автозапуска всего семь; тихая установка принимает --ui-lang / --lang / --theme / --launch.");
             A("全新安装按系统语言与系统主题自动初始化：首次启动不再写死简体中文加深色，设置页可开关「跟随系统语言」；系统主题切换时通过 WM_SETTINGCHANGE 实时跟随。", "Fresh installs initialize from the system language and theme: no hard-coded Simplified Chinese + dark on first launch. Settings has a Follow system language switch, and WM_SETTINGCHANGE makes theme changes live.", "新規インストールはシステムの言語とテーマで初期化します。初回起動が簡体字中文＋ダークに固定されなくなり、設定に「システム言語に従う」を追加。テーマ変更は WM_SETTINGCHANGE で即時反映されます。", "새 설치는 시스템 언어와 테마로 초기화됩니다. 첫 실행이 간체 중국어+어둡게로 고정되지 않으며, 설정에 '시스템 언어 따르기' 추가. 테마 변경은 WM_SETTINGCHANGE로 즉시 반영됩니다.", "При чистой установке язык и тема берутся из системы: первый запуск больше не фиксирует китайский и тёмную тему. В настройках есть переключатель «Как в системе», а смена темы отслеживается через WM_SETTINGCHANGE.");

@@ -156,6 +156,19 @@ namespace QiDian
                 return;
             }
 
+            if (args.Length > 3 && args[3] == "navanim")
+            {
+                Settings.Current.Animate = true;
+                Console.WriteLine("FORCE-ANIM");
+                var na = new DispatcherTimer();
+                na.Interval = TimeSpan.FromMilliseconds(1100);
+                na.Tick += (s, e) => { na.Stop(); NavAnimStart(); };
+                na.Start();
+                app.Run();
+                Console.WriteLine("EXIT");
+                return;
+            }
+
             if (args.Length > 3 && args[3] == "geom")
             {
                 GeometryStart(app);
@@ -381,6 +394,42 @@ namespace QiDian
         {
             var tt = el.RenderTransform as TranslateTransform;
             return tt == null ? "-" : tt.Y.ToString("0.0");
+        }
+
+        /// <summary>v1.25.7 专项：列表之间切换（侧栏来源导航）必须有内容进场动画，
+        /// 且「设置 → 列表」的整页过渡不能被改坏。采样 RenderTransform.Y 的实际动画值。</summary>
+        static void NavAnimStart()
+        {
+            var list = _win.FindName("EntryList") as FrameworkElement;
+            var page = _win.FindName("PageList") as FrameworkElement;
+            var nav = _win.FindName("NavReg") as RadioButton;
+            if (list == null || page == null || nav == null) { Console.WriteLine("NAVANIMSUM FAIL missing"); Environment.Exit(1); return; }
+            _shell.ShowPage(0);
+            double maxList = 0, maxPage = 0;
+            int n = 0;
+            var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+            t.Tick += (s, e) =>
+            {
+                n++;
+                double y;
+                if (double.TryParse(OffsetY(list), out y)) maxList = Math.Max(maxList, y);
+                if (double.TryParse(OffsetY(page), out y)) maxPage = Math.Max(maxPage, y);
+                Console.WriteLine("  navanim t=" + (n * 40) + "ms listY=" + OffsetY(list) + " pageY=" + OffsetY(page));
+                if (n == 1) { nav.IsChecked = true; return; }
+                if (n == 9) { _shell.ShowPage(1); return; }
+                if (n == 10) { _shell.ShowPage(0); return; }
+                if (n < 18) return;
+                t.Stop();
+                // n>=9 之后再采样的 pageY 属于「设置 → 列表」整页过渡
+                bool navOk = maxList > 1.0;
+                bool pageOk = maxPage > 1.0;
+                Console.WriteLine("  navanim maxListY=" + maxList.ToString("0.0") + " maxPageY=" + maxPage.ToString("0.0"));
+                Console.WriteLine("NAVANIMSUM " + (navOk && pageOk ? "PASS" : "FAIL")
+                    + " nav=" + (navOk ? "PASS" : "FAIL") + " page=" + (pageOk ? "PASS" : "FAIL"));
+                try { _win.Close(); } catch { }
+                Environment.Exit(navOk && pageOk ? 0 : 1);
+            };
+            t.Start();
         }
 
         static void Tab(int i)

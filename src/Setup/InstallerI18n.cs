@@ -47,6 +47,8 @@ namespace QiDianSetup
             A("安装 ", "Install ", "インストール ", "설치 ", "Установить ", "安裝 ", "Installieren ");
             A("四种起点统一管理：注册表 · 启动文件夹 · 任务计划 · 起点托管", "Four startup sources in one place: Registry · Startup folder · Scheduled tasks · Hosted", "4 種類の起動位置をまとめて管理：レジストリ · スタートアップ · タスク · 管理対象", "네 가지 시작 위치 통합 관리: 레지스트리 · 시작 폴더 · 작업 예약 · 호스팅", "Четыре источника автозапуска: реестр · папка автозагрузки · задачи · управление", "四種起點統一管理：登錄表 · 啟動檔案夾 · 工作排程 · 起點托管", "Vier Startorte gemeinsam verwalten: Registrierung · Autostart-Ordner · Aufgaben · Hosting");
             A("当前安装状态", "Current installation", "現在のインストール状態", "현재 설치 상태", "Текущая установка", "目前安裝狀態", "Aktuelle Installation");
+            A("安装状态", "Installation status", "インストール状態", "설치 상태", "Состояние установки", "安裝狀態", "Installationsstatus");
+            A("本次安装位置：", "Install location: ", "今回のインストール先: ", "이번 설치 위치: ", "Папка установки: ", "本次安裝位置：", "Installationsort: ");
             A("选择操作", "Choose an action", "操作を選択", "작업 선택", "Выберите действие", "選擇操作", "Aktion wählen");
             A("升级到 v", "Upgrade to v", "v へアップグレード", "v 로 업그레이드", "Обновить до v", "升級到 v", "Upgrade auf v");
             A("修复当前安装", "Repair current install", "現在のインストールを修復", "현재 설치 복구", "Восстановить установку", "修復目前安裝", "Installation reparieren");

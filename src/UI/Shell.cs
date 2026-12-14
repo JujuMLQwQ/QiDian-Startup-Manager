@@ -223,12 +223,16 @@ namespace QiDian
                 // 切来源时恢复该页自己的分类选择，并换上这一页专属的胶囊集合
                 rb.Checked += (s, e) =>
                 {
+                    // 已经在列表页时 ShowPage(0) 的 changed=false 会跳过 SwapPage，
+                    // 列表之间切换因此完全没有过渡；这里补一次只做位移的内容进场动画。
+                    bool fromList = _page == 0;
                     _kindFilter = k;
                     _stateFilter = k >= 0 ? _stateByKind[k] : 0;
                     BuildChips();
                     UpdateSystemEntry();
                     ShowPage(0);
                     ApplyFilter();
+                    if (fromList) AnimateListSwap();
                 };
             }
             BuildChips();
@@ -248,6 +252,7 @@ namespace QiDian
                     Settings.Current.GroupFilter = _groupFilter;
                     Settings.Current.Save();
                     ApplyFilter();
+                    AnimateListSwap();
                     UpdateBatchBar();
                 };
             var sortBox = Find<ComboBox>("SortBox");
@@ -1387,6 +1392,7 @@ namespace QiDian
                         _stateFilter = c;
                         if (_kindFilter >= 0 && _kindFilter < _stateByKind.Length) _stateByKind[_kindFilter] = c;
                         ApplyFilter();
+                        AnimateListSwap();
                     };
                     bar.Children.Add(rb);
                 }
@@ -2201,6 +2207,14 @@ namespace QiDian
             el.Opacity = 0;
             el.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, dur) { EasingFunction = ease });
             tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(14, 0, dur) { EasingFunction = ease });
+        }
+
+        /// <summary>列表内部换页（来源导航 / 分类胶囊 / 分组下拉）的内容进场动画。
+        /// 复用 AnimateIn(fade=false)：只做 12→0 的位移，不给几十行的 ListBox 做整页
+        /// 透明度动画，避免 WPF 退回软件合成；动画总开关与启动遮罩态由 AnimateIn 统一把关。</summary>
+        void AnimateListSwap()
+        {
+            AnimateIn(Find<FrameworkElement>("EntryList"), false);
         }
 
         void ShowAboutTab(int i)
@@ -3022,7 +3036,13 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
-            // v1.25.6 与 v1.25.5 均复用既有七语词条组成更新日志，不新增任何 UI 文案 / 不改 I18n.cs。
+            // v1.25.6 与 v1.25.5 均复用既有七语词条；v1.25.7 新增 3 条七语真译词条（含 _de 德译与繁中转换）。
+            AddLog(host, "v1.25.7", new string[]
+            {
+                I18n.T("安装器第一页的安装目录改为镜像第二页真正使用的目录，预置或浏览改目录、返回概览时都不再显示过期路径；标题也改成中性的「安装状态」。"),
+                I18n.T("标题栏关闭按钮的悬停圆角背景与 ✕ 图标重新按同一矩形居中；第二页语言标签不再压到下拉框，长路径与长文案用省略号收尾。"),
+                I18n.T("侧栏来源、分类胶囊与分组筛选切换列表时补上进场动画，和从设置页切回列表的整页过渡走同一套开关；七语下重排了安装器第二页的标签列。"),
+            });
             AddLog(host, "v1.25.6", new string[]
             {
                 I18n.T("托盘菜单加宽，并在「检查更新」行右侧显示实时状态：检查中、已是最新、新版、下载进度、检查失败都就地可见。"),

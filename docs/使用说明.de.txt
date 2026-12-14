@@ -1,4 +1,4 @@
-QiDian Start-Manager - Benutzerhandbuch (v1.25.6)
+QiDian Start-Manager - Benutzerhandbuch (v1.25.7)
 =====================================
 Dieses Handbuch ist in die App integriert: Über -> Benutzerhandbuch. Eine
 separate Textdatei wird nicht mehr mitgeliefert.
@@ -130,7 +130,7 @@ Tray-Menü: QiDian öffnen / Neu scannen / Automatisch starten (Häkchen rechts)
                      Datenordner öffnen / Systemeinstellungen öffnen / Einstellungen… /
                      Aktivitätsprotokoll / Über / Anleitung / Beenden; Mindestbreite 260.
                      Rechts neben «Nach Updates suchen» steht die Statusspalte:
-                     Wird geprüft… / Aktuell v1.25.6 / Neu vX / Lädt N% /
+                     Wird geprüft… / Aktuell v1.25.7 / Neu vX / Lädt N% /
                      Neustart / Prüfung fehlgeschlagen / Update-Fehler. Das Menü
                      bleibt bis zum Ergebnis offen (mind. 1,5 s, höchstens 8 s);
                      Statuszeile und Titelbadge zeigen dasselbe Ergebnis. Auf der Abschlussseite des Installers erscheinen

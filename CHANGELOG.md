@@ -4,6 +4,17 @@
 
 ---
 
+## v1.25.7 安装器概览页目录不同源、关闭按钮错位、列表间切换无动画
+
+按「安装器似乎有 bug……主要是安装目录这个」「对，还会穿模啥的，而且有个明显的，关闭按钮就的按钮背景和图标就没对齐，全部检查一下啊！对了，局内动画还有 Bug，设置页切换列表就有动画，但是列表之间切换的时候似乎没有动画」三组报告，先做安装器 5 页 × 七语 + 主程序设置页的**全方面检查**，再用真实截图 / 探针 A/B 定位，最后做最小变更修复，仍由 **DeepSeek 与 WorkBuddy 共同推进**。改动前快照 `H:/Core/_pre_v1257`（含 .git，可回退）保留；**零删除、不写注册表、真机安装 `D:\Stftware\QiDian` 未动**。
+
+- **根因一（第一页显示不对的安装目录）**：`SetupForm` 状态卡第二行写死 `SI18n.S("默认位置：") + Program.DefaultDir`，而第二页 `_dir` 来自 `Setup.ResolveDir(presetDir, false)`、`RunInstall()` 装到 `_dir.Value.Trim()`，`--dir=` 预置 / 浏览改目录 / 切语言恢复时两处不同源。隔离 Probe 安装器实测：`--dir=H:\Core\_out\qd1257\MyCustomDir` 时 `_dir.Value` 已是自定义目录，概览页仍显示 `C:\Users\…\Programs\QiDian`。修法：新增 `RefreshStateDir()` 镜像 `_dir.Value`，在构造、`ShowStep(0)`、`Browse()` 三处刷新；小标题全新安装态改中性的「安装状态」，第二行改「本次安装位置：」，两张新词条七语真译成对。
+- **根因二（关闭按钮背景与图标没对齐）**：`TitleBar.OnPaint` 的 hover 圆角背景是 `new Rectangle(Width-42, 8, 30, 30)`（中心 `Width-27`），`✕` 用 `T.DrawText` 居中在 `new Rectangle(Width-46, 0, 46, Height)`（中心 `Width-23`），水平差 4px。强制 hover 截图 + RGB 逐像素量测：旧版背景中心 573、图标中心 576（偏差 3px，取整/抗锯齿），新版背景中心 577、图标中心 576（1px 亚像素）。修法：命中区 / 背景 / 图标共用同一个 46px 矩形算中心，背景取 `icon.X + (icon.Width-30)/2`。
+- **根因三（列表之间切换没有动画）**：侧栏 `RadioButton.Checked` 调 `ShowPage(0)`，已在列表页时 `changed=false` 直接跳过 `SwapPage`，只剩 `ApplyFilter()`；「设置 → 列表」则走整页 `SwapPage`，所以只有那条路径有动画。新增 `navanim` 灰盒专项（旧 `Shell.cs` + 新探针 A/B）：旧版 `listY` 全程为 `-`（`EntryList` 连 `TranslateTransform` 都没有）、`NAVANIMSUM FAIL nav=FAIL page=PASS`；新版 `maxListY=6.1`、`maxPageY=7.4`、`NAVANIMSUM PASS`。修法：`AnimateListSwap()` 复用 `AnimateIn(el,false)` 的 12→0 位移，在来源导航 / 分类胶囊 / 分组下拉三处调用，动画总开关与启动遮罩态由 `AnimateIn` 统一把关。
+- **全方面检查顺带修掉的排版问题**：俄文「Язык программы по умолчанию」实测 208px > 180px 标签列，压到 `ComboField` 上被截断（七语第二页逐页截图证实）；三枚下拉右移到 `PadX+220` 留出 220px 列；单行固定宽 `Label` 统一 `AutoEllipsis = true`，长路径 / 长译文优雅省略号收尾；全新安装态只有一张模式卡却把提示留在 y=344，留下约 100px 空白，改为 y=250。主程序标题栏关闭按钮（`ContentPresenter` 居中，`IcoClose` 14×14 矢量）与设置页开关 / 卡片逐项核对**无问题**。
+- **回归**：三构建 + 验证副本 + `--selftest-pure` / `--selftest` / `--shot` + 七语 `traymenu` / `updstate` + `geom` / `traystrict` / `anim` / `sysentry` / `deskshortcut` + `navanim` A/B + 双形态，`git diff --check` 为 0；`src/app.manifest` 全程 `highestAvailable`（验证副本脚本 trap 恢复并重编正式产物）。详细数字、逐项 PASS / BUG / INCONCLUSIVE 清单与截图见 `docs/增量复核-v1.25.7.md` 与 `H:/Core/_out/qd1257/`。
+- **如实标注的未验证 / 干扰项**：Win7 SP1 真机仍待环境；`highestAvailable` 提权态写注册表与 `skip:readonly` 分支未实跑；正式 `highestAvailable` exe 在降权会话执行报 126/740，运行类回归用仅清单改 `asInvoker` 的验证副本；`tray` / `geom` / `traystrict` 若有外部鼠标 / 光标干扰导致的探针偶发 FAIL，一律按 `INCONCLUSIVE` 标注，不洗绿也不误判为源码回归。
+
 ## v1.25.6 真机实测修复：托盘「检查更新」菜单瞬间收起、状态列看不到「检查中…」
 
 按用户「你说的未验证有部分你可以操控我的电脑去测试，去吧！」授权，用真机 Win32 输入注入与纯 `ctypes` 抓屏补测此前标为「未验证」的托盘链路，结果**发现 v1.25.4 设计的「菜单保持到结论」在真机上从未生效**，按「是 bug 就修」原则当场修掉两个根因，仍由 **DeepSeek 与 WorkBuddy 共同推进**。改动前快照 `H:/Core/_pre_v1256` 保留；**不删文件、不写注册表、真机安装 `D:\Stftware\QiDian` 未动**。

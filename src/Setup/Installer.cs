@@ -15,7 +15,7 @@ namespace QiDianSetup
     static class Program
     {
         public const string AppName = "启点启动管理器";
-        public const string Version = "1.25.6";
+        public const string Version = "1.25.7";
         public const string Publisher = "启点工作室";
         public const string PayloadName = "QiDianApp.exe";
         public const string ExeName = "启点启动管理器.exe";
@@ -806,15 +806,18 @@ namespace QiDianSetup
             using (Pen pen = new Pen(T.Line))
                 g.DrawLine(pen, 0, Height - 1, Width, Height - 1);
 
+            // 关闭按钮：命中区 / 圆角背景 / ✕ 图标共用同一个 46px 矩形算中心，
+            // 否则背景中心会比图标中心左偏 4px（v1.25.6 实测背景 Width-27、图标 Width-23）。
+            const int hitW = 46;
+            Rectangle icon = new Rectangle(Width - hitW, 0, hitW, Height);
             if (_hoverClose)
             {
-                Rectangle hit = new Rectangle(Width - 42, 8, 30, 30);
+                Rectangle hit = new Rectangle(icon.X + (icon.Width - 30) / 2, (icon.Height - 30) / 2, 30, 30);
                 using (GraphicsPath p = T.Round(hit, 8))
                 using (SolidBrush b = new SolidBrush(T.Card)) g.FillPath(b, p);
             }
             using (Font f = T.F(10f))
-                T.DrawText(g, "✕", f, _hoverClose ? T.Text : T.Sub,
-                    new Rectangle(Width - 46, 0, 46, Height));
+                T.DrawText(g, "✕", f, _hoverClose ? T.Text : T.Sub, icon);
         }
 
         protected override void OnMouseClick(MouseEventArgs e)
@@ -1135,7 +1138,7 @@ namespace QiDianSetup
         readonly Toggle _desktop, _startMenu, _autostart, _purge;
         readonly ComboField _appLang, _theme, _uiLang;
         readonly FlatBtn _browse, _ok, _cancel, _back;
-        readonly Label _stateText, _stateDir, _pathInfo, _status, _done, _dirNote, _hint, _uninstInfo;
+        readonly Label _stateTitle, _stateText, _stateDir, _pathInfo, _status, _done, _dirNote, _hint, _uninstInfo;
         readonly Bar _bar;
         readonly Panel _body, _footer;
         readonly StepBar _steps;
@@ -1228,20 +1231,21 @@ namespace QiDianSetup
                 using (GraphicsPath p = T.Round(new Rectangle(0, 0, stateCard.Width - 1, stateCard.Height - 1), 8))
                 using (Pen pen = new Pen(T.Line)) ev.Graphics.DrawPath(pen, p);
             };
-            stateCard.Controls.Add(new Label
+            _stateTitle = new Label
             {
                 Text = SI18n.S("当前安装状态"), Font = T.F(8.5f), ForeColor = T.Muted, AutoSize = true,
-                Location = new Point(14, 10), BackColor = T.Card
-            });
+                Location = new Point(14, 9), BackColor = T.Card
+            };
+            stateCard.Controls.Add(_stateTitle);
             _stateText = new Label
             {
-                Text = "", Font = T.F(10.5f, true), ForeColor = T.Text, AutoSize = false,
-                Location = new Point(14, 28), Size = new Size(ContentW - 28, 20), BackColor = T.Card
+                Text = "", Font = T.F(10.5f, true), ForeColor = T.Text, AutoSize = false, AutoEllipsis = true,
+                Location = new Point(14, 30), Size = new Size(ContentW - 28, 20), BackColor = T.Card
             };
             _stateDir = new Label
             {
-                Text = "", Font = T.F(8.5f), ForeColor = T.Sub, AutoSize = false,
-                Location = new Point(14, 50), Size = new Size(ContentW - 28, 18), BackColor = T.Card
+                Text = "", Font = T.F(8.5f), ForeColor = T.Sub, AutoSize = false, AutoEllipsis = true,
+                Location = new Point(14, 52), Size = new Size(ContentW - 28, 18), BackColor = T.Card
             };
             stateCard.Controls.Add(_stateText);
             stateCard.Controls.Add(_stateDir);
@@ -1264,7 +1268,7 @@ namespace QiDianSetup
             }
             _hint = new Label
             {
-                Text = "", Font = T.F(8.5f), ForeColor = T.Hint, AutoSize = false,
+                Text = "", Font = T.F(8.5f), ForeColor = T.Hint, AutoSize = false, AutoEllipsis = true,
                 Location = new Point(PadX, 344), Size = new Size(ContentW, 18), BackColor = T.Bg
             };
             w.Controls.Add(_hint);
@@ -1278,7 +1282,7 @@ namespace QiDianSetup
             });
             _dirNote = new Label
             {
-                Text = "", Font = T.F(8.5f), ForeColor = T.Hint, AutoSize = false,
+                Text = "", Font = T.F(8.5f), ForeColor = T.Hint, AutoSize = false, AutoEllipsis = true,
                 Location = new Point(PadX, 30), Size = new Size(ContentW, 18), BackColor = T.Bg
             };
             o.Controls.Add(_dirNote);
@@ -1292,7 +1296,7 @@ namespace QiDianSetup
             o.Controls.Add(_browse);
             _pathInfo = new Label
             {
-                Text = "", Font = T.F(8.5f), ForeColor = T.Hint, AutoSize = false,
+                Text = "", Font = T.F(8.5f), ForeColor = T.Hint, AutoSize = false, AutoEllipsis = true,
                 Location = new Point(PadX, 94), Size = new Size(ContentW, 20), BackColor = T.Bg
             };
             o.Controls.Add(_pathInfo);
@@ -1314,7 +1318,7 @@ namespace QiDianSetup
             _appLang = new ComboField
             {
                 BackColor = T.Card, ForeColor = T.Text, Font = T.F(9f),
-                Location = new Point(PadX + 180, 231), Size = new Size(200, 26)
+                Location = new Point(PadX + 220, 231), Size = new Size(200, 26)
             };
             _appLang.Items.Add(SI18n.S("跟随系统"));
             foreach (string n in SI18n.Names) _appLang.Items.Add(n);
@@ -1334,7 +1338,7 @@ namespace QiDianSetup
             _theme = new ComboField
             {
                 BackColor = T.Card, ForeColor = T.Text, Font = T.F(9f),
-                Location = new Point(PadX + 180, 263), Size = new Size(200, 26)
+                Location = new Point(PadX + 220, 263), Size = new Size(200, 26)
             };
             _theme.Items.Add(SI18n.S("跟随系统主题"));
             _theme.Items.Add(SI18n.S("深色"));
@@ -1350,7 +1354,7 @@ namespace QiDianSetup
             _uiLang = new ComboField
             {
                 BackColor = T.Card, ForeColor = T.Text, Font = T.F(9f),
-                Location = new Point(PadX + 180, 295), Size = new Size(200, 26)
+                Location = new Point(PadX + 220, 295), Size = new Size(200, 26)
             };
             foreach (string n in SI18n.Names) _uiLang.Items.Add(n);
             _uiLang.SelectedIndex = SI18n.Index;
@@ -1372,7 +1376,7 @@ namespace QiDianSetup
             Panel p2 = _pages[2];
             _status = new Label
             {
-                Text = "", Font = T.F(9f), ForeColor = T.Sub, AutoSize = false,
+                Text = "", Font = T.F(9f), ForeColor = T.Sub, AutoSize = false, AutoEllipsis = true,
                 Location = new Point(PadX, 130), Size = new Size(ContentW, 24), BackColor = T.Bg
             };
             _bar = new Bar { Location = new Point(PadX, 164), Width = ContentW };
@@ -1389,7 +1393,7 @@ namespace QiDianSetup
             _done = new Label
             {
                 Text = "", Font = T.F(14f, true), ForeColor = ColorTranslator.FromHtml("#46C08A"),
-                AutoSize = false, Location = new Point(PadX, 112), Size = new Size(ContentW, 26), BackColor = T.Bg
+                AutoSize = false, AutoEllipsis = true, Location = new Point(PadX, 112), Size = new Size(ContentW, 26), BackColor = T.Bg
             };
             d.Controls.Add(_done);
             d.Controls.Add(new Label
@@ -1435,9 +1439,9 @@ namespace QiDianSetup
             // 状态与模式初始化
             if (_info.Installed)
             {
+                _stateTitle.Text = SI18n.S("当前安装状态");
                 int cmp = Setup.Compare(_info.Version, Program.Version);
                 _stateText.Text = SI18n.S("已安装 v") + _info.Version + (cmp > 0 ? SI18n.S("（比本安装包更新）") : cmp == 0 ? SI18n.S("（与本安装包相同）") : "");
-                _stateDir.Text = _info.Dir;
                 if (cmp > 0)
                 {
                     _cards[0].Text = SI18n.S("无法降级安装");
@@ -1464,15 +1468,18 @@ namespace QiDianSetup
             }
             else
             {
+                _stateTitle.Text = SI18n.S("安装状态");
                 _stateText.Text = SI18n.S("未检测到已安装版本 · 本次为全新安装");
-                _stateDir.Text = SI18n.S("默认位置：") + Program.DefaultDir;
                 _cards[0].Text = SI18n.S("全新安装 v") + Program.Version;
                 _cards[0].Desc = SI18n.S("把程序安装到下方选择的目录");
                 _cards[1].Visible = false;
                 _cards[2].Visible = false;
+                // 全新安装只有一张卡：把底部提示移到卡片正下方，不再留 ~100px 空白
+                _hint.Location = new Point(PadX, 250);
                 _hint.Text = SI18n.S("安装到当前用户目录，无需管理员权限。");
                 RefreshCards();
             }
+            RefreshStateDir();
             _uninstInfo.Text = _info.Installed
                 ? SI18n.S("当前版本：v") + _info.Version + SI18n.S("\r\n安装位置：") + _info.Dir
                 : SI18n.S("未检测到已安装版本，无需卸载。");
@@ -1520,6 +1527,16 @@ namespace QiDianSetup
                 _hint.Text = SI18n.S("已安装更高版本，不能降级；可选择卸载后重新安装。");
         }
 
+        /// <summary>状态卡第二行永远是向导真正会用的目录：
+        /// 已安装时是现有目录，全新安装时镜像「位置与选项」页的 _dir.Value
+        /// （含 --dir 预置、浏览改目录、切语言恢复）。以前写死 Program.DefaultDir，
+        /// 第一页会和实际安装目录不一致，属于「显示不对的信息」。</summary>
+        void RefreshStateDir()
+        {
+            if (_stateDir == null) return;
+            _stateDir.Text = _info.Installed ? _info.Dir : SI18n.S("本次安装位置：") + _dir.Value;
+        }
+
         void ShowStep(int s)
         {
             int old = _step;
@@ -1533,6 +1550,7 @@ namespace QiDianSetup
             _ok.Enabled = true;
             if (s == 0)
             {
+                RefreshStateDir();   // 从位置页退回概览时刷新，避免显示上一次的目录
                 _ok.Text = _uninstallMode ? SI18n.S("开始卸载") : SI18n.S("下一步");
                 if (_mode == 2) _ok.Text = SI18n.S("卸载…");
             }
@@ -1609,7 +1627,7 @@ namespace QiDianSetup
             {
                 d.Description = SI18n.S("选择安装位置");
                 d.SelectedPath = _dir.Value;
-                if (d.ShowDialog(this) == DialogResult.OK) { _dir.Value = d.SelectedPath; _pathInfo.Text = SI18n.S("目录已更改，点击「下一步」校验。"); }
+                if (d.ShowDialog(this) == DialogResult.OK) { _dir.Value = d.SelectedPath; _pathInfo.Text = SI18n.S("目录已更改，点击「下一步」校验。"); RefreshStateDir(); }
             }
         }
 

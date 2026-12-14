@@ -18,7 +18,7 @@ namespace QiDian
 {
     public static class App
     {
-        public const string Version = "1.25.6";
+        public const string Version = "1.25.7";
         /// <summary>与安装器 Program.AppName 保持一致：桌面快捷方式、开始菜单与卸载入口都用这个名字。</summary>
         public const string AppName = "启点启动管理器";
         const string MutexName = "QiDianStartupManager.SingleInstance";

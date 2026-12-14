@@ -1,4 +1,4 @@
-QiDian Startup Manager - User Guide (v1.25.6)
+QiDian Startup Manager - User Guide (v1.25.7)
 =====================================
 This guide is built into the app: About -> User Guide. No separate txt file is needed.
 
@@ -112,7 +112,7 @@ Tray menu: Open QiDian / Rescan / Start with Windows (check mark on the right)
                   Open system settings / Settings... / Activity log / About / How to use
                   / Quit; all labels are left-aligned, menu minimum width 260.
                   The Check for updates row has a status column: Checking... /
-                  Up to date v1.25.6 / New vX / Downloading N% / Restarting /
+                  Up to date v1.25.7 / New vX / Downloading N% / Restarting /
                   Check failed / Update failed. The menu stays open until the result
                   (at least 1.5s, at most 8s); the status bar and title badge agree.
                   The installer finish page shows "Run now / Finish" immediately.
