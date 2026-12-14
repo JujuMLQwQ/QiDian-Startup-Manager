@@ -1,0 +1,193 @@
+classDiagram
+    direction LR
+
+    class App {
+        <<static>>
+        +const string Version_1_25_7_to_1_25_8
+        +Main(string[] args)
+        +RestoreWindowSize_Program_208()
+    }
+
+    class Settings {
+        +double WindowW_1300_to_1360
+        +double WindowH_860
+        +bool Maximized
+        +bool Dark
+        +bool FollowSystemTheme
+        +static Settings Current
+        +static Settings Load()
+        +Save()
+    }
+
+    class Theme {
+        <<static>>
+        +SolidColorBrush Bg
+        +SolidColorBrush Panel
+        +SolidColorBrush Card
+        +SolidColorBrush CardHover
+        +SolidColorBrush Border
+        +SolidColorBrush TextMain
+        +SolidColorBrush TextSub
+        +SolidColorBrush TextMuted
+        +SolidColorBrush Accent_to_Accent4
+        +SolidColorBrush Success_to_RiskLow
+        +SolidColorBrush Track
+        +SolidColorBrush ConsoleBg
+        +SolidColorBrush ConsoleHead
+        +static void Apply(bool dark)
+        -static SolidColorBrush B(string hex)
+        +static Color WithAlpha(Color c, double a)
+        +static bool SystemDark()
+    }
+    note for Theme "只改 Apply(false) 分支 Theme.cs:79-84 的 10 个 hex 字面量；<br/>18 支字段名/顺序、深色分支、WithAlpha 全部逐字不动"
+
+    class Shell {
+        <<partial>>
+        -Window _win
+        -ListBox _list
+        -int _page
+        -StartupEntry _detailEntry
+        -long _detailsGateTick
+        -StartupEntry _detailsGateEntry
+        +Init()
+        -void BindThemeResources()
+        -void MinTrackPx(out int w, out int h)
+        -IntPtr MaxWndProc(IntPtr hwnd, int msg, IntPtr wp, IntPtr lp, ref bool handled)
+        -void ApplyWindowChrome()
+        +static void CenterOnScreen(Window win)
+        +static void EnablePixelScroll(ListBox list)
+        +void ApplyTheme()
+        -void SwapTheme()
+        -void Retint(DependencyObject node, Dictionary~Brush,Brush~ map)
+        -void WireCommands(StartupEntry e)
+        -void ShowDetails(StartupEntry e)
+        -void OnCardPreviewUp(object sender, MouseButtonEventArgs e)
+        -StartupEntry HitCardEntry(DependencyObject src)
+        -void HookCardPress(Border b, Action click)
+        -void AnimateListSwap()
+        +void ShowPage(int p)
+        -void SwapPage(FrameworkElement from, FrameworkElement to, int outMs, bool fade, Action after)
+        -void BuildChangelog()
+        -void AddLog(Panel host, string ver, string[] lines)
+        -static bool Anim()
+    }
+    note for Shell "新增 OnCardPreviewUp / HitCardEntry / _detailsGate* ;<br/>ShowDetails() 内加 400ms token ; ApplyWindowChrome() 尾部加 Width/Height 收敛 + CenterOnScreen"
+
+    class ShellPages {
+        <<partial>>
+        -TextBox _edName
+        +void ShowDetailsPage(StartupEntry e)
+        -void InitDetailsPage()
+        -TextBox Field(string value, bool wide)
+        -UIElement FieldBlock(string label, FrameworkElement input, string hint)
+    }
+
+    class MainWindowXaml {
+        <<XAML_Resource_VisualTree>>
+        +double Width_1300_to_1360
+        +double MinWidth_1300_to_1360
+        +double Height_860
+        +double MinHeight_860
+        +Style FieldBox_Padding_9_7_to_9_2
+        +Style ComboStyle_Height34
+        +Style SearchBox_NoPadding
+        +Border card_CursorHand_new
+        +StackPanel opZone_CursorArrow_new
+        +Path chev_HoverTranslateX2_new
+        +Image ThemeSnap_StretchFill
+        +ListBox EntryList_Extended_Recycling
+    }
+
+    class StartupEntry {
+        +string Name
+        +string Command
+        +string KindText
+        +RelayCommand CmdToggle
+        +RelayCommand CmdRun
+        +RelayCommand CmdDetails
+        +RefreshBrushes()
+    }
+
+    class RelayCommand {
+        +RelayCommand(Action~object~ execute, Predicate~object~ canExecute)
+        +Execute(object o)
+    }
+
+    class Dialogs {
+        <<static>>
+        +ResetStyles()
+        -static Style InputStyle_Padding_10_8_to_10_4()
+        +static void ShowSettings(Window w, Action reload)
+    }
+    class DialogBuilder {
+        +TextBox Input_Height36(string label, string value, string hint)
+    }
+
+    class I18n {
+        <<static>>
+        -static Dictionary~string,string[]~ _tbl
+        -static Dictionary~string,string~ _de
+        -static Dictionary~string,string~ _twWords
+        -static void A(string zh, string en, string ja, string ko, string ru)
+        -static string[] V(string en, string ja, string ko, string ru, string tw, string de)
+        -static string German(string zh, string en)
+        -static string Traditional(string s)
+        -static void InitOverrides()
+        -static void Extra()
+        +static void Load(string code)
+        +static string T(string zh)
+        +static string TranslateXaml(string xaml)
+    }
+    note for I18n "A() 1032→1035 / key 950→953 / _de 956→959 ;<br/>3 条新 _de[...] 必须放在对应 A(...) 之前（German() 在 A() 时刻读 _de）"
+
+    class PageProbe {
+        <<probe>>
+        +Main_out_lang_light_dark_mode(string[] args)
+        -static Window _win
+        -static Shell _shell
+        -static void GeometryStart(Application app)
+        -static void GeometryMinSize()
+        -static void ScanMetrics(string tag)
+        -static void Grab(string name)
+        +static void ScanFieldViewport(string tag)
+        +static void CardClickStart()
+    }
+    note for PageProbe "行 66 _win.Width=1300 → 1360（第 5 处数值）;<br/>新增 fieldvp / cardclick 两个灰盒专项，不改 -r 与 6 个 -resource"
+
+    class WinLive {
+        <<external_tool>>
+        +shot(path, x, y, w, h)
+        +click(x, y, right)
+        +key(vk)
+        +move(x, y)
+        +cursor()
+        +grab_rgb(x, y, w, h)
+    }
+
+    class MINMAXINFO {
+        <<Win32_struct>>
+        +POINT ptMaxSize
+        +POINT ptMaxPosition
+        +POINT ptMinTrackSize
+    }
+
+    App ..> Settings : 读 WindowW/WindowH (Program.cs:208)
+    App --> Shell : new Shell(win) / Init()
+    App ..> MainWindowXaml : XamlReader.Parse(I18n.TranslateXaml(LoadXaml()))
+    App ..> I18n : TranslateXaml
+    Settings <.. Shell : Shell.cs:1109 写回 WindowW/WindowH
+    Shell --> MainWindowXaml : Find~T~(name) / DynamicResource 键替换
+    Shell --> Theme : Apply / olds news / BindThemeResources
+    Theme ..> MainWindowXaml : 18 键 → _win.Resources + Application.Resources
+    Shell --> StartupEntry : WireCommands / _all[i].RefreshBrushes
+    StartupEntry *-- RelayCommand : CmdDetails → ShowDetails(en)
+    Shell --> Dialogs : ResetStyles()
+    Dialogs *-- DialogBuilder : Input()
+    Shell ..|> ShellPages : partial class
+    ShellPages --> MainWindowXaml : Field() 套 FieldBox 样式
+    I18n <.. Shell : BuildChangelog 3 条新词条
+    Shell --> MINMAXINFO : MaxWndProc 0x0024 写 ptMinTrackSize（不吞消息）
+    Shell ..> WinLive : 无（外部复现工具）
+    PageProbe --> Shell : new Shell(_win) / Init()
+    PageProbe --> MainWindowXaml : -resource MainWindow.xaml + XamlReader.Parse
+    PageProbe ..> WinLive : 真机输入复现（AC-4.0）

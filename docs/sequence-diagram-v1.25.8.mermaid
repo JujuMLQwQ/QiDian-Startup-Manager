@@ -1,0 +1,76 @@
+sequenceDiagram
+    autonumber
+    %% v1.25.8 增量：③ 单击卡片进详情 + ② 换肤/④ 输入框 + ① 尺寸防线
+    actor U as 用户 / 探针
+    participant L as ListBox EntryList
+    participant S as Shell (partial)
+    participant G as ShowDetails / ShowDetailsPage
+    participant P as ShowPage(5) / SwapPage
+    participant T as Theme / BindThemeResources
+    participant X as MainWindow.xaml DynamicResource
+    participant W as MaxWndProc / ApplyWindowChrome
+    participant Pr as PageProbe / winlive.py
+
+    rect rgb(235,242,255)
+    note over U,P: ③ 单击卡片主体（方案 A）主链路 —— PreviewMouseLeftButtonUp 挂载在 ListBox，与虚拟化容器解耦
+    U->>L: PreviewMouseLeftButtonDown (ListBoxItem 选中，Extended 既有行为)
+    L-->>S: 路由继续（Shell 不挂 Down，避免 R7）
+    U->>L: PreviewMouseLeftButtonUp (ClickCount=1)
+    L->>S: AddHandler 回调 OnCardPreviewUp(sender, MouseButtonEventArgs e)
+    S->>S: 门1 e.ChangedButton==Left / 门2 e.ClickCount>=2 跳过 / 门3 Keyboard.Modifiers 无 Ctrl|Shift|Alt
+    S->>S: 门4 _page==0 / 门5 _list.SelectedItems.Count<=1
+    S->>S: HitCardEntry(e.OriginalSource) 沿可视祖先上溯
+    alt 白名单命中（card / slide / 图标 Border / TextBlock / Image / Grid.Column=0|1 / 空白）
+        S->>S: 取 ListBoxItem.DataContext as StartupEntry
+        S->>G: OpenDetails / ShowDetails(it)（400ms token 去重）
+        G->>G: ShowDetailsPage(e) 重建 DetailBody + DetailTitle
+        G->>P: ShowPage(5) → SwapPage(_pageTok)
+        P-->>U: 详情页进场（与 CmdDetails / MouseDoubleClick 同一入口）
+    else 命中 Button/CheckBox/ComboBox/ScrollBar/Thumb 或 Grid.Column=2 操作区
+        S--xG: return（不进详情）
+        note right of S: CmdToggle / CmdRun / CmdDetails 走既有 RelayCommand
+    end
+    end
+
+    rect rgb(255,244,230)
+    note over U,P: ③ 双击去重（R8）：三入口收口到 ShowDetails() 单点 token
+    U->>L: 第 1 次 Up (ClickCount=1) → OnCardPreviewUp → ShowDetails(e) 记录 token，ShowDetailsPage 1 次
+    U->>L: 第 2 次 Up (ClickCount>=2) → 门2 跳过
+    U->>L: MouseDoubleClick (Shell.cs:161)
+    L->>S: ShowDetails(list.SelectedItem)
+    S->>S: token 命中（同 entry 且 <400ms）→ return
+    note over S,P: 净结果 ShowDetailsPage 调用计数 = 1，无二次重建 / ThemeSnap 残影
+    end
+
+    rect rgb(235,255,240)
+    note over T,X: ② 换肤：只改 Theme.Apply(false) 的 10 个 hex 字面量
+    U->>S: ToggleTheme / SetDark / WM_SETTINGCHANGE / Init
+    S->>T: ApplyTheme() 380ms 交叉溶解 → SwapTheme()
+    T->>T: olds[18] = Theme.* 旧实例; Theme.Apply(dark); news[18] = Theme.* 新实例
+    T->>T: map = olds[i] → news[i]（长度仍 18，顺序不变）
+    T->>X: BindThemeResources() 同步 18 键到 _win.Resources + Application.Resources
+    T->>S: Dialogs.ResetStyles() + _all[i].RefreshBrushes() + Retint(_win,map) + 按页重建
+    X-->>U: DynamicResource 自动刷新（含 ConsoleBgBrush / ConsoleHeadBrush）
+    note over T,X: ConsoleBg/ConsoleHead 不在 Retint map，但无本地值引用（已核实），只走 DynamicResource 键替换
+    end
+
+    rect rgb(250,240,255)
+    note over W,Pr: ① 尺寸：R1 顺序修复 + 三层防线
+    U->>W: Program.cs:208 win.Width = Math.Max(st.WindowW, win.MinWidth=1360)
+    W->>W: Shell.Init() → ApplyWindowChrome() 夹 MinWidth=min(1360, wa.W-40)
+    W->>W: 【新增】Width/Height 收敛：Max(minW, Min(Width, wa.W)) / Max(minH, Min(Height, wa.H))
+    W->>W: 【新增】CenterOnScreen(_win) 重新钉位
+    W->>W: WM_SIZING 拖左/上边改 Left/Top; WM_GETMINMAXINFO 写 ptMinTrackSize 且不吞消息
+    W->>W: SizeChanged 第三道防线 (ActualWidth < MinWidth-1 → Width = MinWidth)
+    Pr->>W: geom 专项 SendMessage(0x0024 / 0x0214) + SetWindowPos(200,140)
+    W-->>Pr: GEOMSUM fail=0 / minTrack >= ceil(MinWidth*sx)-2
+    end
+
+    rect rgb(255,250,230)
+    note over Pr,X: ④ 输入框：真实复现门槛 → 只收窄 Padding
+    Pr->>Pr: AC-4.0 winlive.py 真机输入（七语串 / IME / 粘贴）+ --shot 截图裁切
+    Pr->>X: fieldvp 专项遍历 PART_ContentHost
+    X-->>Pr: ActualHeight / ExtentHeight / ViewportHeight
+    Pr->>Pr: 断言 ExtentHeight <= ViewportHeight + 0.5 且 视口/行盒 >= 1.4
+    note over X: FieldBox 9,7→9,2 (视口 18→28); Dialogs.InputStyle 10,8→10,4 (18→26); Field() 兜底同步
+    end

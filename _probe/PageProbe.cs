@@ -63,7 +63,7 @@ namespace QiDian
             if (args.Length > 2 && args[2] == "dark") Settings.Current.Dark = true;
             if (args.Length > 3 && args[3] == "anim") { Settings.Current.Animate = true; Console.WriteLine("FORCE-ANIM"); }
             _shell = new Shell(_win);
-            _win.Width = 1300; _win.Height = 860;
+            _win.Width = 1360; _win.Height = 860;
             _win.Show();
             _shell.Init();
             Grab("splash");
@@ -176,6 +176,7 @@ namespace QiDian
                 Console.WriteLine("EXIT");
                 return;
             }
+
 
             if (args.Length > 3 && args[3] == "func2")
             {
@@ -2079,5 +2080,6 @@ namespace QiDian
             }
             catch (Exception ex) { Console.WriteLine("  SCRFAIL " + ex.Message); }
         }
+
     }
 }

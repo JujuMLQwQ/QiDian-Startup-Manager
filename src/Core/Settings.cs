@@ -44,7 +44,7 @@ namespace QiDian
         public string Language = "zh-CN";
         public bool LanguageAuto = true;      // 跟随系统界面语言（首次启动自动识别；手动选语言后自动关掉）
         public bool LanguageAutoMigrated;    // 一次性迁移：老配置尊重既有语言选择，不自动改
-        public double WindowW = 1300;
+        public double WindowW = 1360;
         public double WindowH = 860;
         public bool Maximized;
         // 一次性迁移标记：旧配置里 MinimizeToTray 默认 true，会把最小化的窗口直接 Hide，

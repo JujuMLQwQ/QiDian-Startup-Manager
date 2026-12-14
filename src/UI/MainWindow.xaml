@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="启点 · 启动管理器" Width="1300" Height="860"
+        Title="启点 · 启动管理器" Width="1360" Height="860"
         WindowStyle="None" ResizeMode="CanResize" WindowStartupLocation="CenterScreen"
         Background="{DynamicResource BgBrush}" FontFamily="{DynamicResource FontUI}"
         TextOptions.TextFormattingMode="Display" UseLayoutRounding="True"
-        SnapsToDevicePixels="True" MinWidth="1300" MinHeight="860">
+        SnapsToDevicePixels="True" MinWidth="1360" MinHeight="860">
 
   <Window.Resources>
     <SolidColorBrush x:Key="BgBrush" Color="#0E1015"/>

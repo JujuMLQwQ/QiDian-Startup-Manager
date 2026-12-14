@@ -76,11 +76,11 @@ namespace QiDian
             }
             else
             {
-                Bg = B("#ECEEF4"); Panel = B("#F7F8FB"); Card = B("#FBFCFE"); CardHover = B("#E9EDF5");
-                Border = B("#DFE4ED"); TextMain = B("#2C3444"); TextSub = B("#626D7F"); TextMuted = B("#97A1B0");
+                Bg = B("#E9ECF3"); Panel = B("#F4F6FA"); Card = B("#FFFFFF"); CardHover = B("#DDE3F1");
+                Border = B("#C6CEDF"); TextMain = B("#20283A"); TextSub = B("#556072"); TextMuted = B("#6B7689");
                 Accent = B("#6A5AE0"); Accent2 = B("#4A87E8"); Accent3 = B("#9B51D6"); Accent4 = B("#1E9E90"); Success = B("#1F9C68"); Warning = B("#C08033");
-                RiskHigh = B("#D05750"); RiskMed = B("#C08033"); RiskLow = B("#4A87E8"); Track = B("#DCE1EA");
-                ConsoleBg = B("#FFFFFF"); ConsoleHead = B("#E8EDF5");
+                RiskHigh = B("#D05750"); RiskMed = B("#C08033"); RiskLow = B("#4A87E8"); Track = B("#CFD6E5");
+                ConsoleBg = B("#FFFFFF"); ConsoleHead = B("#DDE4F0");
             }
         }
 

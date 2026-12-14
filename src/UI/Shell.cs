@@ -445,7 +445,7 @@ namespace QiDian
                 if (m.M22 > 0) sy = m.M22;
             }
             double mw = _win.MinWidth, mh = _win.MinHeight;
-            if (double.IsNaN(mw) || mw < 900) mw = 1300;
+            if (double.IsNaN(mw) || mw < 900) mw = 1360;
             if (double.IsNaN(mh) || mh < 600) mh = 860;
             w = (int)Math.Ceiling(mw * sx);
             h = (int)Math.Ceiling(mh * sy);
@@ -640,11 +640,11 @@ namespace QiDian
             catch (Exception ex) { AppPaths.Log(ex, "像素滚动"); }
         }
 
-        /// <summary>窗口最小尺寸就是默认打开尺寸（1300×860），不能再往小拖；小屏时按工作区收一点，避免超出屏幕。</summary>
+        /// <summary>窗口最小尺寸就是默认打开尺寸（1360×860），不能再往小拖；小屏时按工作区收一点，避免超出屏幕。</summary>
         void ApplyWindowChrome()
         {
             var wa = SystemParameters.WorkArea;
-            double minW = 1300, minH = 860;
+            double minW = 1360, minH = 860;
             if (wa.Width > 200) minW = Math.Min(minW, wa.Width - 40);
             if (wa.Height > 200) minH = Math.Min(minH, wa.Height - 40);
             // 小屏收窄也要有下限：否则工作区异常/多显示器切换时会把最小尺寸压到接近 0，
@@ -653,6 +653,14 @@ namespace QiDian
             minH = Math.Max(600, minH);
             _win.MinWidth = minW;
             _win.MinHeight = minH;
+            // v1.25.8 R1：Program.cs:208 在 Init() 之前用 XAML 的 MinWidth 把 Width 抬到 1360，
+            // 本函数按工作区夹小 MinWidth/MinHeight 之后，必须把 Width/Height 一并收敛到
+            // [minW, wa.Width] / [minH, wa.Height]，否则小工作区上窗口会越过工作区被切。
+            double capW = wa.Width > 200 ? wa.Width : double.PositiveInfinity;
+            double capH = wa.Height > 200 ? wa.Height : double.PositiveInfinity;
+            if (!double.IsNaN(_win.Width)) _win.Width = Math.Max(minW, Math.Min(_win.Width, capW));
+            if (!double.IsNaN(_win.Height)) _win.Height = Math.Max(minH, Math.Min(_win.Height, capH));
+            Shell.CenterOnScreen(_win);
 
             var root = Find<Border>("RootBorder");
             if (root != null) root.CornerRadius = new CornerRadius(0);
