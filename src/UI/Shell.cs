@@ -2993,6 +2993,13 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.25.1", new string[]
+            {
+                I18n.T("移除安装器第二页「安装完成后启动软件」选项：与完成页「立即运行 / 完成」重复决策，默认勾选还会在进入完成页瞬间自动启动，架空用户选择。"),
+                I18n.T("安装完成后是否启动统一由完成页「立即运行」决定；静默安装没有完成页，仍由显式 --launch / --no-launch 控制。"),
+                I18n.T("全量复核安装器六项自定义选项与九个静默参数，确认均真实生效；选项页说明文字上移收紧布局。"),
+                I18n.T("修复安装器自绘文字里 & 被吞掉：英文「Location & options」与德语「Ort & Optionen」曾显示成带下划线的 Location_options / Ort_Optionen，现统一补 TextFormatFlags.NoPrefix 按字面绘制。"),
+            });
             AddLog(host, "v1.25.0", new string[]
             {
                 I18n.T("四种系统来源页新增「打开系统设置」入口：一键进入 Windows 自带的启动应用页、启动文件夹、任务计划程序与服务管理器。"),

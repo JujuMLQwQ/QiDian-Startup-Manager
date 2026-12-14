@@ -112,7 +112,6 @@ namespace QiDianSetup
             A("跟随系统主题", "Follow system theme", "システムのテーマに従う", "시스템 테마 따르기", "Как в системе", "跟隨系統主題", "Systemdesign folgen");
             A("深色", "Dark", "ダーク", "어둡게", "Тёмная", "深色", "Dunkel");
             A("浅色", "Light", "ライト", "밝게", "Светлая", "淺色", "Hell");
-            A("安装完成后启动软件", "Launch the app after install", "インストール後にアプリを起動", "설치 후 앱 실행", "Запустить программу после установки", "安裝完成后啟動軟體", "App nach der Installation starten");
             A("无法降级安装", "Downgrade blocked", "ダウングレードできません", "다운그레이드할 수 없음", "Откат версии запрещён", "無法降級安裝", "Downgrade nicht möglich");
             A("已安装更高版本，请先卸载", "A newer version is installed; uninstall it first", "より新しいバージョンが入っています。先にアンインストールしてください", "더 최신 버전이 설치되어 있습니다. 먼저 제거하세요", "Установлена более новая версия; сначала удалите её", "已安裝更高版本，請先解除安裝", "Eine neuere Version ist installiert; zuerst deinstallieren");
             A("覆盖写入同版本，保留配置与数据", "Overwrite the same version, keeping settings and data", "同じバージョンを上書きし、設定とデータを保持", "같은 버전을 덮어쓰고 설정과 데이터 유지", "Перезаписать ту же версию, сохранив настройки и данные", "覆寫寫入同版本，保留設定與資料", "Gleiche Version überschreiben, Einstellungen und Daten behalten");

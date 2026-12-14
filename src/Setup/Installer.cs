@@ -15,7 +15,7 @@ namespace QiDianSetup
     static class Program
     {
         public const string AppName = "启点启动管理器";
-        public const string Version = "1.25.0";
+        public const string Version = "1.25.1";
         public const string Publisher = "启点工作室";
         public const string PayloadName = "QiDianApp.exe";
         public const string ExeName = "启点启动管理器.exe";
@@ -24,8 +24,7 @@ namespace QiDianSetup
         public const string RunValue = "QiDian";
         public static ApplicationContext Context;
         public static string UiLang, AppLang, AppTheme;   // 安装器界面语言 / 软件默认语言 / 主题偏好
-        public static bool LaunchAfter = true;            // 安装完成后启动软件（GUI 选项初值）
-        public static bool SilentLaunch;                   // 静默安装显式 --launch 才启动
+        public static bool SilentLaunch;                   // 静默安装显式 --launch 才启动（GUI 由完成页决定）
 
         public static string DefaultDir
         {
@@ -55,8 +54,8 @@ namespace QiDianSetup
                 else if (s.StartsWith("--switch-lang=", StringComparison.OrdinalIgnoreCase)) switchLang = s.Substring(14).Trim('"');
                 else if (s.StartsWith("--lang=", StringComparison.OrdinalIgnoreCase)) AppLang = s.Substring(7).Trim('"');
                 else if (s.StartsWith("--theme=", StringComparison.OrdinalIgnoreCase)) AppTheme = s.Substring(8).Trim('"');
-                else if (s.Equals("--launch", StringComparison.OrdinalIgnoreCase)) { LaunchAfter = true; SilentLaunch = true; }
-                else if (s.Equals("--no-launch", StringComparison.OrdinalIgnoreCase)) { LaunchAfter = false; SilentLaunch = false; }
+                else if (s.Equals("--launch", StringComparison.OrdinalIgnoreCase)) SilentLaunch = true;
+                else if (s.Equals("--no-launch", StringComparison.OrdinalIgnoreCase)) SilentLaunch = false;
                 else if (s.StartsWith("--shot=", StringComparison.OrdinalIgnoreCase)) shot = a.Substring(7).Trim('"');
                 else if (s.StartsWith("--dump=", StringComparison.OrdinalIgnoreCase)) dump = a.Substring(7).Trim('"');
                 else if (s.StartsWith("--step=", StringComparison.OrdinalIgnoreCase)) int.TryParse(s.Substring(7), out debugStep);
@@ -534,8 +533,10 @@ namespace QiDianSetup
             bool hcenter = true, bool ellipsis = false)
         {
             if (string.IsNullOrEmpty(s)) return;
+            // NoPrefix：TextRenderer 默认把 & 当助记符前缀（"Location & options" 会被吞成 "Location_options"），
+            // 安装器全是自绘控件、没有 Alt 助记符需求，统一按字面绘制 &。
             TextFormatFlags fl = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding
-                | TextFormatFlags.SingleLine | TextFormatFlags.PreserveGraphicsClipping;
+                | TextFormatFlags.SingleLine | TextFormatFlags.PreserveGraphicsClipping | TextFormatFlags.NoPrefix;
             fl |= hcenter ? TextFormatFlags.HorizontalCenter : TextFormatFlags.Left;
             if (ellipsis) fl |= TextFormatFlags.EndEllipsis;
             TextRenderer.DrawText(g, s, f, r, c, fl);
@@ -1092,7 +1093,7 @@ namespace QiDianSetup
         readonly bool _uninstallMode;
         readonly InstallInfo _info;
         readonly PathField _dir;
-        readonly Toggle _desktop, _startMenu, _autostart, _purge, _launch;
+        readonly Toggle _desktop, _startMenu, _autostart, _purge;
         readonly ComboField _appLang, _theme, _uiLang;
         readonly FlatBtn _browse, _ok, _cancel, _back;
         readonly Label _stateText, _stateDir, _pathInfo, _status, _done, _dirNote, _hint, _uninstInfo;
@@ -1113,7 +1114,7 @@ namespace QiDianSetup
         {
             public int Step = -1, Mode, AppLang, Theme;
             public string Dir;
-            public bool Desktop, StartMenu, Autostart, Launch, Purge;
+            public bool Desktop, StartMenu, Autostart, Purge;
         }
         static UiState _pending;
 
@@ -1320,14 +1321,12 @@ namespace QiDianSetup
             };
             o.Controls.Add(_uiLang);
 
-            _launch = new Toggle(SI18n.S("安装完成后启动软件"), Program.LaunchAfter)
-            { Location = new Point(PadX, 328), Width = ContentW };
-            o.Controls.Add(_launch);
+            // 安装完成后是否启动由完成页的「立即运行 / 完成」决定；此处只保留影响安装结果的持久选项。
             o.Controls.Add(new Label
             {
                 Text = SI18n.S("升级与修复会保留 QiDianData 里的配置、快照与隔离区；程序基于 .NET Framework 4.x，Windows 7 SP1 及以上自带。"),
                 Font = T.F(8.5f), ForeColor = T.Hint, AutoSize = false,
-                Location = new Point(PadX, 356), Size = new Size(ContentW, 40), BackColor = T.Bg
+                Location = new Point(PadX, 332), Size = new Size(ContentW, 40), BackColor = T.Bg
             });
 
             // ── 页 2：进度 ──
@@ -1444,7 +1443,7 @@ namespace QiDianSetup
                 _mode = st.Mode;
                 _dir.Value = st.Dir;
                 _desktop.Checked = st.Desktop; _startMenu.Checked = st.StartMenu;
-                _autostart.Checked = st.Autostart; _launch.Checked = st.Launch;
+                _autostart.Checked = st.Autostart;
                 _purge.Checked = st.Purge;
                 _appLang.SelectedIndex = st.AppLang; _theme.SelectedIndex = st.Theme;
                 RefreshCards();
@@ -1462,7 +1461,7 @@ namespace QiDianSetup
             {
                 Step = _step, Mode = _mode, Dir = _dir.Value,
                 Desktop = _desktop.Checked, StartMenu = _startMenu.Checked,
-                Autostart = _autostart.Checked, Launch = _launch.Checked, Purge = _purge.Checked,
+                Autostart = _autostart.Checked, Purge = _purge.Checked,
                 AppLang = _appLang.SelectedIndex, Theme = _theme.SelectedIndex
             };
             _pending = st;
@@ -1611,7 +1610,7 @@ namespace QiDianSetup
                     (_theme.SelectedIndex == 1 ? "dark" : _theme.SelectedIndex == 2 ? "light" : "system");
                 Setup.Install(dir, _desktop.Checked, _startMenu.Checked, _autostart.Checked, report, lang, theme);
                 _installedExe = Path.Combine(dir, Program.ExeName);
-                ShowDone(true);
+                ShowDone();
             }
             catch (Exception ex)
             {
@@ -1667,7 +1666,7 @@ namespace QiDianSetup
         /// <summary>截图/探针专用：直接切到指定向导页，不执行任何安装动作。</summary>
         public void DebugStep(int s) { ShowStep(s); }
 
-        void ShowDone(bool autoLaunch = false)
+        void ShowDone()
         {
             ShowStep(3);
             _done.Text = "✔  " + Program.AppName + " v" + Program.Version + SI18n.S(" 已就位");
@@ -1675,9 +1674,7 @@ namespace QiDianSetup
             _dir.Box.ReadOnly = true;
             _steps.Step = 2;
             if (_animEnabled) StartAnim(); else _steps.Invalidate();
-            // 「安装完成后启动软件」在这里生效：进入完成页即自动启动，而不是挂在「完成」按钮上。
-            // autoLaunch 只有真实安装流程传 true，演示/截图模式不启动软件。
-            if (autoLaunch && _launch != null && _launch.Checked) StartApp();
+            // 是否启动由完成页的「立即运行」决定，安装流程不自动拉起主程序。
         }
 
         void StartApp()

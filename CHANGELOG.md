@@ -4,6 +4,17 @@
 
 ---
 
+## v1.25.1 安装器启动决策去重与全量选项复核
+
+按用户「第二页『安装完成后启动』与第三页『立即运行 / 完成』冲突，全方面检查」反馈收口，仍由 **DeepSeek 与 WorkBuddy 共同推进**。改动前快照 `H:/Core/_pre_v1251` 保留。
+
+- **冲突根因**：选项页的 `_launch` Toggle 默认 `Program.LaunchAfter = true`，`ShowDone(true)` 在**进入完成页的瞬间**就 `StartApp()`；而完成页同时提供「立即运行」（`Launch()` → `StartApp()` + `Close()`）与「完成」（`Close()`）。「是否启动」被决定两次，且用户还没看到完成页软件就已启动，完成页的选择权被架空；完成页说明「点击「立即运行」马上开始」在默认路径下失真，再点一次只是被主程序单实例互斥（`QiDianStartupManager.SingleInstance` + 唤醒事件）唤醒已有实例，按钮形同虚设。
+- **处理（删而不是换）**：删除该 Toggle，以及 `Program.LaunchAfter`、`UiState.Launch`、`ShowDone(bool autoLaunch)` 整条自动启动链路；`ShowDone()` 只负责切页，安装完成后是否启动统一由完成页「立即运行」决定。`--launch` / `--no-launch` 收敛为只设 `SilentLaunch` —— 静默安装没有完成页，必须保留显式参数；GUI 安装不再受这两个参数影响。换成任何「安装后动作」都会与完成页按钮重复，换成「安装配置」又与已有六项重复，因此直接移除，选项页说明文字由 y=356 上移到 y=332 收紧布局。
+- **全量复核**：六项自定义选项（桌面快捷方式 / 开始菜单快捷方式 / 开机自动启动托管守护 / 软件默认语言 / 主题偏好 / 安装器语言）逐项追到 `Setup.Install()` 的 `desktop` / `startMenu` / `autostart` / `WriteInitialSettings(dir, lang, theme)` 与 `install-prefs.txt`，以及 `SwitchLanguageForTest()` 的 `UiState` 快照，确认均真实生效；九个静默参数（`--silent` / `--uninstall` / `--no-shortcuts` / `--force-dir` / `--purge` / `--dir=` / `--ui-lang=` / `--lang=` / `--theme=`）与 `--launch` / `--no-launch` 逐项核对分支，无无效项、无第二处重复决策。唯一口径差异如实记录：静默安装默认 `autostart=false` 且 `--no-shortcuts` 同时关两类快捷方式，比 GUI 更保守、粒度更粗，属设计取舍而非缺陷。
+- **全量检查顺带修掉一个真回归**：`T.DrawText()` 改用 `TextRenderer` 后漏了 `TextFormatFlags.NoPrefix`，`&` 被当助记符前缀吞掉 —— 英文步骤条「Location & options」显示成带下划线的 `Location_options`、德语「Ort & Optionen」显示成 `Ort_Optionen`（v1.24 从 GDI+ `DrawString` 切到 TextRenderer 时引入）。安装器全是自绘控件、没有 Alt 助记符需求，统一补 `NoPrefix` 按字面绘制；七语截图复核英 / 德两语均恢复 `&`。
+- **七语与文档**：主词条新增 4 条关于页更新日志与对应德语真译，繁中由字表自动转换；安装器 `SI18n` 删除不再使用的「安装完成后启动软件」词条（110 → 109 条，德语列仍零空 / 零英文回退 / 零汉字）；七语 README、兼容性说明、发展计划、card.svg、pack.ps1、release.json 同步。
+- **回归**：白盒 `--selftest-pure` 91/0/0、正式产物提权黑盒 `--selftest` 147/0/0；安装器启动链路源码级专项 31/31 PASS；安装器七语 × 3 页（选项页 / 完成页 / 概览页）共 21 张真实截图 + `DumpLayout` 全 0，人工核对中 / 英 / 德选项页与中文完成页；翻译审计 `A()` 991 / key 909 / `_de` 915 / 覆盖 909/909、`SI18n` 109 条零空零英文回退、七语 README 审计 PASS；七语 40 页 `CLIPSUM`/`ALIGNSUM` 全绿，`geom` 独立重跑 3 次 16/16、`traystrict` 3/3（首轮 1 项 FAIL 与 1 轮 INCONCLUSIVE 均为外部光标干扰，如实标注）；双形态各 91/0/0 + `--shot` 退出码 0；隔离安装（`--silent --no-launch`）/ 卸载全 0。`--silent --launch` 分支由源码断言覆盖，未实跑拉起主程序（避免与用户正在运行的真机实例争抢单实例互斥）。
+
 ## v1.25.0 系统设置入口、批量扩展与 GitHub Issues 组件化
 
 按用户「4 个系统方式都增加入口，快捷打开系统设置界面」「批量能力再补一补」「参考 qq-chat-exporter 的 issues 做一个」三点反馈收口，仍由 **DeepSeek 与 WorkBuddy 共同推进**。改动前快照 `H:/Core/_pre_v1250` 保留。
