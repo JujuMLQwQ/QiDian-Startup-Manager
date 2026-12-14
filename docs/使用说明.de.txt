@@ -1,4 +1,4 @@
-QiDian Start-Manager - Benutzerhandbuch (v1.25.2)
+QiDian Start-Manager - Benutzerhandbuch (v1.25.3)
 =====================================
 Dieses Handbuch ist in die App integriert: Über -> Benutzerhandbuch. Eine
 separate Textdatei wird nicht mehr mitgeliefert.
@@ -125,6 +125,11 @@ Desktopverknüpfung: Die Karte in den Einstellungen ergänzt das Symbol für die
                      Installation entfernt wurde; Name und Eigenschaften entsprechen
                      der Verknüpfung des Installers. Eine gleichnamige Datei wird nur
                      gemeldet, nie überschrieben oder gelöscht.
+Tray-Menü: QiDian öffnen / Neu scannen / Automatisch starten (Häkchen rechts)
+                     / Nach Updates suchen / Desktopverknüpfung erstellen /
+                     Einstellungen… / Aktivitätsprotokoll / Über / Beenden; alle Texte
+                     sind linksbündig. Auf der Abschlussseite des Installers erscheinen
+                     «Jetzt starten» und «Fertig» sofort ohne Mausbewegung.
 Kontextmenü: Befehl kopieren, Speicherort öffnen, Details anzeigen; erweiterte
              Einträge lassen sich in den Einstellungen abschalten.
 

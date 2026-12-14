@@ -4,6 +4,18 @@
 
 ---
 
+## v1.25.3 安装器按钮文字刷新、侧栏对齐统一与托盘菜单扩展
+
+按用户三条反馈（安装器完成页按钮文字、侧栏按钮对齐、托盘菜单左对齐并加新按钮）一起落地，仍由 **DeepSeek 与 WorkBuddy 共同推进**。改动前快照 `H:/Core/_pre_v1253` 保留。
+
+- **安装器文字刷新真 bug**：`FlatBtn` 等自绘 `Control` 的 `Text` 变更默认不触发重绘，`ShowStep(3)` 先把 `_cancel.Text` 设为「取消」再改「完成」，屏幕上一直停在旧值，直到鼠标移入触发 `OnMouseEnter → Invalidate()` 才更新；同一链路的「立即运行」也一样。给 `FlatBtn` / `Toggle` / `ModeCard` 三个用 `Control.Text` 绘制的自绘控件统一覆写 `OnTextChanged → Invalidate()`，从根上消除同类隐患（`StepBar.Step` 由动画分支显式 Invalidate、`ComboField.SelectedIndex` 已有 Invalidate，无同类缺口）。新增 `--probe-btntext` 运行时探针与 `--chain=<steps>` 切页链调试参数，仅显式调用时生效。
+- **侧栏对齐统一**：`RowBtn` 模板的 `ContentPresenter` 改由 `HorizontalContentAlignment` 控制（默认仍 Center，其它页面按钮不受影响）；「设置 / 关于 / 操作日志」三个整行按钮设为 Left，`Padding` 14,7、图文间距 9，与上方六个 `NavItem` 的图标起点一致。
+- **托盘菜单**：文字统一左对齐，起点由原来的 6+12+17=35px 收紧到 6+12=18px；`Item()` 改为「文字列 `*` 左对齐 + 状态列 Auto 右对齐」，✓ 移到行尾、`MenuItemStyle` 的 ContentPresenter 显式 Stretch，hover 高亮铺满整行；菜单宽度仍由最长译文自适应。
+- **托盘新增三个入口**：「检查更新」「关于」「创建桌面快捷方式」，全部复用已有七语词条；`TrayHost` 构造增 3 个 `Action`，由 `Program.ShowUpdateCheck` / `ShowAboutPage` / `ShowDesktopShortcut` 接线，分别调用 `Shell.CheckUpdateFromTray()`（与设置页「立即检查」同链路）、`Shell.ShowPage(2)`、`Shell.CreateDesktopShortcut()`（与设置页按钮同方法，只新增不覆盖）。探针里的 `TrayHost` 一律用空委托，绝不触发真实动作。
+- **可测性**：`PageProbe` 新增 `traymenu` 专项，真实弹出托盘菜单、量出每行文字相对菜单的 X 并校验统一左对齐、新入口、状态列在右侧，中 / 德双语各 10/10 PASS；安装器 `--probe-btntext` 做 A/B 对照（未修复基线 0/0/0 FAIL，修复后 1/1/1 PASS）。
+- **七语与文档**：新增 4 条关于页更新日志词条与 4 条德语真译，繁中由字表自动转换；七语 README、六语内置说明书、兼容性说明、发展计划、card.svg、pack.ps1、release.json 同步。
+- **回归**：白盒 97/0/0、正式产物提权黑盒 153/0/0、源码级静态断言 60/60；安装器 `--probe-btntext` A/B（未修复 0/0/0 FAIL → 修复后 1/1/1 PASS）、七语 `--chain=2,3` dump 全 0 且按钮文案正确、安装器七语 × 3 页 21 张截图 + dump 全 0；`traymenu` 中 / 德各 10/10、`sysentry` 12/12、`deskshortcut` 17/17；翻译 926/926=100%、`SI18n` 109 条、七语 README 审计 PASS；七语 40 页 `CLIPSUM`/`ALIGNSUM` 全绿；双形态各 97/0/0 + `--shot` 0、隔离安装/卸载全 0。如实标注：`geom` 首轮 15/16、独立重跑 16/16 / 16/16 / 15/16；`traystrict` 首轮 2/3、独立重跑一次 3/3、另两次 `cursor_moved` 明确标 INCONCLUSIVE（外部光标干扰，非功能回归）；真实托盘菜单点击新入口未实跑（避免触发真实动作或碰用户桌面），由结构专项 + 源码断言覆盖；Win7 SP1 真机验证仍待环境。
+
 ## v1.25.2 设置页一键创建桌面快捷方式
 
 按用户「继续增加个小的新功能，添加快捷方式到桌面」反馈，经口径确认后落地为 **给启点自身创建桌面快捷方式**（便携版补桌面图标、安装时取消勾选可事后补建），仍由 **DeepSeek 与 WorkBuddy 共同推进**。改动前快照 `H:/Core/_pre_v1252` 保留。

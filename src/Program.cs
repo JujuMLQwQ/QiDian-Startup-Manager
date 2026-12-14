@@ -17,7 +17,7 @@ namespace QiDian
 {
     public static class App
     {
-        public const string Version = "1.25.2";
+        public const string Version = "1.25.3";
         /// <summary>与安装器 Program.AppName 保持一致：桌面快捷方式、开始菜单与卸载入口都用这个名字。</summary>
         public const string AppName = "启点启动管理器";
         const string MutexName = "QiDianStartupManager.SingleInstance";
@@ -285,7 +285,8 @@ namespace QiDian
             else if (!minimized) win.WindowState = WindowState.Maximized;
 
             long tTray = Prof.Now;
-            Tray = new TrayHost(ShowWindow, ShowSettingsPage, ShowLogPage, () => { _shell.StartScan(); }, ToggleSelfStart, Quit);
+            Tray = new TrayHost(ShowWindow, ShowSettingsPage, ShowLogPage, () => { _shell.StartScan(); }, ToggleSelfStart, Quit,
+                ShowUpdateCheck, ShowAboutPage, ShowDesktopShortcut);
             Tray.InstallTaskbarHook(win);
             Prof.Span("托盘图标", tTray);
             // 窗口在前台时也把托盘图标钉住：切换最小化/最大化、重新激活都补一次
@@ -495,6 +496,26 @@ namespace QiDian
             if (_shell != null) _shell.ShowPage(3);
         }
 
+        public static void ShowAboutPage()
+        {
+            ShowWindow();
+            if (_shell != null) _shell.ShowPage(2);
+        }
+
+        /// <summary>托盘「检查更新」：先亮出主窗口，再走与设置页按钮相同的手动检查链路。</summary>
+        public static void ShowUpdateCheck()
+        {
+            ShowWindow();
+            if (_shell != null) _shell.CheckUpdateFromTray();
+        }
+
+        /// <summary>托盘「创建桌面快捷方式」：与设置页按钮同一方法，回显状态在窗口里可见。</summary>
+        public static void ShowDesktopShortcut()
+        {
+            ShowWindow();
+            if (_shell != null) _shell.CreateDesktopShortcut();
+        }
+
         static void ToggleSelfStart()
         {
             bool on = !SelfStart.IsEnabled();
@@ -633,7 +654,7 @@ namespace QiDian
         System.Windows.Interop.HwndSource _popupSource;
         IntPtr _mouseHook, _keyHook;
         LowLevelMouseProc _mouseProc, _keyProc;
-        readonly Action _open, _settings, _log, _rescan, _auto, _quit;
+        readonly Action _open, _settings, _log, _rescan, _auto, _quit, _checkUpdate, _about, _deskShortcut;
 
         const int NIM_ADD = 0, NIM_MODIFY = 1, NIM_DELETE = 2;
         const int NIF_MESSAGE = 0x01, NIF_ICON = 0x02, NIF_TIP = 0x04, NIF_INFO = 0x10;
@@ -914,10 +935,12 @@ namespace QiDian
             catch { }
         }
 
-        public TrayHost(Action open, Action openSettings, Action openLog, Action rescan, Action toggleAuto, Action quit)
+        public TrayHost(Action open, Action openSettings, Action openLog, Action rescan, Action toggleAuto, Action quit,
+            Action checkUpdate, Action about, Action deskShortcut)
         {
             _open = open; _settings = openSettings; _log = openLog;
             _rescan = rescan; _auto = toggleAuto; _quit = quit;
+            _checkUpdate = checkUpdate; _about = about; _deskShortcut = deskShortcut;
 
             // 托盘图标安装版 / 便携版走的是同一套代码：QiDian.portable 只改数据目录，不关托盘。
             try { _icon = LoadAppIcon(); }
@@ -1141,8 +1164,12 @@ namespace QiDian
                 cm.Items.Add(Sep());
                 cm.Items.Add(Item("开机自动启动", _auto, false, SelfStart.IsEnabled()));
                 cm.Items.Add(Sep());
+                cm.Items.Add(Item("检查更新", _checkUpdate, false, null));
+                cm.Items.Add(Item("创建桌面快捷方式", _deskShortcut, false, null));
+                cm.Items.Add(Sep());
                 cm.Items.Add(Item("设置…", _settings, false, null));
                 cm.Items.Add(Item("操作日志", _log, false, null));
+                cm.Items.Add(Item("关于", _about, false, null));
                 cm.Items.Add(Sep());
                 cm.Items.Add(Item("退出启点", _quit, false, null));
                 cm.Opened += (s, e) =>
@@ -1207,32 +1234,37 @@ namespace QiDian
             catch { }
         }
 
-        /// <summary>菜单项：勾选项前面留一列对勾位，没有勾选位的行不缩进，文字按样式垂直居中。</summary>
+        /// <summary>菜单项：文字统一左对齐（起点 6+12=18px），勾选状态移到右侧，
+        /// 不再用 17px 前置勾选列把文字推到中间；整行铺满，hover 高亮也是整行。</summary>
         MenuItem Item(string text, Action click, bool strong, bool? check)
         {
             var mi = new MenuItem();
             var win = System.Windows.Application.Current.MainWindow;
             var ist = win != null ? win.TryFindResource("MenuItemStyle") as Style : null;
             if (ist != null) mi.Style = ist;
-            // 用固定列而不是 StackPanel：勾选列对每一行都占 17px，文字才真正左对齐，
-            // 否则带 ✓ 的那一行会被自己的图标顶出去一格。
             var row = new Grid();
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(17) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var lbl = new TextBlock
+            {
+                Text = I18n.T(text),
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Left
+            };
+            if (strong) { lbl.FontWeight = FontWeights.SemiBold; lbl.Foreground = Theme.TextMain; }
+            Grid.SetColumn(lbl, 0);
+            row.Children.Add(lbl);
             var tick = new TextBlock
             {
                 Text = "✓", FontSize = 11,
                 Foreground = Theme.Accent,
+                Margin = new Thickness(12, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center,
-                HorizontalAlignment = HorizontalAlignment.Left,
+                HorizontalAlignment = HorizontalAlignment.Right,
                 Visibility = check.HasValue && check.Value ? Visibility.Visible : Visibility.Hidden
             };
-            Grid.SetColumn(tick, 0);
+            Grid.SetColumn(tick, 1);
             row.Children.Add(tick);
-            var lbl = new TextBlock { Text = I18n.T(text), VerticalAlignment = VerticalAlignment.Center };
-            if (strong) { lbl.FontWeight = FontWeights.SemiBold; lbl.Foreground = Theme.TextMain; }
-            Grid.SetColumn(lbl, 1);
-            row.Children.Add(lbl);
             mi.Header = row;
             mi.Click += (s, e) =>
             {

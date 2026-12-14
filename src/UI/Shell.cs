@@ -2725,7 +2725,8 @@ namespace QiDian
         }
 
         /// <summary>设置页「创建桌面快捷方式」：只新增文件，已有同名文件一律不碰，结果如实回显。</summary>
-        void CreateDesktopShortcut()
+        /// <summary>设置页与托盘菜单共用；只新增 .lnk，不覆盖、不删除。</summary>
+        public void CreateDesktopShortcut()
         {
             string detail;
             string r = DesktopShortcut.Create(out detail);
@@ -3020,6 +3021,13 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.25.3", new string[]
+            {
+                I18n.T("修复安装器进入完成页时按钮文字停在「取消」：自绘控件文字变更补上重绘，不必把鼠标移上去就会显示「完成」与「立即运行」。"),
+                I18n.T("侧栏「设置 / 关于 / 操作日志」三个按钮改为左对齐，图标起点与上方六个来源导航项统一。"),
+                I18n.T("托盘菜单文字统一左对齐并收紧缩进，状态勾选移到右侧，整行高亮不再短一截。"),
+                I18n.T("托盘新增「检查更新 / 关于 / 创建桌面快捷方式」三个入口，与设置页、关于页的按钮走同一条链路。"),
+            });
             AddLog(host, "v1.25.2", new string[]
             {
                 I18n.T("设置页新增「创建桌面快捷方式」：便携版可补桌面图标，安装时取消勾选也能事后补建，与安装器生成的快捷方式同名同属性。"),
@@ -3746,6 +3754,9 @@ namespace QiDian
                     : I18n.T("检查更新");
             }
         }
+
+        /// <summary>托盘「检查更新」入口；与设置页「立即检查」同链路。</summary>
+        public void CheckUpdateFromTray() { CheckUpdateAsync(false); }
 
         void CheckUpdateAsync(bool silent)
         {

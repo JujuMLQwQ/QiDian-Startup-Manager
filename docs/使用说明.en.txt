@@ -1,4 +1,4 @@
-QiDian Startup Manager - User Guide (v1.25.2)
+QiDian Startup Manager - User Guide (v1.25.3)
 =====================================
 This guide is built into the app: About -> User Guide. No separate txt file is needed.
 
@@ -107,6 +107,10 @@ Desktop shortcut: the "Desktop shortcut" card in Settings creates the icon for t
                   portable build, or restores it if unchecked during setup; it uses the
                   same name and properties as the installer's shortcut. An existing
                   same-named file is reported but never overwritten or deleted.
+Tray menu: Open QiDian / Rescan / Start with Windows (check mark on the right)
+                  / Check for updates / Create desktop shortcut / Settings... /
+                  Activity log / About / Quit; all labels are left-aligned.
+                  The installer finish page shows "Run now / Finish" immediately.
 Context menu: copy command, open location, view details; advanced entries can be
               turned off in Settings.
 

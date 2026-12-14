@@ -4,7 +4,7 @@
 
 Ein einziger Ort für alles, was Windows automatisch startet. Windows verteilt die Startpositionen auf die Run-Schlüssel der Registrierung, die Autostart-Ordner, die Anmelde- und Starttrigger der Aufgabenplanung sowie die automatisch startenden Windows-Dienste. Qidian führt sie alle in einer Liste zusammen und ergänzt eine **fünfte Startquelle: gehosteter Start** – ein eigener Hintergrunddienst von Qidian startet Ihre Programme in der von Ihnen festgelegten Reihenfolge mit Verzögerungen.
 
-> Version 1.25.2 · Einzelne exe-Datei · Keine Fremdabhängigkeiten · Windows 7 SP1 / 8 / 8.1 / 10 / 11 · Eingebaut: 简体中文 / 繁體中文 / English / 日本語 / 한국어 / Русский / Deutsch
+> Version 1.25.3 · Einzelne exe-Datei · Keine Fremdabhängigkeiten · Windows 7 SP1 / 8 / 8.1 / 10 / 11 · Eingebaut: 简体中文 / 繁體中文 / English / 日本語 / 한국어 / Русский / Deutsch
 
 [![Release](https://img.shields.io/github/v/release/JujuMLQwQ/QiDian-Startup-Manager?color=7C5CFF&label=release)](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/JujuMLQwQ/QiDian-Startup-Manager/total?color=3BA55D&label=downloads)](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/releases)
@@ -54,9 +54,9 @@ Ein selbst gezeichnetes rahmenloses WPF-Fenster mit hellem und dunklem Design, u
 
 ## Aktualisierungen
 
-Aktuell **v1.25.2**: **In den Einstellungen gibt es neu «Desktopverknüpfung erstellen»** (die portable Version kann das fehlende Desktopsymbol nachtragen, und wer den Haken bei der Installation entfernt hat, kann es später anlegen; Name und Eigenschaften entsprechen der Verknüpfung des Installers), **nur hinzufügen, nie überschreiben** (bei einer gleichnamigen Datei erscheint ein klarer Hinweis, es wird nichts überschrieben oder gelöscht) sowie **die Sonderprüfung deskshortcut, die in einem isolierten Ordner tatsächlich erzeugt und die Eigenschaften zurückliest, ohne den echten Desktop zu berühren**.
+Aktuell **v1.25.3**: **Schaltflächen auf der Abschlussseite des Installers korrigiert** (selbstgezeichnete Steuerelemente zeichnen bei Textänderungen neu, «Fertig» / «Jetzt starten» erscheinen sofort ohne Mausbewegung), **die drei Seitenleisten-Schaltflächen sind linksbündig** wie die sechs Navigationspunkte, und **das Tray-Menü ist linksbündig mit geringerem Einzug plus drei neuen Einträgen** (Nach Updates suchen / Über / Desktopverknüpfung erstellen; Häkchen rechts).
 
-Vorherige **v1.25.1**: **Die Option „App nach der Installation starten“ wurde von der Optionsseite entfernt** (sie duplizierte die Entscheidung „Jetzt starten / Fertig“ der Abschlussseite und startete standardmäßig aktiviert die App, bevor der Nutzer wählen konnte), **über den Start entscheidet jetzt allein die Abschlussseite**, die unbeaufsichtigte Installation behält `--launch` / `--no-launch`; **alle sechs benutzerdefinierten Optionen und neun Parameter wurden geprüft und wirken**.
+Vorherige **v1.25.2**: **In den Einstellungen gibt es neu «Desktopverknüpfung erstellen»** (die portable Version kann das fehlende Desktopsymbol nachtragen, und wer den Haken bei der Installation entfernt hat, kann es später anlegen; Name und Eigenschaften entsprechen der Verknüpfung des Installers), **nur hinzufügen, nie überschreiben** (bei einer gleichnamigen Datei erscheint ein klarer Hinweis, es wird nichts überschrieben oder gelöscht) sowie **die Sonderprüfung deskshortcut, die in einem isolierten Ordner tatsächlich erzeugt und die Eigenschaften zurückliest, ohne den echten Desktop zu berühren**.
 
 > Diese Ausgabe hat alle drei Ebenen der Selbstprüfung einmal durchlaufen – Black-Box (echtes Rendern / isoliertes Installieren, Aktualisieren, Reparieren, Deinstallieren / Sieben-Sprachen-Sonde), White-Box (Selbsttest reiner Funktionen) und Gray-Box (Vermessung der echten Fenstergeometrie + Screenshots mehrerer Assistentenseiten) – und wurde mit einem vor den Änderungen angefertigten Quelltext-Snapshot verglichen. Einzelheiten in [CHANGELOG.md](CHANGELOG.md).
 
@@ -64,8 +64,8 @@ Vorherige **v1.25.1**: **Die Option „App nach der Installation starten“ wurd
 
 | Version | Wesentliche Änderungen |
 | --- | --- |
+| v1.25.3 | Neuzeichnung des selbstgezeichneten Installer-Textes mit A/B-Probe, einheitliche RowBtn-Ausrichtung, zweispaltiges linksbündiges Tray-Menü mit drei Einträgen, traymenu-Prüfung auf Chinesisch und Deutsch; sieben Sprachen x 40 Seiten + beide Formen + isolierte Installationsregression vollständig grün |
 | v1.25.2 | Desktopverknüpfung für QiDian selbst mit einem Klick (gleicher Name und gleiche Eigenschaften wie der Installer), Erkennung gleichnamiger Dateien ohne Überschreiben, deskshortcut-Prüfung im isolierten Ordner 17/17; sieben Sprachen × 40 Seiten + beide Formen + isolierte Installationsregression vollständig grün |
-| v1.25.1 | Doppelte Startoption entfernt, Startentscheidung auf die Abschlussseite vereinheitlicht, Parameter der unbeaufsichtigten Installation unverändert, sechs Optionen und neun Parameter geprüft; sieben Sprachen × 40 Seiten + beide Formen + isolierte Installationsregression vollständig grün; verschlucktes & im selbst gezeichneten Text behoben |
 
 Frühere Änderungen siehe [CHANGELOG.md](CHANGELOG.md).
 

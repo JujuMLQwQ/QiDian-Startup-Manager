@@ -116,6 +116,25 @@ namespace QiDian
                 return;
             }
 
+            if (args.Length > 3 && args[3] == "traymenu")
+            {
+                var tm = new DispatcherTimer();
+                tm.Interval = TimeSpan.FromMilliseconds(300);
+                tm.Tick += (s, e) =>
+                {
+                    tm.Stop();
+                    TrayMenuCheck();
+                    Console.WriteLine("TRAYMENUDONE");
+                    try { _win.Close(); } catch { }
+                    app.Shutdown();
+                    Environment.Exit(_tmFail == 0 ? 0 : 1);
+                };
+                tm.Start();
+                app.Run();
+                Console.WriteLine("EXIT");
+                return;
+            }
+
             if (args.Length > 3 && args[3] == "geom")
             {
                 GeometryStart(app);
@@ -481,6 +500,87 @@ namespace QiDian
             Console.WriteLine("DESKSHORTCUTSUM pass=" + _dsPass + " fail=" + _dsFail);
         }
 
+        // ================= 托盘菜单结构专项（traymenu 模式）=================
+        static int _tmPass, _tmFail;
+        static void Tm(bool ok, string name, string detail)
+        {
+            if (ok) _tmPass++; else _tmFail++;
+            Console.WriteLine("  TRAYMENU " + (ok ? "PASS " : "FAIL ") + name + (detail.Length > 0 ? " -> " + detail : ""));
+        }
+
+        /// <summary>真实弹出托盘菜单，量出每一行文字相对菜单的 X，验证统一左对齐与新入口。</summary>
+        static void TrayMenuCheck()
+        {
+            _tmPass = 0; _tmFail = 0;
+            OpenTrayMenu();
+            System.Threading.Thread.Sleep(500);
+            try
+            {
+                var f = typeof(TrayHost).GetField("_menu", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                var cm = f == null ? null : f.GetValue(Tray()) as ContextMenu;
+                if (cm == null) { Tm(false, "托盘菜单已弹出", "menu=null"); return; }
+                Tm(cm.ActualWidth > 40 && cm.ActualHeight > 60, "托盘菜单尺寸有效",
+                    Math.Round(cm.ActualWidth, 1) + "x" + Math.Round(cm.ActualHeight, 1));
+                var texts = new List<string>();
+                var xs = new List<double>();
+                int tickCount = 0, sepCount = 0, itemCount = 0, tickCols = 0;
+                double tickX = -1;
+                bool ticksRight = true;
+                foreach (var it in cm.Items)
+                {
+                    if (it is Separator) { sepCount++; continue; }
+                    var mi = it as MenuItem;
+                    if (mi == null) continue;
+                    itemCount++;
+                    var g = mi.Header as Grid;
+                    if (g == null) { Tm(false, "菜单项使用 Grid 布局", "header=" + mi.Header); continue; }
+                    TextBlock txt = null, tick = null;
+                    foreach (UIElement c in g.Children)
+                    {
+                        var tb = c as TextBlock;
+                        if (tb == null) continue;
+                        if (Grid.GetColumn(c) == 0) txt = tb; else tick = tb;
+                    }
+                    if (txt == null) { Tm(false, "菜单项有文字列", "item=" + itemCount); continue; }
+                    texts.Add(txt.Text);
+                    double x = -1;
+                    try { x = Math.Round(txt.TranslatePoint(new Point(0, 0), cm).X, 1); } catch { }
+                    xs.Add(x);
+                    Console.WriteLine("  TRAYMENU item=" + txt.Text + " x=" + x
+                        + " tick=" + (tick == null ? "none" : tick.Visibility.ToString())
+                        + (tick != null ? " tickX=" + Math.Round(tick.TranslatePoint(new Point(0, 0), cm).X, 1) : ""));
+                    if (tick != null)
+                    {
+                        tickCols++;
+                        try
+                        {
+                            double tx = Math.Round(tick.TranslatePoint(new Point(0, 0), cm).X, 1);
+                            tickX = tx;
+                            if (tx < x + 20) ticksRight = false;
+                        }
+                        catch { }
+                        if (tick.Visibility == Visibility.Visible) tickCount++;
+                    }
+                }
+                Console.WriteLine("  TRAYMENU items=" + itemCount + " sep=" + sepCount + " tick=" + tickCount + " tickX=" + tickX);
+                Tm(itemCount == 9, "菜单项数量（原 6 + 新 3）", "items=" + itemCount);
+                Tm(texts.Contains(I18n.T("检查更新")), "新增「检查更新」入口", "");
+                Tm(texts.Contains(I18n.T("创建桌面快捷方式")), "新增「创建桌面快捷方式」入口", "");
+                Tm(texts.Contains(I18n.T("关于")), "新增「关于」入口", "");
+                Tm(tickCols == itemCount, "每项都有状态列（未勾选时 Hidden）", "cols=" + tickCols + "/" + itemCount);
+                Tm(tickCount <= 1, "可见勾选不超过一项", "visible=" + tickCount);
+                bool same = xs.Count > 0;
+                double x0 = xs.Count > 0 ? xs[0] : -1;
+                foreach (double x in xs) if (Math.Abs(x - x0) > 0.8) same = false;
+                Tm(same, "所有文字统一左对齐（X 一致）", "x0=" + x0 + " xs=" + string.Join(",", xs.ConvertAll(v => v.ToString()).ToArray()));
+                Tm(x0 >= 0 && x0 <= 22, "文字起点收紧到 18px 左右", "x0=" + x0);
+                Tm(ticksRight && tickX > x0 + 20, "状态标记统一在文字右侧", "tickX=" + tickX + " x0=" + x0);
+                GrabPopup("traymenu");
+            }
+            catch (Exception ex) { Tm(false, "托盘菜单专项无异常", ex.GetType().Name + " " + ex.Message); }
+            Console.WriteLine("TRAYMENUSUM pass=" + _tmPass + " fail=" + _tmFail);
+        }
+
         // ================= 灰盒几何自检（geom 模式）=================
         // 真实构造窗口与可视树后量测控件几何与文本内容，介于纯函数白盒与截图黑盒之间：
         // 既能证明「列表滚到底是否真的贴边」，也能证明窗口位置、二维码尺寸与页面内容正确。
@@ -685,7 +785,7 @@ namespace QiDian
         {
             try
             {
-                var th = new TrayHost(() => { }, () => { }, () => { }, () => { }, () => { }, () => { });
+                var th = new TrayHost(() => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { });
                 var show = typeof(TrayHost).GetMethod("ShowMenu", BindingFlags.NonPublic | BindingFlags.Instance);
                 var fld = typeof(TrayHost).GetField("_menu", BindingFlags.NonPublic | BindingFlags.Instance);
                 if (show == null || fld == null) { GCheck(false, "拿到托盘菜单入口", "no-reflection"); return; }
@@ -926,7 +1026,7 @@ namespace QiDian
             if (_tray == null)
             {
                 // 探针不走 App.Main，托盘没被创建：自己造一个只为截菜单
-                _tray = new TrayHost(() => { }, () => { }, () => { }, () => { }, () => { }, () => { });
+                _tray = new TrayHost(() => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { });
                 Console.WriteLine("  TRAY built");
             }
             return _tray;

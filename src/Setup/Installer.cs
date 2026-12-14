@@ -15,7 +15,7 @@ namespace QiDianSetup
     static class Program
     {
         public const string AppName = "启点启动管理器";
-        public const string Version = "1.25.2";
+        public const string Version = "1.25.3";
         public const string Publisher = "启点工作室";
         public const string PayloadName = "QiDianApp.exe";
         public const string ExeName = "启点启动管理器.exe";
@@ -35,8 +35,8 @@ namespace QiDianSetup
         static int Main(string[] args)
         {
             bool silent = false, uninstall = false, noShortcuts = false;
-            bool forceDir = false, purge = false, demo = false, demoDone = false, animshot = false;
-            string dir = null, shot = null, dump = null, switchLang = null;
+            bool forceDir = false, purge = false, demo = false, demoDone = false, animshot = false, probeBtnText = false;
+            string dir = null, shot = null, dump = null, switchLang = null, chain = null;
             int debugStep = -1;
             foreach (string a in args)
             {
@@ -59,6 +59,8 @@ namespace QiDianSetup
                 else if (s.StartsWith("--shot=", StringComparison.OrdinalIgnoreCase)) shot = a.Substring(7).Trim('"');
                 else if (s.StartsWith("--dump=", StringComparison.OrdinalIgnoreCase)) dump = a.Substring(7).Trim('"');
                 else if (s.StartsWith("--step=", StringComparison.OrdinalIgnoreCase)) int.TryParse(s.Substring(7), out debugStep);
+                else if (s.StartsWith("--chain=", StringComparison.OrdinalIgnoreCase)) chain = s.Substring(8).Trim('"');
+                else if (s.Equals("--probe-btntext", StringComparison.OrdinalIgnoreCase)) probeBtnText = true;
             }
 
             SI18n.Load(string.IsNullOrEmpty(UiLang) ? SI18n.Detect() : UiLang);
@@ -92,12 +94,37 @@ namespace QiDianSetup
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
+            // 自绘控件文字刷新专项：真实 WinForms 消息循环里改 Text，观察是否触发重绘。
+            // 修复前 Invalidate 计数为 0（屏幕停在「取消」，鼠标移入才变「完成」）。
+            if (probeBtnText)
+            {
+                using (Form host = new Form { StartPosition = FormStartPosition.Manual, Location = new Point(-3000, -3000), Size = new Size(240, 120) })
+                {
+                    int nb = 0, nt = 0, nm = 0;
+                    var b = new FlatBtn("取消", false); b.Invalidated += delegate { nb++; };
+                    var t = new Toggle("选项", false); t.Invalidated += delegate { nt++; };
+                    var m = new ModeCard("升级到 v1", ""); m.Invalidated += delegate { nm++; };
+                    host.Controls.Add(b); host.Controls.Add(t); host.Controls.Add(m);
+                    host.Show(); Application.DoEvents();
+                    b.Text = "完成"; t.Text = "另一项"; m.Text = "重新安装 v1";
+                    Application.DoEvents();
+                    Console.WriteLine("BTNTEXT FlatBtn=" + nb + " Toggle=" + nt + " ModeCard=" + nm);
+                    Console.WriteLine("BTNTEXT_SUM " + ((nb > 0 && nt > 0 && nm > 0) ? "PASS" : "FAIL"));
+                }
+                return 0;
+            }
+
             if (shot != null)
             {
                 SetupForm f = new SetupForm(uninstall, dir);
                 {
                     f.Show();
                     if (debugStep >= 0 && debugStep <= 4) f.DebugStep(debugStep);
+                    if (!string.IsNullOrEmpty(chain))
+                    {
+                        foreach (string part in chain.Split(','))
+                        { int cs; if (int.TryParse(part.Trim(), out cs) && cs >= 0 && cs <= 4) f.DebugStep(cs); }
+                    }
                     if (demo) f.DebugProgress();
                     if (demoDone) f.DebugDone();
                     if (!animshot) f.FreezeAnim();
@@ -820,6 +847,10 @@ namespace QiDianSetup
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
         }
 
+        /// <summary>自绘控件：Control.Text 变更默认不触发重绘，文字会停在旧值直到鼠标移入。
+        /// 显式失效后，切换向导页时按钮 / 卡片文字立刻更新。</summary>
+        protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Invalidate(); }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
@@ -864,6 +895,10 @@ namespace QiDianSetup
             Cursor = Cursors.Hand;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
         }
+
+        /// <summary>自绘控件：Control.Text 变更默认不触发重绘，文字会停在旧值直到鼠标移入。
+        /// 显式失效后，切换向导页时按钮 / 卡片文字立刻更新。</summary>
+        protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Invalidate(); }
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -1002,6 +1037,10 @@ namespace QiDianSetup
             Cursor = Cursors.Hand;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
         }
+        /// <summary>自绘控件：Control.Text 变更默认不触发重绘，文字会停在旧值直到鼠标移入。
+        /// 显式失效后，切换向导页时按钮 / 卡片文字立刻更新。</summary>
+        protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Invalidate(); }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
@@ -1646,7 +1685,7 @@ namespace QiDianSetup
             sb.AppendLine("uiLang=" + _uiLang.Bounds + " visible=" + _uiLang.Visible + " draw=OwnerDrawFixed(self)" + " idx=" + _uiLang.SelectedIndex + " parent=" + (_uiLang.Parent == null ? "null" : _uiLang.Parent.GetType().Name));
             sb.AppendLine("dir=" + _dir.Bounds + " value=" + _dir.Value + " readOnly=" + _dir.Box.ReadOnly);
             sb.AppendLine("stateText=" + _stateText.Text);
-            sb.AppendLine("ok=" + _ok.Bounds + " text=" + _ok.Text + " cancel=" + _cancel.Bounds);
+            sb.AppendLine("ok=" + _ok.Bounds + " text=" + _ok.Text + " cancel=" + _cancel.Bounds + " cancelText=" + _cancel.Text);
             return sb.ToString();
         }
 
