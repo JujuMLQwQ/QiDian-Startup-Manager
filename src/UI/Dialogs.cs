@@ -61,7 +61,7 @@ namespace QiDian
                 string x = @"<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='TextBox'>
 <Setter Property='Background' Value='" + Hex(Theme.Card) + @"'/><Setter Property='Foreground' Value='" + Hex(Theme.TextMain) + @"'/>
 <Setter Property='CaretBrush' Value='" + Hex(Theme.Accent) + @"'/><Setter Property='BorderThickness' Value='1'/>
-<Setter Property='BorderBrush' Value='" + Hex(Theme.Border) + @"'/><Setter Property='Padding' Value='10,8'/><Setter Property='FontSize' Value='12.5'/>
+<Setter Property='BorderBrush' Value='" + Hex(Theme.Border) + @"'/><Setter Property='Padding' Value='10,4'/><Setter Property='FontSize' Value='12.5'/>
 <Setter Property='VerticalContentAlignment' Value='Center'/>
 <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='TextBox'>
 <Border x:Name='bd' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1' CornerRadius='8'>

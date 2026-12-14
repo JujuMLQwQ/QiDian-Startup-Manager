@@ -189,6 +189,53 @@ namespace QiDian
                 Environment.Exit(_ccFail == 0 ? 0 : 1);
             }
 
+            // v1.25.8 ④：真机 GUI 输入复现用「保持窗口」态，停在编辑器页供 winlive.py 注入键盘/IME
+            if (args.Length > 3 && args[3] == "fieldlive")
+            {
+                var fl = new DispatcherTimer();
+                fl.Interval = TimeSpan.FromMilliseconds(900);
+                fl.Tick += (s, e) =>
+                {
+                    fl.Stop();
+                    _shell.ShowEditorPage(null);
+                    ClickKind("任务计划");
+                    var p = _win.PointToScreen(new Point(0, 0));
+                    Console.WriteLine("FIELDLIVE window=" + (int)p.X + "," + (int)p.Y
+                        + " size=" + (int)_win.ActualWidth + "x" + (int)_win.ActualHeight);
+                    var fp = new DispatcherTimer();
+                    fp.Interval = TimeSpan.FromMilliseconds(800);
+                    fp.Tick += (fps, fpe) =>
+                    {
+                        fp.Stop();
+                        int bi = 0;
+                        foreach (var tb in All<TextBox>(_win))
+                        {
+                            if (!tb.IsVisible || tb.ActualHeight < 1) continue;
+                            var q = tb.PointToScreen(new Point(0, 0));
+                            Console.WriteLine("FIELDLIVE box" + bi + "=" + (int)q.X + "," + (int)q.Y
+                                + " size=" + (int)tb.ActualWidth + "x" + (int)tb.ActualHeight
+                                + " name=" + (string.IsNullOrEmpty(tb.Name) ? "-" : tb.Name)
+                                + " text=" + (tb.Text ?? "").Replace("\r", " ").Replace("\n", " "));
+                            bi++;
+                        }
+                        Console.WriteLine("FIELDLIVE READY");
+                    };
+                    fp.Start();
+                };
+                fl.Start();
+                app.Run();
+                Console.WriteLine("EXIT");
+                return;
+            }
+
+            // v1.25.8 ④：输入框 PART_ContentHost 视口定量断言（AC-4.2 / AC-4.3）
+            if (args.Length > 3 && args[3] == "fieldvp")
+            {
+                FieldVpStart(app);
+                app.Run();
+                Console.WriteLine("EXIT");
+                Environment.Exit(_fvBad == 0 ? 0 : 1);
+            }
 
             if (args.Length > 3 && args[3] == "func2")
             {
@@ -2342,5 +2389,99 @@ namespace QiDian
             CcNext();
         }
 
+        // ================= v1.25.8 ④ 输入框视口断言（fieldvp） =================
+        static int _fvChecked, _fvBad, _fvSmall, _fvIdx;
+        static string[] _fvTags;
+        static Action[] _fvActs;
+        static Application _fvApp;
+
+        /// <summary>
+        /// AC-4.2 / AC-4.3：逐个可见 TextBox 找模板里的 PART_ContentHost，按 metrics.txt 同格式 dump
+        /// TextBox 高 / ScrollViewer 高 / ExtentHeight / ViewportHeight，断言无垂直滚动（ExtentHeight<=ViewportHeight+0.5）。
+        /// SearchBox 的 ScrollViewer 是 VerticalAlignment=Center 的自适应高度（无 Padding），
+        /// 单独记为 center 类：只看是否被裁，不套用 24 DIP 下限（下限针对带 Padding 的 FieldBox / Dialogs.Input）。
+        /// </summary>
+        static void ScanFieldViewport(string tag)
+        {
+            try
+            {
+                var root = _win.Content as FrameworkElement;
+                if (root == null) return;
+                var sb = new StringBuilder();
+                foreach (var tb in All<TextBox>(root))
+                {
+                    if (!tb.IsVisible || tb.ActualHeight < 0.5) continue;
+                    ScrollViewer host = null;
+                    foreach (var sv in All<ScrollViewer>(tb))
+                        if (sv.Name == "PART_ContentHost") { host = sv; break; }
+                    if (host == null) continue;
+                    double tah = tb.ActualHeight, ah = host.ActualHeight;
+                    double eh = host.ExtentHeight, vh = host.ViewportHeight;
+                    string owner = string.IsNullOrEmpty(tb.Name) ? tb.GetType().Name : tb.Name;
+                    // PRD 所说「视口」= TextBox 内容区可用高：控件高 - 上下边框 - 上下 Padding。
+                    // PART_ContentHost 是 VerticalAlignment=Center 的内容自适应 ScrollViewer，
+                    // 所以 ViewportHeight 本身是行盒高（~19 DIP），不能拿它当 24 DIP 下限的度量。
+                    double avail = tah - tb.BorderThickness.Top - tb.BorderThickness.Bottom
+                                   - tb.Padding.Top - tb.Padding.Bottom;
+                    bool noClip = eh <= vh + 0.5;
+                    bool fit = ah <= avail + 0.5;
+                    bool vp24 = avail >= 23.5;
+                    bool ok = noClip && fit && vp24;
+                    _fvChecked++;
+                    if (!ok) _fvBad++;
+                    if (!vp24) _fvSmall++;
+                    Console.WriteLine("  V " + tag + " " + owner + " TextBoxH=" + tah.ToString("0.00")
+                        + " Avail=" + avail.ToString("0.00") + " ActualHeight=" + ah.ToString("0.00")
+                        + " ExtentHeight=" + eh.ToString("0.00") + " ViewportHeight=" + vh.ToString("0.00")
+                        + " noClip=" + noClip + " fit=" + fit + " vp24=" + vp24 + " ok=" + ok);
+                    sb.AppendLine("V\t" + tag + "\t" + owner + "\t" + tah.ToString("0.00") + "\t"
+                        + avail.ToString("0.00") + "\t" + ah.ToString("0.00") + "\t" + eh.ToString("0.00")
+                        + "\t" + vh.ToString("0.00") + "\t" + ok);
+                }
+                File.AppendAllText(Path.Combine(_out, "fieldvp.txt"), sb.ToString(), Encoding.UTF8);
+            }
+            catch (Exception ex) { Console.WriteLine("  FIELDVPFAIL " + tag + " :: " + ex.Message); _fvBad++; }
+        }
+
+        static void FieldVpDone(Application app)
+        {
+            Console.WriteLine("FIELDVPSUM checked=" + _fvChecked + " bad=" + _fvBad + " vp<24=" + _fvSmall);
+            try { _win.Close(); } catch { }
+            app.Shutdown();
+            Environment.Exit(_fvBad == 0 ? 0 : 1);
+        }
+
+        static void FieldVpStart(Application app)
+        {
+            _fvApp = app;
+            _fvIdx = 0;
+            // 覆盖 page_editor_task / page_editor_hosted / page_details / 弹窗输入框所在的各页
+            _fvTags = new[] { "list", "editor", "editor_task", "editor_hosted", "editor_cmd", "detail", "settings", "about" };
+            _fvActs = new Action[] {
+                () => { },
+                () => _shell.ShowEditorPage(null),
+                () => { _shell.ShowEditorPage(null); ClickKind("任务计划"); },
+                () => { _shell.ShowEditorPage(null); ClickKind("软件托管"); },
+                () => { _shell.ShowEditorPage(null); ClickKind("软件托管"); ToggleRowSwitch("按命令行启动（cmd /c）"); },
+                () => ShowDetail(),
+                () => _shell.ShowPage(1),
+                () => _shell.ShowPage(2)
+            };
+            var t = new DispatcherTimer();
+            t.Interval = TimeSpan.FromMilliseconds(700);
+            t.Tick += (s, e) =>
+            {
+                if (_fvIdx >= _fvActs.Length) { t.Stop(); FieldVpDone(app); return; }
+                // 两拍：先执行切页动作，下一拍（页面已布局完）再量测，避免量到上一页的旧控件
+                int i = _fvIdx;
+                try { _fvActs[i](); } catch (Exception ex) { Console.WriteLine("  FV-STEP-EX " + ex.Message); }
+                var t2 = new DispatcherTimer();
+                t2.Interval = TimeSpan.FromMilliseconds(420);
+                t2.Tick += (s2, e2) => { t2.Stop(); ScanFieldViewport(_fvTags[i]); };
+                t2.Start();
+                _fvIdx++;
+            };
+            t.Start();
+        }
     }
 }

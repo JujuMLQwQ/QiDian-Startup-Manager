@@ -84,7 +84,7 @@ namespace QiDian
                 tb.Background = Theme.CardHover;
                 tb.BorderBrush = Theme.Border;
                 tb.BorderThickness = new Thickness(1);
-                tb.Padding = new Thickness(9, 7, 9, 7);
+                tb.Padding = new Thickness(9, 2, 9, 2);
             }
             return tb;
         }

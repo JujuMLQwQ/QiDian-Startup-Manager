@@ -418,7 +418,7 @@
       <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
       <Setter Property="CaretBrush" Value="{DynamicResource AccentBrush}"/>
       <Setter Property="FontSize" Value="12.5"/>
-      <Setter Property="Padding" Value="9,7"/>
+      <Setter Property="Padding" Value="9,2"/>
       <Setter Property="Height" Value="34"/>
       <Setter Property="Template">
         <Setter.Value>
