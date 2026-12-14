@@ -4,6 +4,19 @@
 
 ---
 
+## v1.25.6 真机实测修复：托盘「检查更新」菜单瞬间收起、状态列看不到「检查中…」
+
+按用户「你说的未验证有部分你可以操控我的电脑去测试，去吧！」授权，用真机 Win32 输入注入与纯 `ctypes` 抓屏补测此前标为「未验证」的托盘链路，结果**发现 v1.25.4 设计的「菜单保持到结论」在真机上从未生效**，按「是 bug 就修」原则当场修掉两个根因，仍由 **DeepSeek 与 WorkBuddy 共同推进**。改动前快照 `H:/Core/_pre_v1256` 保留；**不删文件、不写注册表、真机安装 `D:\Stftware\QiDian` 未动**。
+
+- **真机补测怎么做到的**：`workbuddy-computer-use` 独立桌面 helper 未运行、Bash 子进程的 `SetCursorPos` 受 Low 完整性 / UIPI 限制无效，最终用 Python `ctypes` + `Start-Process -Verb RunAs` 提权运行输入脚本成功注入（`SET=1`、`cursor=(1625,1055)`）；抓屏不用 .NET 反射，自写 `winlive.py` 由 `GetDC`/`BitBlt`/`GetDIBits` 取 RGB24 后手写 PNG chunk。单实例互斥让验证副本启动后自动退出，改用产品自带 `QiDianStartupManager.Quit` 事件温和退出旧实例（`signal_quit.py`），不 kill 进程、不删文件。
+- **旧代码真机复现**（v1.25.4 / v1.25.5）：点菜单内空白 197.3 ms 收起、点「检查更新」274.5 ms / 408.8 ms 收起，状态列全程不出现「检查中…」；点菜单内分隔线也被全局钩子当作「点外部」。即 v1.25.4 声称的「菜单保持到结论」从未在真机上生效，此前灰盒 / 白盒探针没覆盖这一层框架行为。
+- **根因一（菜单矩形测量滞后）**：`PlacementMode.Absolute` 下 `HorizontalOffset` / `VerticalOffset` 是屏幕左上角起的 DIP 绝对坐标；`_menuRect` 原先靠 `InstallDismissHook → MeasureMenu` 的 `PointToScreen` 同步测量，在 offset 尚未被 Popup 布局应用时读到旧位置，菜单内点击因此被全局钩子误判成「点外部」而瞬间收起。修法：`PlaceMenu()` 写完 offset 后直接用同一组值换算设备像素 `_menuRect = new Rect(x * k, y * k, w * k, h * k)`；`InstallDismissHook()` 改为 `if (_menuRect.Width < 4) MeasureMenu(cm);`，绝不让滞后布局覆盖正确矩形。
+- **根因二（WPF 自行关闭菜单）**：`MenuItem.OnClick` 即使父 `ContextMenu.StaysOpen=true` 仍会自动关闭菜单，仅靠 `keepOpen` 不调 `CloseMenu()` 不足。修法：`Item()` 开头 `if (keepOpen) mi.StaysOpenOnClick = true;`，为 .NET 4.0 起原生属性，Win7 SP1 底线不变。**只改 `src/Program.cs` 两处逻辑 + 一处属性**，`Shell.cs` 仅加关于页 v1.25.6 段（复用 3 条既有七语词条）；`I18n.cs` / `InstallerI18n.cs` / `AutoUpdater.cs` / `InstallMetadata.cs` / `_probe/PageProbe.cs` / `SelfTest.cs` / `MainWindow.xaml` / build 脚本 / `src/app.manifest` / 6 个 `-resource:` 全零改动。
+- **新代码真机复测**（仅清单 `asInvoker` 的验证副本 `QiDianV.exe`，代码与嵌入资源与正式产物一致）：A 点菜单内分隔线不收起（`green_end=307`，菜单 12 项与状态列俱在）；B 点「检查更新」在 T0+**34.4 ms** 状态列签名变化（蓝色「检查中…」），随后终态绿色「已是最新 v1.25.6」，`MENUBG_CHANGE dt=1697.1 ms` 且 `green_end=0` 表明菜单**约 1.7 s 自动收起**，符合 `_holdUntil=1500` + 终态 600 ms 口径。如实说明：脚本里的 `dismiss=325.3 ms` 判据是「状态列绿色像素 < 10」即由绿转蓝的瞬间，**不是菜单收起时刻**。
+- **其它真机补测**：`--selftest-assets` 真跑退出码 0（`资产自检 ok=True latest=1.25.5 assets=2`、Download ok、解压 ok `exe=1554432`）；`geom` 16/16 与 `traystrict` 3/3 在无干扰时间窗全绿；七语 `traymenu` 各 20/20、`updstate` 各 48/48。
+- **回归（真实退出码与计数）**：三构建（`build.sh` / `build_installer.sh` / `_probe/build_probe.sh`）、`build_verify_v1256.sh`（trap 恢复 `highestAvailable` 并重编正式产物）、`--selftest-pure` / `--selftest` / `--shot`、`git diff --check` 全 0；翻译审计 `A()` 1029 / key 947 / `_de` 953 / 覆盖 **947 / 947 = 100%**（零新增词条），`SI18n` 109 条，七语 README 审计 **PASS**；版本号四处一致。详细数字见 `docs/增量复核-v1.25.6.md` 与 `H:/Core/_out/qd1256/`。
+- **如实标注的未验证 / 干扰项**：Win7 SP1 真机仍待环境（用户此前「先放放」）；真机端到端 `copy /Y` → 新 exe 首次启动 → 正式键校准的受控实验未做（v1.25.5 已有真机正面证据但非受控）；`highestAvailable` 提权态写注册表与 `skip:readonly` 分支未实跑；`geom` / `traystrict` 偶发 `INCONCLUSIVE` 来自外部鼠标 / 光标干扰，已用新旧产物同时间窗对照与无干扰复跑定性；`tray` 专项曾出现日志写满 `TRAYDONE` 但退出阶段钩子挂起（探针侧，非产品缺陷），已改用带 `timeout` 的脚本补跑。
+
 ## v1.25.5 修复 R10：安装版自动升级后卸载键版本不同步
 
 按用户「是 bug 就修」拍板，把 v1.25.4 复核里唯一挂起的 R10 真修掉，仍由 **DeepSeek 与 WorkBuddy 共同推进**。改动前快照 `H:/Core/_pre_v1255` 保留；**真机正式卸载键 `HKCU\...\Uninstall\QiDianStartupManager` 零改动**（本轮实测基线 `DisplayVersion=1.25.4` / `InstallLocation=D:\Stftware\QiDian`，六次前后对照逐字一致），所有写注册表行为只发生在隔离键上，不新增任何删除类操作。

@@ -18,7 +18,7 @@ namespace QiDian
 {
     public static class App
     {
-        public const string Version = "1.25.5";
+        public const string Version = "1.25.6";
         /// <summary>与安装器 Program.AppName 保持一致：桌面快捷方式、开始菜单与卸载入口都用这个名字。</summary>
         public const string AppName = "启点启动管理器";
         const string MutexName = "QiDianStartupManager.SingleInstance";
@@ -778,7 +778,9 @@ namespace QiDian
             EnsureDismissHwnd();
             try
             {
-                MeasureMenu(cm);
+                // v1.25.6：_menuRect 由 PlaceMenu 用绝对 DIP 坐标直接算出（设备像素），
+                // 此处只在确实没算出来时才退回同步测量，绝不让滞后布局覆盖正确矩形。
+                if (_menuRect.Width < 4) MeasureMenu(cm);
                 _watchPrimed = false;
                 _primedAt = Environment.TickCount;
                 // 开菜单瞬间 Current 已经是当下结论，别再补一次无意义的 WM_REFRESH。
@@ -1389,6 +1391,12 @@ namespace QiDian
                 if (y + h > wa.Bottom - 8) y = wa.Bottom - h - 8;
                 cm.HorizontalOffset = x;
                 cm.VerticalOffset = y;
+                // v1.25.6：Absolute 模式下 offset 就是屏幕左上角起的 DIP 绝对坐标，
+                // 这里直接用同一组值换算成设备像素写 _menuRect。原先靠 InstallDismissHook
+                // → MeasureMenu 的 PointToScreen 同步测量，在 offset 尚未被 Popup 布局应用时
+                // 会读到旧位置，导致菜单内点击被全局钩子误判成「点外部」而瞬间收起
+                // （真机实测：点「检查更新」274ms 收起、状态列全程不出现「检查中…」）。
+                _menuRect = new Rect(x * k, y * k, w * k, h * k);
             }
             catch { }
         }
@@ -1400,6 +1408,10 @@ namespace QiDian
                       bool statusHost = false, bool keepOpen = false)
         {
             var mi = new MenuItem();
+            // v1.25.6：WPF 的 MenuItem.OnClick 即使父级 ContextMenu.StaysOpen=true 也会自行把菜单关掉，
+            // 仅靠 keepOpen 不调 CloseMenu() 不足以让「检查更新」菜单留到结论。用框架原生
+            // StaysOpenOnClick（.NET 4.0 起，Win7 SP1 底线可用）从源头阻止这一层自动关闭。
+            if (keepOpen) mi.StaysOpenOnClick = true;
             var win = System.Windows.Application.Current.MainWindow;
             var ist = win != null ? win.TryFindResource("MenuItemStyle") as Style : null;
             if (ist != null) mi.Style = ist;

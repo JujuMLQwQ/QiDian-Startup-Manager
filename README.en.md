@@ -4,7 +4,7 @@
 
 A single place to manage everything Windows starts automatically. Windows scatters startup locations across the registry Run keys, Startup folders, Task Scheduler logon/boot triggers, and services set to start at boot. QiDian pulls all of them into one list, and adds a **fifth kind of startup: Hosted Startup** — a QiDian-owned daemon that launches your programs in the delay order you choose.
 
-> Version 1.25.5 · Single-file exe · No third-party dependencies · Windows 7 SP1 / 8 / 8.1 / 10 / 11 · Built-in 简体中文 / 繁體中文 / English / 日本語 / 한국어 / Русский / Deutsch
+> Version 1.25.6 · Single-file exe · No third-party dependencies · Windows 7 SP1 / 8 / 8.1 / 10 / 11 · Built-in 简体中文 / 繁體中文 / English / 日本語 / 한국어 / Русский / Deutsch
 
 [![Release](https://img.shields.io/github/v/release/JujuMLQwQ/QiDian-Startup-Manager?color=7C5CFF&label=release)](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/JujuMLQwQ/QiDian-Startup-Manager/total?color=3BA55D&label=downloads)](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/releases)
@@ -54,9 +54,9 @@ A custom-drawn borderless WPF window with light/dark themes switched at runtime 
 
 ## Updates
 
-Current **v1.25.5**: **fixed the uninstall metadata going stale after an installed build self-updates** (`copy /Y` swaps only the exe and leaves `DisplayVersion` behind, skewing the installer downgrade guard and same-version reinstall decision), **idempotent self-healing calibration on the next launch of the new exe** (only for installed builds whose directory matches and whose recorded version is older; writes just `DisplayVersion` and `EstimatedSize`, never creates or deletes a key), **HKCU-only scope on the existing uninstall key** (no HKLM writes, no changes to the Run value, shortcuts or other uninstall values), **calibration recorded only in the log, never in the UI** (status bar, tray, cards and all seven-language strings untouched), plus **five isolated real-run scenarios with a before/after comparison proving the production uninstall key was untouched**.
+Current **v1.25.6**: **fixed a real bug where clicking "Check for updates" in the tray closed the menu instantly and the status column never showed "Checking…"** (the v1.25.4 "keep the menu open until the result" design never actually worked on a real machine), **verified on the real desktop: "Checking…" appears 34 ms after the click** (then "Up to date v1.25.6", and the menu closes itself after about 1.7 s — the 1.5 s minimum plus 600 ms for the terminal state), **two root causes fixed** (the menu rectangle was measured before Absolute-mode offsets were applied, so clicks inside the menu were treated as clicks outside by the global hook; and WPF's `MenuItem.OnClick` closes the parent ContextMenu even with `StaysOpen=true`), **only two small code changes** (compute the device-pixel rectangle directly from absolute DIP coordinates, and use the framework's `StaysOpenOnClick`, available since .NET 4.0 so the Windows 7 SP1 baseline holds), **no files deleted, no registry writes, no changes to the installed copy**; self-tests, seven-language probes, both builds and the 100% translation audit all green.
 
-Previous **v1.25.4**: **three new tray entries** (Open data folder / Open system settings / How to use), **a wider 260 DIP menu with a live status column on the Check for updates row** (Checking... / Up to date / New version / Download progress / Check failed), **one update state machine shared by the status bar, title badge, settings card and About card**, **the menu staying open until the check finishes**, **one lightweight status-bar receipt for the silent startup check**, and **a 12-point review of the self-update chain with the silent batch failure now logged and reported**.
+Previous **v1.25.5**: **fixed the uninstall metadata going stale after an installed build self-updates** (`copy /Y` swaps only the exe and leaves `DisplayVersion` behind, skewing the installer downgrade guard and same-version reinstall decision), **idempotent self-healing calibration on the next launch of the new exe** (only for installed builds whose directory matches and whose recorded version is older; writes just `DisplayVersion` and `EstimatedSize`, never creates or deletes a key), **HKCU-only scope on the existing uninstall key** (no HKLM writes, no changes to the Run value, shortcuts or other uninstall values), **calibration recorded only in the log, never in the UI** (status bar, tray, cards and all seven-language strings untouched), plus **five isolated real-run scenarios with a before/after comparison proving the production uninstall key was untouched**.
 
 > This release ran all three layers of self-checks — black-box (real rendering / isolated install, upgrade, repair, uninstall / seven-language probe), white-box (pure-function self-test), and gray-box (real window geometry measurements + multi-page wizard screenshots) — and compared against a source snapshot taken before the changes. See [CHANGELOG.md](CHANGELOG.md).
 
@@ -64,8 +64,8 @@ Previous **v1.25.4**: **three new tray entries** (Open data folder / Open system
 
 | Version | Main changes |
 | --- | --- |
+| v1.25.6 | Fixed the tray menu not staying open (real-desktop finding): rectangle computed from absolute coordinates + `StaysOpenOnClick`; "Checking…" at 34 ms, auto-dismiss at ~1.7 s; self-tests / 7-language probes / dual form / translation audit all green |
 | v1.25.5 | R10 fix: idempotent uninstall-key version calibration in InstallMetadata.cs, only two values written and no key created or deleted, 9 pure self-test assertions, five isolated real-run scenarios with the real uninstall key unchanged; build, self-tests and seven-language README audit all pass |
-| v1.25.4 | Three new tray entries and a 260 DIP menu, an eight-state snapshot with a read-only bridge in UpdateState.cs, a live status column with dual-channel refresh, a silent startup receipt, a 12-point self-update review and the R5/R9 fixes; seven languages x 40 pages + both forms + isolated install regression all green |
 
 For earlier versions see [CHANGELOG.md](CHANGELOG.md).
 
