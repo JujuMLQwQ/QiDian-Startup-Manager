@@ -47,6 +47,10 @@ namespace QiDian
         string _groupFilter = ""; // "" 全部；"\u0001" 未分组；其他为组名
         bool _syncingCombo;       // 重建下拉项时抑制 SelectionChanged 回环
         ListBox _list;            // 主列表，多选与批量操作要用
+        // v1.25.8 ③：进详情的三条路径（CmdDetails / MouseDoubleClick / 卡片单击）收口到
+        // ShowDetails()，用「同项 + 400ms」token 吞掉双击的第二次调用，避免详情页重建两次。
+        long _detailsGateTick;
+        StartupEntry _detailsGateEntry;
         string _viewSig = "";     // 当前列表的成员签名：成员没变就不重建，免得整列表闪一次
         string _search = "";
         TextBlock _empty;
@@ -159,6 +163,12 @@ namespace QiDian
             EnablePixelScroll(list);
             list.ItemsSource = _view;
             list.MouseDoubleClick += (s, e) => { var it = list.SelectedItem as StartupEntry; if (it != null) ShowDetails(it); };
+            // v1.25.8 ③：整行卡片单击进详情。挂 ListBox 一次（隧道 + Up），不随 Recycling 容器回收；
+            // 不用 HookCardPress（统计卡专用冒泡式），不挂 Down（那时 ListBoxItem 还未选中）。
+            // 注意：UIElement.PreviewMouseLeftButtonUpEvent 在 WPF 是 Direct 策略（实证挂在 ListBox 上收不到
+            // 子元素 RaiseEvent），必须用真正 Tunnel 的 Mouse.PreviewMouseUpEvent + ChangedButton 门。
+            list.AddHandler(Mouse.PreviewMouseUpEvent,
+                            new MouseButtonEventHandler(OnCardPreviewUp), false);
             list.SelectedItem = null;
 
             _empty = new TextBlock();
@@ -3897,7 +3907,61 @@ namespace QiDian
 
         void ShowDetails(StartupEntry e)
         {
+            if (e == null) return;
+            long now = Environment.TickCount;
+            if (_detailsGateEntry == e && now - _detailsGateTick < 400) return;
+            _detailsGateTick = now;
+            _detailsGateEntry = e;
             ShowDetailsPage(e);
+        }
+
+        /// <summary>v1.25.8 ③：ListBox 上的隧道 Up 回调。所有条件都是「不进详情」的门，绝不吞事件。</summary>
+        void OnCardPreviewUp(object sender, MouseButtonEventArgs e)
+        {
+            if (e.ChangedButton != MouseButton.Left) return;
+            if (e.ClickCount >= 2) return;
+            if ((Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift | ModifierKeys.Alt)) != 0) return;
+            if (_page != 0 || _list == null) return;
+            if (_list.SelectedItems.Count > 1) return;
+            var it = HitCardEntry(e.OriginalSource as DependencyObject);
+            if (it == null) return;
+            ShowDetails(it);
+        }
+
+        /// <summary>
+        /// v1.25.8 ③：从 OriginalSource 上溯到 ListBoxItem 取 DataContext；途中命中按钮 / 操作区
+        /// 即排除。正面白名单由「走到 ListBoxItem 且未被排除」隐式给出，不依赖模板内 x:Name。
+        /// </summary>
+        StartupEntry HitCardEntry(DependencyObject src)
+        {
+            DependencyObject cur = src, prev = null;
+            bool blocked = false;
+            while (cur != null && !(cur is ListBoxItem))
+            {
+                if (cur is System.Windows.Controls.Primitives.ButtonBase
+                    || cur is CheckBox || cur is ComboBox || cur is ComboBoxItem
+                    || cur is System.Windows.Controls.Primitives.ScrollBar
+                    || cur is System.Windows.Controls.Primitives.Thumb
+                    || cur is System.Windows.Documents.Hyperlink
+                    || cur is TextBox || cur is PasswordBox
+                    || cur is MenuItem || cur is ContextMenu
+                    || cur is System.Windows.Controls.Primitives.Popup)
+                { blocked = true; break; }
+                // 操作区：走到三列 slide Grid 时，若它的直接子节点落在 Grid.Column=2，整块排除
+                var g0 = cur as Grid;
+                var pe = prev as UIElement;
+                if (g0 != null && g0.ColumnDefinitions.Count == 3 && pe != null
+                    && Grid.GetColumn(pe) == 2) { blocked = true; break; }
+                prev = cur;
+                DependencyObject next = VisualTreeHelper.GetParent(cur);
+                if (next == null && cur is ContentElement)
+                    next = LogicalTreeHelper.GetParent(cur);
+                cur = next;
+            }
+            if (blocked) return null;
+            var lbi = cur as ListBoxItem;
+            if (lbi == null) return null;
+            return lbi.DataContext as StartupEntry;
         }
 
         void ShowAdd() { ShowEditorPage(null); }

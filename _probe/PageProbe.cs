@@ -177,6 +177,18 @@ namespace QiDian
                 return;
             }
 
+            // v1.25.8 ③：卡片单击进详情专项（AC-3.1~3.9 的等价可观测口径）
+            if (args.Length > 3 && args[3] == "cardclick")
+            {
+                var cc = new DispatcherTimer();
+                cc.Interval = TimeSpan.FromMilliseconds(900);
+                cc.Tick += (s, e) => { cc.Stop(); CardClickStart(app); };
+                cc.Start();
+                app.Run();
+                Console.WriteLine("EXIT");
+                Environment.Exit(_ccFail == 0 ? 0 : 1);
+            }
+
 
             if (args.Length > 3 && args[3] == "func2")
             {
@@ -2079,6 +2091,255 @@ namespace QiDian
                 }
             }
             catch (Exception ex) { Console.WriteLine("  SCRFAIL " + ex.Message); }
+        }
+
+        // ================= v1.25.8 ③ 卡片单击进详情专项（cardclick） =================
+        // AC-3.5 的「调用计数=1」用等价可观测口径：DetailBody.LayoutUpdated 50ms 去抖重建计数 +
+        // DetailTitle 文本与 PageDetails 可见性校验（不改产品代码插桩、不改 -define: 构建面）。
+        static int _ccPass, _ccFail, _ccRebuilds, _ccStep, _ccWantRebuilds;
+        static string _ccTag, _ccWantTitle;
+        static bool _ccWatching;
+        static object _ccLastFirst;
+        static List<Action> _ccCases;
+        static Application _ccApp;
+        static ListBox _ccList;
+        static StackPanel _ccBody;
+        static TextBlock _ccTitle;
+        static FrameworkElement _ccPage;
+
+        static MouseButtonEventArgs MakeUp(int clickCount)
+        {
+            var ev = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+            { RoutedEvent = Mouse.PreviewMouseUpEvent };
+            if (clickCount > 1)
+            {
+                var f = typeof(MouseButtonEventArgs).GetField("_clickCount", BindingFlags.Instance | BindingFlags.NonPublic);
+                if (f != null) f.SetValue(ev, clickCount);
+            }
+            return ev;
+        }
+
+        static void RaiseUp(DependencyObject src, int clickCount)
+        {
+            var ui = src as UIElement;
+            if (ui == null) { Console.WriteLine("  CC-NOSRC " + _ccTag); return; }
+            // 诊断：把产品侧白名单结果与三道门的实时值打出来，便于定位探针与实现的差异
+            try
+            {
+                var m = typeof(Shell).GetMethod("HitCardEntry", BindingFlags.Instance | BindingFlags.NonPublic);
+                var hit = m == null ? null : m.Invoke(_shell, new object[] { src }) as StartupEntry;
+                Console.WriteLine("  CC-DIAG " + _ccTag + " src=" + src.GetType().Name
+                    + " hit=" + (hit == null ? "-" : hit.Name) + " clickCount=" + clickCount);
+            }
+            catch (Exception ex) { Console.WriteLine("  CC-DIAG-EX " + ex.Message); }
+            ui.RaiseEvent(MakeUp(clickCount));
+        }
+
+        static ListBoxItem CcItem(int idx)
+        {
+            if (_ccList == null) return null;
+            if (idx < 0) idx = Math.Max(0, _ccList.Items.Count + idx);
+            return _ccList.ItemContainerGenerator.ContainerFromIndex(idx) as ListBoxItem;
+        }
+
+        static DependencyObject CcCard(ListBoxItem lbi)
+        {
+            if (lbi == null) return null;
+            foreach (var b in All<Border>(lbi)) if (b.Cursor == Cursors.Hand) return b;
+            return null;
+        }
+
+        static DependencyObject CcNameText(ListBoxItem lbi)
+        {
+            if (lbi == null) return null;
+            var e = lbi.DataContext as StartupEntry;
+            if (e == null) return null;
+            foreach (var tb in All<TextBlock>(lbi)) if (tb.Text == e.Name) return tb;
+            return null;
+        }
+
+        static DependencyObject CcIcon(ListBoxItem lbi)
+        {
+            if (lbi == null) return null;
+            foreach (var b in All<Border>(lbi))
+                if (Grid.GetColumn(b) == 0 && b.ActualWidth > 30) return b;
+            return null;
+        }
+
+        static DependencyObject CcStatusPill(ListBoxItem lbi)
+        {
+            if (lbi == null) return null;
+            foreach (var b in All<Border>(lbi))
+                if (b.CornerRadius.TopLeft >= 10.5 && b.CornerRadius.TopLeft <= 11.5) return b;
+            return null;
+        }
+
+        static List<Button> CcRowBtns(ListBoxItem lbi)
+        {
+            return lbi == null ? new List<Button>() : All<Button>(lbi);
+        }
+
+        static string CcName(int idx)
+        {
+            var e = _ccList.Items[idx] as StartupEntry;
+            return e == null ? null : e.Name;
+        }
+
+        static void CcReset()
+        {
+            if (_ccList != null) _ccList.SelectedItems.Clear();
+            _shell.ShowPage(0);
+        }
+
+        static void CcCase(string tag, int want, string title, Action fire)
+        {
+            CcReset();
+            var t = new DispatcherTimer();
+            t.Interval = TimeSpan.FromMilliseconds(300);
+            t.Tick += (s, e) =>
+            {
+                t.Stop();
+                _ccTag = tag; _ccWantRebuilds = want; _ccWantTitle = title;
+                _ccRebuilds = 0; _ccWatching = true;
+                _ccLastFirst = _ccBody.Children.Count > 0 ? _ccBody.Children[0] : null;
+                try { fire(); }
+                catch (Exception ex) { Console.WriteLine("  CC-EX " + tag + " :: " + ex.Message); }
+                var t2 = new DispatcherTimer();
+                t2.Interval = TimeSpan.FromMilliseconds(420);
+                t2.Tick += (s2, e2) => { t2.Stop(); CcCheck(); };
+                t2.Start();
+            };
+            t.Start();
+        }
+
+        static void CcCheck()
+        {
+            _ccWatching = false;
+            bool titleOk = _ccWantTitle == null || (_ccTitle != null && _ccTitle.Text == _ccWantTitle);
+            bool visible = _ccPage != null && _ccPage.Visibility == Visibility.Visible;
+            bool visOk = (_ccWantRebuilds > 0) ? visible : !visible;
+            bool rbOk = _ccRebuilds == _ccWantRebuilds;
+            bool ok = titleOk && visOk && rbOk;
+            if (ok) _ccPass++; else _ccFail++;
+            Console.WriteLine("  SHOWDETAILS " + _ccTag + " rebuilds=" + _ccRebuilds + " want=" + _ccWantRebuilds
+                + " title=" + (_ccTitle == null ? "-" : _ccTitle.Text) + " wantTitle=" + (_ccWantTitle ?? "-")
+                + " pageVisible=" + visible + " " + (ok ? "PASS" : "FAIL"));
+            CcNext();
+        }
+
+        static void CcNext()
+        {
+            _ccStep++;
+            if (_ccCases == null || _ccStep >= _ccCases.Count) { CcDone(); return; }
+            try { _ccCases[_ccStep](); }
+            catch (Exception ex) { Console.WriteLine("  CC-STEP-EX " + ex.Message); _ccFail++; CcNext(); }
+        }
+
+        static void CcDone()
+        {
+            Console.WriteLine("CARDCLICKSUM pass=" + _ccPass + " fail=" + _ccFail);
+            try { _win.Close(); } catch { }
+            _ccApp.Shutdown();
+            Environment.Exit(_ccFail == 0 ? 0 : 1);
+        }
+
+        static void CardClickStart(Application app)
+        {
+            _ccApp = app;
+            _ccPass = 0; _ccFail = 0; _ccStep = -1;
+            _ccList = _win.FindName("EntryList") as ListBox;
+            _ccBody = _win.FindName("DetailBody") as StackPanel;
+            _ccTitle = _win.FindName("DetailTitle") as TextBlock;
+            _ccPage = _win.FindName("PageDetails") as FrameworkElement;
+            if (_ccList == null || _ccBody == null || _ccTitle == null || _ccPage == null || _ccList.Items.Count < 3)
+            {
+                Console.WriteLine("CARDCLICKSUM pass=0 fail=1 (控件/数据缺失)");
+                try { _win.Close(); } catch { }
+                app.Shutdown(); Environment.Exit(1); return;
+            }
+            _ccBody.LayoutUpdated += (s, e) =>
+            {
+                if (!_ccWatching) return;
+                // ShowDetailsPage 必然 body.Children.Clear() 再重建：首个子元素换实例 = 一次重建。
+                // 比 50ms 去抖更抗动画噪声（动画帧只改布局，不改 Children 实例）。
+                object first = _ccBody.Children.Count > 0 ? _ccBody.Children[0] : null;
+                if (!object.ReferenceEquals(first, _ccLastFirst))
+                {
+                    _ccLastFirst = first;
+                    if (first != null) _ccRebuilds++;
+                }
+            };
+
+            // AC-3.7：card 主体手型、操作区箭头覆盖（不新增静态色值 / UI 词条）
+            var lbi0 = CcItem(0);
+            var card0 = CcCard(lbi0) as Border;
+            FrameworkElement ops = null;
+            foreach (var sp in All<StackPanel>(lbi0)) if (Grid.GetColumn(sp) == 2) { ops = sp; break; }
+            bool cursorOk = card0 != null && card0.Cursor == Cursors.Hand && ops != null && ops.Cursor == Cursors.Arrow;
+            if (cursorOk) _ccPass++; else _ccFail++;
+            Console.WriteLine("  CC-CURSOR card=" + (card0 == null ? "-" : card0.Cursor.ToString())
+                + " ops=" + (ops == null ? "-" : ops.Cursor.ToString()) + " " + (cursorOk ? "PASS" : "FAIL"));
+
+            _ccCases = new List<Action>();
+            string n0 = CcName(0);
+            // AC-3.1：三个命中区各恰好 1 次
+            _ccCases.Add(() => CcCase("icon", 1, n0, () => RaiseUp(CcIcon(CcItem(0)), 1)));
+            _ccCases.Add(() => CcCase("name", 1, n0, () => RaiseUp(CcNameText(CcItem(0)), 1)));
+            _ccCases.Add(() => CcCase("cardblank", 1, n0, () => RaiseUp(CcCard(CcItem(0)), 1)));
+            // AC-3.2：三枚 RowBtn / 状态胶囊不误触发
+            for (int i = 0; i < 3; i++)
+            {
+                int k = i;
+                _ccCases.Add(() => CcCase("rowbtn" + k, 0, null, () =>
+                {
+                    var bs = CcRowBtns(CcItem(0));
+                    if (k < bs.Count) RaiseUp(bs[k], 1);
+                }));
+            }
+            _ccCases.Add(() => CcCase("statuspill", 0, null, () => RaiseUp(CcStatusPill(CcItem(0)), 1)));
+            // AC-3.2：第三枚箭头的 RelayCommand 绑定保持有效（Click 仍恰好进详情 1 次）
+            _ccCases.Add(() => CcCase("cmddetails_click", 1, n0, () =>
+            {
+                var bs = CcRowBtns(CcItem(0));
+                Console.WriteLine("  CC-DIAG cmddetails_click buttons=" + bs.Count
+                    + " cmd=" + (bs.Count > 2 && bs[2].Command != null)
+                    + " can=" + (bs.Count > 2 && bs[2].Command != null && bs[2].Command.CanExecute(null))
+                    + " enabled=" + (bs.Count > 2 && bs[2].IsEnabled));
+                // RaiseEvent(Button.ClickEvent) 不经过 ButtonBase.OnClick → ExecuteCommandSource，
+                // 所以命令入口用 Command.Execute(null) 等价注入（真实点击执行的正是这个 RelayCommand）。
+                if (bs.Count > 2 && bs[2].Command != null) bs[2].Command.Execute(null);
+            }));
+            // AC-3.4：多选态保护
+            _ccCases.Add(() => CcCase("multiselect", 0, null, () =>
+            {
+                _ccList.SelectedItems.Add(_ccList.Items[0]);
+                _ccList.SelectedItems.Add(_ccList.Items[1]);
+                RaiseUp(CcCard(CcItem(0)), 1);
+            }));
+            // AC-3.5：双击（ClickCount 前门 + 单入口 token + MouseDoubleClick）净 1 次
+            _ccCases.Add(() => CcCase("doubleclick", 1, n0, () =>
+            {
+                _ccList.SelectedItem = _ccList.Items[0];
+                var src = CcCard(CcItem(0));
+                RaiseUp(src, 1);
+                RaiseUp(src, 2);
+                _ccList.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+                { RoutedEvent = Control.MouseDoubleClickEvent });
+            }));
+            // AC-3.8：滚到底后回收再生行位不空详情 / 不错位
+            _ccCases.Add(() => CcCase("scroll_recycled", 1, null, () =>
+            {
+                var sv = Find<ScrollViewer>(_ccList);
+                if (sv != null) { sv.ScrollToEnd(); sv.UpdateLayout(); }
+                var items = All<ListBoxItem>(_ccList);
+                ListBoxItem last = null;
+                foreach (var li in items) last = li;
+                if (last == null) { Console.WriteLine("  CC-NORECYCLED"); return; }
+                var e = last.DataContext as StartupEntry;
+                _ccWantTitle = e == null ? null : e.Name;
+                RaiseUp(CcNameText(last), 1);
+            }));
+            CcNext();
         }
 
     }
