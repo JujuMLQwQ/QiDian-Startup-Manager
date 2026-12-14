@@ -1231,6 +1231,21 @@ namespace QiDian
             A("更新包解析失败", "Failed to parse the update package", "更新パッケージの解析に失敗しました", "업데이트 패키지 분석에 실패했습니다", "Не удалось разобрать пакет обновления");
             A("更新包里的主程序不可用", "Main program in the update package is unusable", "更新パッケージのメインプログラムが使用できません", "업데이트 패키지의 주 프로그램을 사용할 수 없습니다", "Основная программа в пакете обновления непригодна");
             A("无法启动升级脚本", "Cannot start the upgrade script", "アップグレードスクリプトを起動できません", "업그레이드 스크립트를 시작할 수 없습니다", "Не удаётся запустить сценарий обновления");
+            // v1.25.8 C3 / Q1：德语真译必须在对应 A() 之前写入（A() 当场解析 German(zh,en)）。
+            // 这 3 条是 v1.25.7 关于页词条，从 InitOverrides 尾部前移到静态构造器内 A() 之前，
+            // 显式保证执行顺序；译文内容逐字不变，其余六语不受影响。
+            _de["安装器第一页的安装目录改为镜像第二页真正使用的目录，预置或浏览改目录、返回概览时都不再显示过期路径；标题也改成中性的「安装状态」。"] =
+                "Die erste Seite des Installers zeigt jetzt den Ordner, der auf der zweiten Seite tatsächlich verwendet wird: ein vorgegebener oder über „Durchsuchen“ gewählter Pfad und die Rückkehr zur Übersicht lassen keinen veralteten Pfad mehr stehen; die Überschrift heißt jetzt neutral „Installationsstatus“.";
+            _de["标题栏关闭按钮的悬停圆角背景与 ✕ 图标重新按同一矩形居中；第二页语言标签不再压到下拉框，长路径与长文案用省略号收尾。"] =
+                "Hover-Hintergrund und ✕ der Schaltfläche „Schließen“ sind wieder auf demselben Rechteck zentriert; die Sprachbeschriftungen auf Seite zwei überlappen die Dropdowns nicht mehr, lange Pfade und Texte enden mit Auslassungspunkten.";
+            _de["侧栏来源、分类胶囊与分组筛选切换列表时补上进场动画，和从设置页切回列表的整页过渡走同一套开关；七语下重排了安装器第二页的标签列。"] =
+                "Beim Wechsel der Listen über Seitenleiste, Filter-Chips oder Gruppenauswahl läuft nun dieselbe Einblendanimation unter demselben Schalter wie der Seitenübergang aus den Einstellungen; die Beschriftungsspalte auf Seite zwei des Installers wurde für alle sieben Sprachen neu angeordnet.";
+            _de["窗口最小宽度加宽到 1360 DIP（高度 860 不变），六处数值同源并在小工作区把实际宽高收敛回工作区；浅色主题重设十支分层画刷，卡片、描边与次要文字不再与白色背景融合。"] =
+                "Die minimale Fensterbreite wurde auf 1360 DIP erhöht (Höhe bleibt 860): sechs Zahlenwerte stammen jetzt aus derselben Quelle, und auf kleinem Arbeitsbereich werden tatsächliche Breite und Höhe wieder in den Arbeitsbereich zurückgeführt. Im hellen Design wurden zehn Pinsel nach Ebenen neu gesetzt, sodass Karten, Rahmen und gedämpfter Text nicht mehr mit dem weißen Hintergrund verschmelzen.";
+            _de["列表卡片整行现在可以直接单击进详情页，小箭头按钮仍保留；修饰键、多选态、三枚行内按钮与状态胶囊都不会误触发，双击只进一次详情，卡片悬停改手型。"] =
+                "Ein einfacher Klick auf die gesamte Zeile einer Listenkarte öffnet jetzt die Detailseite; die kleine Pfeilschaltfläche bleibt erhalten. Modifikatortasten, Mehrfachauswahl, die drei Schaltflächen in der Zeile und die Statusplakette lösen nichts aus, ein Doppelklick öffnet die Details nur einmal, und beim Hover erscheint der Hand-Cursor.";
+            _de["输入框只收窄内边距：主界面、编辑器与弹窗输入框的内容区可用高度由 18 提至 28/26 DIP，七语混合串、中文输入与两百字以上粘贴都不再被垂直裁掉；高度、圆角与边框不变。"] =
+                "Bei Eingabefeldern wurde nur der Innenabstand verringert: Die nutzbare Inhaltshöhe in Hauptfenster, Editor und Dialogen steigt von 18 auf 28/26 DIP, sodass gemischte Zeichenfolgen aus sieben Sprachen, chinesische Eingaben und Einfügungen mit über 200 Zeichen nicht mehr vertikal abgeschnitten werden; Höhe, Eckenradius und Rahmen bleiben unverändert.";
             // v1.25.7 关于页新增 3 条：七语真译成对（简体 / English / 日本語 / 한국어 / Русский / _twWords 繁中 / _de 德译）
             A("安装器第一页的安装目录改为镜像第二页真正使用的目录，预置或浏览改目录、返回概览时都不再显示过期路径；标题也改成中性的「安装状态」。",
               "The installer's first page now mirrors the folder actually used on the second page, so a preset or browsed folder and returning to the overview never show a stale path; the caption is now the neutral \"Installation status\".",
@@ -1247,6 +1262,22 @@ namespace QiDian
               "サイドバーのソース・絞り込みチップ・グループ選択で一覧を切り替えるときも登場アニメーションを追加し、設定から戻るページ全体の遷移と同じアニメーション設定に従います。インストーラー 2 ページ目のラベル列を七言語向けに再配置しました。",
               "사이드바 출처, 필터 칩, 그룹 선택으로 목록을 바꿀 때도 등장 애니메이션이 재생되며 설정에서 돌아올 때의 페이지 전환과 같은 애니메이션 설정을 따릅니다. 설치 관리자 두 번째 페이지의 레이블 열을 7개 언어에 맞춰 다시 배치했습니다.",
               "При переключении списков через источники на боковой панели, чипы фильтров или выбор группы теперь проигрывается анимация появления под тем же переключателем, что и переход всей страницы из настроек; колонку подписей на второй странице установщика переразметили для всех семи языков.");
+            // v1.25.8 关于页新增 3 条：七语真译成对（_de 已在本段之前写入，繁中由 _twWords 字表转换）。
+            A("窗口最小宽度加宽到 1360 DIP（高度 860 不变），六处数值同源并在小工作区把实际宽高收敛回工作区；浅色主题重设十支分层画刷，卡片、描边与次要文字不再与白色背景融合。",
+              "The minimum window width grows to 1360 DIP (height stays 860): six constants now share one source and the actual size is clamped to the work area on small screens; the light theme gets ten re-layered brushes so cards, borders and muted text no longer blend into the white background.",
+              "ウィンドウの最小幅を 1360 DIP に拡大し（高さ 860 は据え置き）、6 か所の数値を同じ出所に揃え、小さな作業領域では実際の幅・高さを作業領域内に収めました。ライトテーマの 10 本のブラシを階層ごとに再設定し、カード・枠線・補助テキストが白い背景に溶けなくなりました。",
+              "창 최소 너비를 1360 DIP로 넓혔습니다(높이 860 유지). 6곳의 수치를 같은 출처로 맞추고 작은 작업 영역에서는 실제 너비·높이를 작업 영역 안으로 수렴시켰습니다. 밝은 테마의 브러시 10개를 단계별로 다시 설정해 카드·테두리·보조 글자가 흰 배경에 묻히지 않습니다.",
+              "Минимальную ширину окна увеличили до 1360 DIP (высота 860 без изменений): шесть констант приведены к одному источнику, а на маленьком экране реальные размеры окна вписываются в рабочую область. В светлой теме заново подобраны десять кистей по слоям — карточки, границы и приглушённый текст больше не сливаются с белым фоном.");
+            A("列表卡片整行现在可以直接单击进详情页，小箭头按钮仍保留；修饰键、多选态、三枚行内按钮与状态胶囊都不会误触发，双击只进一次详情，卡片悬停改手型。",
+              "A single click anywhere on a list card now opens the details page while the small chevron button stays; modifier keys, multi-selection, the three row buttons and the status pill are excluded, a double click opens details only once, and hovering a card shows the hand cursor.",
+              "一覧カードの行全体をシングルクリックで詳細ページへ開けるようになりました（小さな矢印ボタンは残しています）。修飾キー・複数選択・行内の 3 つのボタン・状態バッジでは誤発動せず、ダブルクリックでも詳細は 1 回だけ、ホバー時は手のカーソルになります。",
+              "이제 목록 카드의 행 아무 곳이나 한 번 클릭하면 상세 페이지로 들어갑니다(작은 화살표 단추는 유지). 수정 키·다중 선택·행 안의 단추 3개·상태 배지는 오작동하지 않고, 두 번 클릭해도 상세는 한 번만 열리며 카드 위에서는 손 모양 커서가 표시됩니다.",
+              "Одиночный щелчок в любом месте карточки списка теперь открывает страницу сведений, а маленькая кнопка со стрелкой остаётся; клавиши-модификаторы, множественное выделение, три кнопки в строке и значок состояния не вызывают перехода, двойной щелчок открывает сведения только один раз, а при наведении показывается курсор-рука.");
+            A("输入框只收窄内边距：主界面、编辑器与弹窗输入框的内容区可用高度由 18 提至 28/26 DIP，七语混合串、中文输入与两百字以上粘贴都不再被垂直裁掉；高度、圆角与边框不变。",
+              "Input boxes only had their padding narrowed: the usable content height of main-window, editor and dialog fields rises from 18 to 28/26 DIP, so mixed seven-language strings, Chinese input and pastes over 200 characters are no longer clipped vertically; height, corner radius and border stay unchanged.",
+              "入力欄は内側余白を狭めただけです。メイン画面・編集画面・ダイアログの入力欄で使える高さが 18 DIP から 28/26 DIP に増え、7 言語混在の文字列・中国語入力・200 文字超の貼り付けでも縦方向に切れなくなりました。高さ・角丸・枠線は変更していません。",
+              "입력란은 안쪽 여백만 줄였습니다. 주 화면·편집기·대화 상자의 입력란에서 쓸 수 있는 높이가 18 DIP에서 28/26 DIP로 늘어 7개 언어 혼합 문자열, 중국어 입력, 200자 넘는 붙여넣기도 세로로 잘리지 않습니다. 높이·모서리 둥글기·테두리는 그대로입니다.",
+              "У полей ввода уменьшили только внутренние отступы: доступная высота содержимого в главном окне, редакторе и диалогах выросла с 18 до 28/26 DIP, поэтому смешанные строки на семи языках, китайский ввод и вставка более 200 символов больше не обрезаются по вертикали; высота, скругление и рамка не изменились.");
         }
 
 
@@ -2243,12 +2274,6 @@ namespace QiDian
             _de["更新包解析失败"] = "Update-Paket konnte nicht ausgelesen werden";
             _de["更新包里的主程序不可用"] = "Hauptprogramm im Update-Paket ist nicht brauchbar";
             _de["无法启动升级脚本"] = "Update-Skript kann nicht gestartet werden";
-            _de["安装器第一页的安装目录改为镜像第二页真正使用的目录，预置或浏览改目录、返回概览时都不再显示过期路径；标题也改成中性的「安装状态」。"] =
-                "Die erste Seite des Installers zeigt jetzt den Ordner, der auf der zweiten Seite tatsächlich verwendet wird: ein vorgegebener oder über „Durchsuchen“ gewählter Pfad und die Rückkehr zur Übersicht lassen keinen veralteten Pfad mehr stehen; die Überschrift heißt jetzt neutral „Installationsstatus“.";
-            _de["标题栏关闭按钮的悬停圆角背景与 ✕ 图标重新按同一矩形居中；第二页语言标签不再压到下拉框，长路径与长文案用省略号收尾。"] =
-                "Hover-Hintergrund und ✕ der Schaltfläche „Schließen“ sind wieder auf demselben Rechteck zentriert; die Sprachbeschriftungen auf Seite zwei überlappen die Dropdowns nicht mehr, lange Pfade und Texte enden mit Auslassungspunkten.";
-            _de["侧栏来源、分类胶囊与分组筛选切换列表时补上进场动画，和从设置页切回列表的整页过渡走同一套开关；七语下重排了安装器第二页的标签列。"] =
-                "Beim Wechsel der Listen über Seitenleiste, Filter-Chips oder Gruppenauswahl läuft nun dieselbe Einblendanimation unter demselben Schalter wie der Seitenübergang aus den Einstellungen; die Beschriftungsspalte auf Seite zwei des Installers wurde für alle sieben Sprachen neu angeordnet.";
             A("安装器支持七语界面与安装语言选择：按 Windows 显示语言自动选界面语言，选项页可随时切换，切换后重建窗体并完整保留已选选项。", "The installer now has a seven-language UI with a language selector: it picks the Windows display language automatically, lets you switch at any time, and rebuilds the window without losing your choices.", "インストーラーが 7 言語に対応し、言語選択が可能になりました。Windows の表示言語から自動選択し、オプション画面でいつでも切り替えられ、切り替えても選択内容は保持されます。", "설치 관리자가 7개 언어 UI와 언어 선택을 지원합니다. Windows 표시 언어를 자동으로 선택하고, 옵션 페이지에서 언제든 바꿀 수 있으며 선택한 항목은 그대로 유지됩니다.", "Установщик получил интерфейс на семи языках и выбор языка: он определяется по языку Windows, переключается на странице параметров, а при переключении окно пересоздаётся с сохранением всех выбранных настроек.");
             A("安装器新增自定义选项：软件默认语言、主题偏好、安装器语言、安装完成后启动软件，连同原有快捷方式与开机自启开关共七项；静默安装支持 --ui-lang / --lang / --theme / --launch。", "New custom options: app default language, theme preference, installer language and launch after install, alongside the existing shortcut and autostart switches (seven in total); silent installs accept --ui-lang / --lang / --theme / --launch.", "カスタム オプションを追加：アプリの既定の言語、テーマ、インストーラーの言語、インストール後の起動。既存のショートカット・自動起動と合わせ 7 項目。サイレント導入は --ui-lang / --lang / --theme / --launch に対応。", "사용자 지정 옵션 추가: 앱 기본 언어, 테마, 설치 관리자 언어, 설치 후 실행. 기존 바로 가기·자동 시작과 합쳐 7개 항목. 자동 설치는 --ui-lang / --lang / --theme / --launch 지원.", "Новые параметры: язык программы, тема, язык установщика и запуск после установки — вместе с прежними переключателями ярлыков и автозапуска всего семь; тихая установка принимает --ui-lang / --lang / --theme / --launch.");
             A("全新安装按系统语言与系统主题自动初始化：首次启动不再写死简体中文加深色，设置页可开关「跟随系统语言」；系统主题切换时通过 WM_SETTINGCHANGE 实时跟随。", "Fresh installs initialize from the system language and theme: no hard-coded Simplified Chinese + dark on first launch. Settings has a Follow system language switch, and WM_SETTINGCHANGE makes theme changes live.", "新規インストールはシステムの言語とテーマで初期化します。初回起動が簡体字中文＋ダークに固定されなくなり、設定に「システム言語に従う」を追加。テーマ変更は WM_SETTINGCHANGE で即時反映されます。", "새 설치는 시스템 언어와 테마로 초기화됩니다. 첫 실행이 간체 중국어+어둡게로 고정되지 않으며, 설정에 '시스템 언어 따르기' 추가. 테마 변경은 WM_SETTINGCHANGE로 즉시 반영됩니다.", "При чистой установке язык и тема берутся из системы: первый запуск больше не фиксирует китайский и тёмную тему. В настройках есть переключатель «Как в системе», а смена темы отслеживается через WM_SETTINGCHANGE.");

@@ -1,4 +1,4 @@
-QiDian Startup Manager - User Guide (v1.25.7)
+QiDian Startup Manager - User Guide (v1.25.8)
 =====================================
 This guide is built into the app: About -> User Guide. No separate txt file is needed.
 
@@ -19,7 +19,7 @@ Two editions, identical features:
   - Setup: installed by setup.exe into a user folder, with an uninstaller and shortcuts.
 
 # 2. Quick start
-1. Double-click the executable. The window opens centered at 1300x860, which is
+1. Double-click the executable. The window opens centered at 1360x860, which is
    also the minimum size; smaller screens shrink it slightly to the work area.
    Dragging, system resizing or external shrinking is clamped back, so the window
    can never collapse to nothing.
@@ -27,6 +27,7 @@ Two editions, identical features:
 3. Use the sidebar to switch source pages; the chips on top filter that page;
    Group / Sort on the right rearranges the list.
 4. Each row has buttons to enable/disable, edit, view details and delete.
+   Click anywhere on a card row to open its details (the small chevron still works); holding Ctrl/Shift or selecting several rows does not trigger it.
 5. Click the top-right X: the window hides in the tray and the taskbar button
    disappears while the app keeps running. Minimize uses standard Windows behavior
    and keeps the taskbar button. Double-click the tray icon to restore, right-click
@@ -112,7 +113,7 @@ Tray menu: Open QiDian / Rescan / Start with Windows (check mark on the right)
                   Open system settings / Settings... / Activity log / About / How to use
                   / Quit; all labels are left-aligned, menu minimum width 260.
                   The Check for updates row has a status column: Checking... /
-                  Up to date v1.25.7 / New vX / Downloading N% / Restarting /
+                  Up to date v1.25.8 / New vX / Downloading N% / Restarting /
                   Check failed / Update failed. The menu stays open until the result
                   (at least 1.5s, at most 8s); the status bar and title badge agree.
                   The installer finish page shows "Run now / Finish" immediately.
@@ -240,7 +241,7 @@ used; APIs introduced after 4.6.1 are avoided.
     schtasks.exe; disable it and retry. The log explains the environment limit.
   - Service state "Unknown": SCM enumeration is limited under normal rights;
     elevation reveals the full picture.
-  - Window will not shrink: 1300x860 is the intended minimum, not a bug; the
+  - Window will not shrink: 1360x860 is the intended minimum, not a bug; the
     window is centered on first open.
   - Data seems missing: check QiDianData next to the exe, not the old
     %APPDATA%\QiDian folder.
