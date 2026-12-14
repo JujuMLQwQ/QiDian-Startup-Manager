@@ -25,3 +25,6 @@ desktop.ini
 
 _probe/audit*/
 _probe/*.log
+
+# 探针误把 --broker 当输出目录时生成的临时页面（不删除，仅忽略）
+/--broker/

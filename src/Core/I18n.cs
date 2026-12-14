@@ -12,6 +12,16 @@ namespace QiDian
         static readonly Dictionary<string, string[]> _tbl = new Dictionary<string, string[]>();
         static Dictionary<string, string> _map = new Dictionary<string, string>();
         public static string Lang = "zh-CN";
+        /// <summary>关闭服务保护时要求逐字输入的确认短语；七语各自独立，不接受其他语言的短语。</summary>
+        public static readonly string[] ProtectionPhrases = {
+            "我已了解风险", "I UNDERSTAND THE RISK", "リスクを理解しました",
+            "위험을 이해했습니다", "Я ПОНИМАЮ РИСК", "我已瞭解風險",
+            "ICH VERSTEHE DAS RISIKO" };
+        public static string ProtectionPhrase()
+        {
+            int i = Array.IndexOf(Codes, Lang);
+            return ProtectionPhrases[i < 0 ? 0 : i];
+        }
 
         /// <summary>每条词条的译文顺序与 Codes 去掉 zh-CN 后一致：en / ja / ko / ru / zh-TW / de。</summary>
         static string[] V(string en, string ja, string ko, string ru, string tw, string de)
@@ -70,6 +80,24 @@ namespace QiDian
             A("删除", "Delete", "削除", "삭제", "Удалить");
             A("取消", "Cancel", "キャンセル", "취소", "Отмена");
             A("确定", "OK", "OK", "확인", "ОК");
+            // —— 服务保护总开关（v1.24.0）——
+            A("服务保护", "Service protection", "サービス保護", "서비스 보호", "Защита служб");
+            A("开启时限制对系统服务的高风险操作", "While on, high-risk operations on system services are restricted", "オンにするとシステム サービスへの危険な操作を制限します", "켜져 있으면 시스템 서비스의 위험한 작업이 제한됩니다", "При включении рискованные операции со системными службами ограничены");
+            A("关闭服务保护", "Turn off service protection", "サービス保護を無効にする", "서비스 보호 끄기", "Отключить защиту служб");
+            A("关闭保护前请确认", "Confirm before turning protection off", "保護を無効にする前に確認してください", "보호를 끄기 전에 확인하세요", "Подтвердите перед отключением защиты");
+            A("关闭后，可停用、停止、重启任意系统服务，把启动类型设为禁用，并让系统服务参与批量操作。误操作可能导致网络、登录、防火墙、Defender 或系统更新失效，且本程序无法自动恢复。", "After turning it off, any system service can be disabled, stopped, restarted or set to Disabled, and services can take part in bulk actions. A mistake can break networking, sign-in, the firewall, Defender or Windows Update, and this program cannot undo it automatically.", "無効にすると、任意のシステム サービスの停止・開始・再起動、開始の種類を「無効」に設定、一括操作への含有が可能になります。誤操作でネットワーク、サインイン、ファイアウォール、Defender、Windows Update が動作しなくなるおそれがあり、本プログラムでは自動的に元に戻せません。", "끄면 모든 시스템 서비스를 사용 안 함·정지·다시 시작하거나 시작 유형을 사용 안 함으로 바꾸고 일괄 작업에 포함할 수 있습니다. 잘못된 조작으로 네트워크, 로그인, 방화벽, Defender, Windows 업데이트가 작동하지 않을 수 있으며 이 프로그램은 자동으로 복구하지 않습니다.", "После отключения можно отключать, останавливать, перезапускать любые системные службы, задавать тип запуска «Отключено» и включать службы в массовые операции. Ошибка может нарушить сеть, вход в систему, брандмауэр, Defender или обновления Windows; программа не сможет откатить это автоматически.");
+            A("请输入下方文字以确认", "Type the text below to confirm", "確認のため、下の文字を入力してください", "확인을 위해 아래 문구를 입력하세요", "Введите текст ниже для подтверждения");
+            A("输入不匹配，服务保护保持开启", "Text does not match; service protection stays on", "入力が一致しません。サービス保護は有効なままです", "입력이 일치하지 않습니다. 서비스 보호가 켜진 상태로 유지됩니다", "Текст не совпадает; защита служб остаётся включённой");
+            A("这项操作受服务保护限制，请先在设置页关闭「服务保护」并通过验证。", "This action is restricted by service protection. Turn off Service protection in Settings and pass the verification first.", "この操作はサービス保護により制限されています。先に設定で「サービス保護」を無効にし、確認を済ませてください。", "이 작업은 서비스 보호로 제한되어 있습니다. 먼저 설정에서 '서비스 보호'를 끄고 확인을 통과하세요.", "Это действие ограничено защитой служб. Сначала отключите «Защиту служб» в настройках и пройдите подтверждение.");
+            A("服务保护已开启", "Service protection is on", "サービス保護は有効です", "서비스 보호가 켜져 있습니다", "Защита служб включена");
+            A("服务保护已关闭", "Service protection is off", "サービス保護は無効です", "서비스 보호가 꺼져 있습니다", "Защита служб отключена");
+            A("验证通过，服务保护已关闭", "Verified; service protection is off", "確認完了。サービス保護を無効にしました", "확인 완료. 서비스 보호를 껐습니다", "Подтверждено; защита служб отключена");
+            // —— 关于页 v1.24.0 更新日志 ——
+            A("新增服务保护总开关：默认开启，关闭时需通过风险警告与当前界面语言的逐字输入验证，七语各自独立短语且禁止粘贴。", "New service protection master switch: on by default; turning it off requires a risk warning and typing a phrase in the current UI language, with seven independent phrases and paste disabled.", "サービス保護のマスタースイッチを追加：既定で有効。無効化には危険警告と現在の UI 言語での逐字入力確認が必要で、七語それぞれ独立したフレーズ、貼り付けは禁止です。", "서비스 보호 마스터 스위치 추가: 기본 켜짐, 끄려면 위험 경고와 현재 UI 언어의 문구 입력 확인이 필요하며 7개 언어별 독립 문구, 붙여넣기 금지.", "Добавлен главный переключатель защиты служб: включён по умолчанию; для отключения нужны предупреждение и ввод фразы на текущем языке интерфейса — семь независимых фраз, вставка запрещена.");
+            A("服务保护关闭后可完整操作任意系统服务（含设为禁用与批量），提权代理随请求接收开关状态；动作与名称白名单等能力边界保留。", "With protection off, any system service can be fully managed (including Disabled and bulk actions); the elevated broker receives the switch state with each request, while action/name allowlists and other capability boundaries remain.", "保護を無効にすると任意のシステム サービスを完全に操作できます（「無効」設定と一括操作を含む）。昇格プロキシはリクエストごとにスイッチ状態を受け取り、動作・名前のホワイトリスト等の能力境界は維持されます。", "보호를 끄면 모든 시스템 서비스를 완전히 조작할 수 있습니다(사용 안 함 설정 및 일괄 작업 포함). 권한 상승 브로커가 요청마다 스위치 상태를 받으며 동작·이름 허용 목록 등 능력 경계는 유지됩니다.", "При отключённой защите доступно полное управление любыми системными службами (включая «Отключено» и массовые операции); привилегированный брокер получает состояние переключателя вместе с запросом, а списки разрешённых действий и имён сохраняются.");
+            A("安装器自绘文字统一改用 GDI 几何居中，修掉下拉、开关、模式卡片与标题栏里文字偏上 1~4px 及标题栏两行不同基线的问题。", "Custom-drawn installer text now uses GDI geometric centering, fixing text sitting 1–4 px too high in dropdowns, toggles, mode cards and the title bar, plus the misaligned baselines of the two title-bar lines.", "インストーラーの自作描画テキストを GDI の幾何学的中央揃えに統一し、ドロップダウン、トグル、モード カード、タイトル バーの 1〜4 px 上寄りと、タイトル バー 2 行のベースライン不一致を修正しました。", "설치 관리자의 사용자 지정 텍스트를 GDI 기하학적 가운데 정렬로 통일하여 드롭다운·토글·모드 카드·제목 표시줄의 1~4px 위쪽 치우침과 제목 표시줄 두 줄의 기준선 불일치를 수정했습니다.", "Самостоятельно рисуемый текст установщика переведён на геометрическое центрирование GDI: исправлен сдвиг вверх на 1–4 px в выпадающих списках, переключателях, карточках режимов и заголовке, а также разные базовые линии двух строк заголовка.");
+            A("修复「安装完成后启动软件」选项无效：改为进入完成页时按勾选自动启动；静默安装新增显式 --launch / --no-launch 生效。", "Fixed the non-functional \"Launch the app after install\" option: it now auto-launches on the completion page when checked; silent installs honor explicit --launch / --no-launch.", "「インストール後にアプリを起動」オプションが効かない不具合を修正：完了ページ表示時にチェック状態に応じて自動起動するよう変更し、サイレント インストールの明示的な --launch / --no-launch も有効になりました。", "「설치 후 앱 실행」옵션이 작동하지 않던 문제 수정: 완료 페이지 진입 시 체크 상태에 따라 자동 실행되며, 자동 설치의 명시적 --launch / --no-launch도 적용됩니다.", "Исправлен неработающий пункт «Запустить программу после установки»: теперь автозапуск происходит на странице завершения по состоянию флажка; тихая установка учитывает явные --launch / --no-launch.");
+            A("已安装与本安装包相同版本时，第一项改为「重新安装」并同步按钮与提示文案；已装更高版本时该项置灰禁用，不再误写「重新安装」。", "When the installed version matches this package, the first option now reads \"Reinstall\" with matching button and hint text; when a newer version is installed, that option is greyed out instead of incorrectly saying \"Reinstall\".", "インストール済みバージョンが本パッケージと同じ場合、第一項目を「再インストール」に変更しボタンと案内文も同期。より新しいバージョンが入っている場合は当該項目をグレーアウトし、誤って「再インストール」と表示しません。", "설치된 버전이 이 패키지와 같으면 첫 항목을 「재설치」로 바꾸고 버튼·안내 문구도 맞추며, 더 새 버전이 설치되어 있으면 해당 항목을 비활성화하고 잘못 「재설치」로 표시하지 않습니다.", "Если установленная версия совпадает с пакетом, первый пункт называется «Переустановить» синхронизируются кнопка и подсказка; при более новой версии пункт недоступен и больше не называется «Переустановить» ошибочно.");
             // —— 设置 ——
             A("设置", "Settings", "設定", "설정", "Настройки");
             A("外观", "Appearance", "外観", "모양", "Внешний вид");
@@ -1321,6 +1349,22 @@ namespace QiDian
             _de["启用、禁用、删除、编辑都会记录在这里，方便回溯做过什么"] = "Aktivieren, Deaktivieren, Löschen und Bearbeiten werden hier festgehalten, damit sich nachvollziehen lässt, was getan wurde";
             _de["打开日志文件"] = "Protokolldatei öffnen";
             _de["复制全部"] = "Kopieren";
+            _de["新增服务保护总开关：默认开启，关闭时需通过风险警告与当前界面语言的逐字输入验证，七语各自独立短语且禁止粘贴。"] = "Neuer Hauptschalter für den Dienstschutz: standardmäßig aktiv; zum Deaktivieren sind eine Risikowarnung und die wortgetreue Eingabe eines Textes in der aktuellen Oberflächensprache nötig — sieben eigenständige Phrasen, Einfügen gesperrt.";
+            _de["服务保护关闭后可完整操作任意系统服务（含设为禁用与批量），提权代理随请求接收开关状态；动作与名称白名单等能力边界保留。"] = "Bei deaktiviertem Schutz lassen sich beliebige Systemdienste vollständig verwalten (einschließlich „Deaktiviert\" und Sammelaktionen); der Broker erhält den Schalterstatus mit jeder Anfrage, während Aktions- und Namens-Whitelists sowie weitere Fähigkeitsgrenzen bestehen bleiben.";
+            _de["安装器自绘文字统一改用 GDI 几何居中，修掉下拉、开关、模式卡片与标题栏里文字偏上 1~4px 及标题栏两行不同基线的问题。"] = "Selbst gezeichneter Text des Installers nutzt jetzt geometrische GDI-Zentrierung: behoben ist der 1–4 px Versatz nach oben in Dropdowns, Schaltern, Moduskarten und Titelleiste sowie die unterschiedlichen Grundlinien der beiden Titelleisten-Zeilen.";
+            _de["修复「安装完成后启动软件」选项无效：改为进入完成页时按勾选自动启动；静默安装新增显式 --launch / --no-launch 生效。"] = "Der wirkungslose Punkt „App nach der Installation starten\" ist behoben: der Autostart erfolgt beim Aufruf der Abschlussseite je nach Kontrollkästchen; die unbeaufsichtigte Installation berücksichtigt explizites --launch / --no-launch.";
+            _de["已安装与本安装包相同版本时，第一项改为「重新安装」并同步按钮与提示文案；已装更高版本时该项置灰禁用，不再误写「重新安装」。"] = "Bei gleicher installierter Version heißt der erste Eintrag „Neu installieren\" (Button und Hinweistext angepasst); bei einer neueren Version ist er ausgegraut und wird nicht mehr fälschlich „Neu installieren\" genannt.";
+            _de["服务保护"] = "Dienstschutz";
+            _de["开启时限制对系统服务的高风险操作"] = "Schränkt im aktivierten Zustand riskante Eingriffe in Systemdienste ein";
+            _de["关闭服务保护"] = "Dienstschutz deaktivieren";
+            _de["关闭保护前请确认"] = "Vor dem Deaktivieren bestätigen";
+            _de["关闭后，可停用、停止、重启任意系统服务，把启动类型设为禁用，并让系统服务参与批量操作。误操作可能导致网络、登录、防火墙、Defender 或系统更新失效，且本程序无法自动恢复。"] = "Nach dem Deaktivieren lassen sich beliebige Systemdienste anhalten, starten, neu starten, auf „Deaktiviert“ setzen und in Sammelaktionen einbeziehen. Fehlgriffe können Netzwerk, Anmeldung, Firewall, Defender oder Windows-Updates lahmlegen; das Programm kann dies nicht automatisch rückgängig machen.";
+            _de["请输入下方文字以确认"] = "Geben Sie zur Bestätigung den folgenden Text ein";
+            _de["输入不匹配，服务保护保持开启"] = "Eingabe stimmt nicht überein; der Dienstschutz bleibt aktiv";
+            _de["这项操作受服务保护限制，请先在设置页关闭「服务保护」并通过验证。"] = "Dieser Vorgang ist durch den Dienstschutz gesperrt. Deaktivieren Sie ihn zuerst in den Einstellungen und bestätigen Sie die Eingabe.";
+            _de["服务保护已开启"] = "Dienstschutz ist aktiv";
+            _de["服务保护已关闭"] = "Dienstschutz ist deaktiviert";
+            _de["验证通过，服务保护已关闭"] = "Bestätigung erfolgreich; Dienstschutz ist deaktiviert";
             _de["清空"] = "Leeren";
             _de["暂无日志"] = "Noch kein Protokoll";
             _de["日志已清空"] = "Protokoll geleert";

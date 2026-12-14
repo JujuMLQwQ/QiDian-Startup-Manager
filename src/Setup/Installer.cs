@@ -15,7 +15,7 @@ namespace QiDianSetup
     static class Program
     {
         public const string AppName = "启点启动管理器";
-        public const string Version = "1.23.0";
+        public const string Version = "1.24.0";
         public const string Publisher = "启点工作室";
         public const string PayloadName = "QiDianApp.exe";
         public const string ExeName = "启点启动管理器.exe";
@@ -24,7 +24,8 @@ namespace QiDianSetup
         public const string RunValue = "QiDian";
         public static ApplicationContext Context;
         public static string UiLang, AppLang, AppTheme;   // 安装器界面语言 / 软件默认语言 / 主题偏好
-        public static bool LaunchAfter = true;            // 安装完成后启动软件
+        public static bool LaunchAfter = true;            // 安装完成后启动软件（GUI 选项初值）
+        public static bool SilentLaunch;                   // 静默安装显式 --launch 才启动
 
         public static string DefaultDir
         {
@@ -54,8 +55,8 @@ namespace QiDianSetup
                 else if (s.StartsWith("--switch-lang=", StringComparison.OrdinalIgnoreCase)) switchLang = s.Substring(14).Trim('"');
                 else if (s.StartsWith("--lang=", StringComparison.OrdinalIgnoreCase)) AppLang = s.Substring(7).Trim('"');
                 else if (s.StartsWith("--theme=", StringComparison.OrdinalIgnoreCase)) AppTheme = s.Substring(8).Trim('"');
-                else if (s.Equals("--launch", StringComparison.OrdinalIgnoreCase)) LaunchAfter = true;
-                else if (s.Equals("--no-launch", StringComparison.OrdinalIgnoreCase)) LaunchAfter = false;
+                else if (s.Equals("--launch", StringComparison.OrdinalIgnoreCase)) { LaunchAfter = true; SilentLaunch = true; }
+                else if (s.Equals("--no-launch", StringComparison.OrdinalIgnoreCase)) { LaunchAfter = false; SilentLaunch = false; }
                 else if (s.StartsWith("--shot=", StringComparison.OrdinalIgnoreCase)) shot = a.Substring(7).Trim('"');
                 else if (s.StartsWith("--dump=", StringComparison.OrdinalIgnoreCase)) dump = a.Substring(7).Trim('"');
                 else if (s.StartsWith("--step=", StringComparison.OrdinalIgnoreCase)) int.TryParse(s.Substring(7), out debugStep);
@@ -83,6 +84,7 @@ namespace QiDianSetup
                         return 2;
                     }
                     Setup.Install(target, !noShortcuts, !noShortcuts, false, null, AppLang, AppTheme);
+                    if (SilentLaunch) { try { Process.Start(Path.Combine(target, Program.ExeName)); } catch { } }
                     return 0;
                 }
                 catch (Exception ex) { Console.Error.WriteLine(ex.Message); return 1; }
@@ -523,6 +525,22 @@ namespace QiDianSetup
             catch { return new Font("Microsoft YaHei", size, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Point); }
         }
 
+        /// <summary>
+        /// 自绘文字统一走这里：TextRenderer(GDI) 按控件几何中心垂直居中。
+        /// GDI+ 的 Graphics.DrawString + LineAlignment.Center 按字体 em box 排版，
+        /// 视觉中心会比几何中心偏上 1~4px，且各语字号不同时偏差不一致（v1.24.0 实测下拉 -4px）。
+        /// </summary>
+        public static void DrawText(Graphics g, string s, Font f, Color c, Rectangle r,
+            bool hcenter = true, bool ellipsis = false)
+        {
+            if (string.IsNullOrEmpty(s)) return;
+            TextFormatFlags fl = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding
+                | TextFormatFlags.SingleLine | TextFormatFlags.PreserveGraphicsClipping;
+            fl |= hcenter ? TextFormatFlags.HorizontalCenter : TextFormatFlags.Left;
+            if (ellipsis) fl |= TextFormatFlags.EndEllipsis;
+            TextRenderer.DrawText(g, s, f, r, c, fl);
+        }
+
         public static GraphicsPath Round(Rectangle r, int radius)
         {
             var p = new GraphicsPath();
@@ -590,14 +608,11 @@ namespace QiDianSetup
                 using (var pen = new Pen(_open || _hover ? T.Accent : T.Line, 1))
                     g.DrawPath(pen, path);
             }
-            using (var fg = new SolidBrush(T.Text))
-            using (var sf = new StringFormat
-            { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter })
-                g.DrawString(Current, Font, fg, new RectangleF(10, 0, Width - 32, Height), sf);
+            T.DrawText(g, Current, Font, T.Text, new Rectangle(10, 0, Width - 32, Height), false, true);
             int cx = Width - 17, cy = Height / 2;
             using (var b = new SolidBrush(_open ? T.Accent : T.Sub))
                 g.FillPolygon(b, new[] {
-                    new Point(cx - 4, cy - 2), new Point(cx + 4, cy - 2), new Point(cx, cy + 3) });
+                    new Point(cx - 4, cy - 3), new Point(cx + 4, cy - 3), new Point(cx, cy + 2) });
         }
 
         protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
@@ -658,10 +673,8 @@ namespace QiDianSetup
             bool sel = (e.State & DrawItemState.Selected) != 0;
             using (var bg = new SolidBrush(sel ? T.Card : T.Panel))
                 e.Graphics.FillRectangle(bg, e.Bounds);
-            using (var fg = new SolidBrush(T.Text))
-                e.Graphics.DrawString(_items[e.Index], Font, fg,
-                    new RectangleF(e.Bounds.X + 8, e.Bounds.Y, e.Bounds.Width - 10, e.Bounds.Height),
-                    new StringFormat { LineAlignment = StringAlignment.Center });
+            T.DrawText(e.Graphics, _items[e.Index], Font, T.Text,
+                new Rectangle(e.Bounds.X + 8, e.Bounds.Y, e.Bounds.Width - 10, e.Bounds.Height), false, true);
         }
 
         void Commit()
@@ -745,8 +758,7 @@ namespace QiDianSetup
                 using (LinearGradientBrush br = new LinearGradientBrush(logo, T.Accent, T.Accent2, 90f))
                 { g.FillPath(br, p); }
                 using (Font f = T.F(7.5f, true))
-                using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                    g.DrawString("启", f, Brushes.White, logo, sf);
+                    T.DrawText(g, "启", f, Color.White, logo);
             }
 
             using (Font fName = T.F(10f, true))
@@ -755,9 +767,12 @@ namespace QiDianSetup
             using (SolidBrush bKind = new SolidBrush(T.Muted))
             {
                 float x = 46;
-                g.DrawString(Program.AppName, fName, bName, x, 13);
-                x += g.MeasureString(Program.AppName, fName).Width;
-                g.DrawString(_kind + "  v" + Program.Version, fKind, bKind, x + 10, 16);
+                float wName = g.MeasureString(Program.AppName, fName).Width;
+                T.DrawText(g, Program.AppName, fName, T.Text,
+                    new Rectangle((int)x, 0, (int)wName + 4, Height), false);
+                x += wName;
+                T.DrawText(g, _kind + "  v" + Program.Version, fKind, T.Muted,
+                    new Rectangle((int)x + 10, 0, Width - (int)x - 60, Height), false, true);
             }
 
             using (Pen pen = new Pen(T.Line))
@@ -770,9 +785,8 @@ namespace QiDianSetup
                 using (SolidBrush b = new SolidBrush(T.Card)) g.FillPath(b, p);
             }
             using (Font f = T.F(10f))
-            using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-            using (SolidBrush b = new SolidBrush(_hoverClose ? T.Text : T.Sub))
-                g.DrawString("✕", f, b, new Rectangle(Width - 46, 0, 46, Height), sf);
+                T.DrawText(g, "✕", f, _hoverClose ? T.Text : T.Sub,
+                    new Rectangle(Width - 46, 0, 46, Height));
         }
 
         protected override void OnMouseClick(MouseEventArgs e)
@@ -830,9 +844,7 @@ namespace QiDianSetup
                 }
             }
             using (Font f = T.F(9f, Primary))
-            using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-            using (SolidBrush tb = new SolidBrush(!Enabled ? T.Muted : (Primary ? Color.White : T.Text)))
-                g.DrawString(Text, f, tb, r, sf);
+                T.DrawText(g, Text, f, !Enabled ? T.Muted : (Primary ? Color.White : T.Text), r);
         }
 
         protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); }
@@ -885,9 +897,8 @@ namespace QiDianSetup
                         new Point(box.X + 14, box.Y + 5) });
             }
             using (Font f = T.F(9f))
-            using (StringFormat sf = new StringFormat { LineAlignment = StringAlignment.Center })
-            using (SolidBrush tb = new SolidBrush(!Enabled ? T.Muted : (Checked ? T.Text : T.Sub)))
-                g.DrawString(Text, f, tb, new Rectangle(26, 0, Width - 26, Height), sf);
+                T.DrawText(g, Text, f, !Enabled ? T.Muted : (Checked ? T.Text : T.Sub),
+                    new Rectangle(26, 0, Width - 26, Height), false, true);
         }
 
         protected override void OnMouseClick(MouseEventArgs e) { Checked = !Checked; Invalidate(); }
@@ -980,6 +991,8 @@ namespace QiDianSetup
     class ModeCard : Control
     {
         public bool Selected;
+        /// <summary>置灰禁用：不能点击、不能选中，整块用弱化色绘制。</summary>
+        public bool Dimmed;
         public string Desc = "";
         public event EventHandler Picked;
         public ModeCard(string title, string desc)
@@ -996,27 +1009,27 @@ namespace QiDianSetup
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
             using (GraphicsPath p = T.Round(r, 8))
             {
-                using (SolidBrush br = new SolidBrush(Selected ? T.Card : T.Panel)) g.FillPath(br, p);
-                using (Pen pen = new Pen(Selected ? T.Accent : T.Line, Selected ? 1.6f : 1f)) g.DrawPath(pen, p);
+                using (SolidBrush br = new SolidBrush(Selected && !Dimmed ? T.Card : T.Panel)) g.FillPath(br, p);
+                using (Pen pen = new Pen(Selected && !Dimmed ? T.Accent : T.Line, Selected && !Dimmed ? 1.6f : 1f)) g.DrawPath(pen, p);
             }
             // 单选圆点
             Rectangle dot = new Rectangle(14, 15, 14, 14);
-            using (SolidBrush br = new SolidBrush(Selected ? T.Accent : T.Card)) g.FillEllipse(br, dot);
-            using (Pen pen = new Pen(Selected ? T.Accent : T.Line, 1.4f)) g.DrawEllipse(pen, dot);
+            using (SolidBrush br = new SolidBrush(Selected && !Dimmed ? T.Accent : T.Card)) g.FillEllipse(br, dot);
+            using (Pen pen = new Pen(Selected && !Dimmed ? T.Accent : T.Line, 1.4f)) g.DrawEllipse(pen, dot);
             if (Selected)
                 using (SolidBrush br = new SolidBrush(Color.White)) g.FillEllipse(br, new Rectangle(18, 19, 6, 6));
             using (Font f = T.F(9.5f, true))
-            using (SolidBrush br2 = new SolidBrush(Selected ? T.Text : T.Sub))
-                g.DrawString(Text, f, br2, new PointF(38, 7));
+                T.DrawText(g, Text, f, Dimmed ? T.Muted : (Selected ? T.Text : T.Sub),
+                    new Rectangle(38, 3, Width - 50, 20), false, true);
             using (Font f2 = T.F(8.5f))
-            using (SolidBrush br3 = new SolidBrush(Selected ? T.Sub : T.Hint))
-                g.DrawString(Desc, f2, br3, new PointF(38, 25));
+                T.DrawText(g, Desc, f2, Dimmed ? T.Muted : (Selected ? T.Sub : T.Hint),
+                    new Rectangle(38, 22, Width - 50, 18), false, true);
         }
         protected override void OnMouseClick(MouseEventArgs e)
         {
-            if (Picked != null) Picked(this, EventArgs.Empty);
+            if (!Dimmed && Picked != null) Picked(this, EventArgs.Empty);
         }
-        protected override void OnMouseEnter(EventArgs e) { Cursor = Cursors.Hand; }
+        protected override void OnMouseEnter(EventArgs e) { Cursor = Dimmed ? Cursors.Default : Cursors.Hand; }
     }
 
     /// <summary>三步进度指示：概览 → 位置与选项 → 完成。</summary>
@@ -1059,12 +1072,11 @@ namespace QiDianSetup
                 using (SolidBrush br = new SolidBrush(on ? T.Accent : T.Line)) g.FillEllipse(br, dot);
                 using (Font f = T.F(8.5f, true))
                 using (SolidBrush tb = new SolidBrush(Color.White))
-                using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                    g.DrawString((i + 1).ToString(), f, tb, dot, sf);
+                T.DrawText(g, (i + 1).ToString(), f, i == Step ? Color.White : T.Sub, dot);
                 using (Font f2 = T.F(9f, i == Step))
                 using (SolidBrush lb = new SolidBrush(i == Step ? T.Text : T.Muted))
-                using (StringFormat sf2 = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                    g.DrawString(_labels[i], f2, lb, new RectangleF(x + 8 - 80, 25, 160, 17), sf2);
+                T.DrawText(g, _labels[i], f2, i == Step ? T.Text : T.Muted,
+                    new Rectangle(x + 8 - 80, 25, 160, 17));
             }
             // 底部分隔线最后画，压在内容之下、不穿任何文字
             using (Pen pen = new Pen(T.Line)) g.DrawLine(pen, 30, Height - 1, Width - 30, Height - 1);
@@ -1378,7 +1390,7 @@ namespace QiDianSetup
             _footer.Controls.Add(_back); _footer.Controls.Add(_ok); _footer.Controls.Add(_cancel);
             _ok.Click += OnOk;
             _back.Click += delegate { if (_step == 1) ShowStep(0); else if (_step == 4 && !_uninstallMode) ShowStep(0); };
-            _cancel.Click += delegate { if (_step == 3 && _launch != null && _launch.Checked) StartApp(); Close(); };
+            _cancel.Click += delegate { Close(); };
             _footer.Layout += delegate { PlaceButtons(); };
             PlaceButtons();
 
@@ -1388,12 +1400,28 @@ namespace QiDianSetup
                 int cmp = Setup.Compare(_info.Version, Program.Version);
                 _stateText.Text = SI18n.S("已安装 v") + _info.Version + (cmp > 0 ? SI18n.S("（比本安装包更新）") : cmp == 0 ? SI18n.S("（与本安装包相同）") : "");
                 _stateDir.Text = _info.Dir;
-                _cards[0].Text = cmp > 0 ? SI18n.S("重新安装 v") + Program.Version : SI18n.S("升级到 v") + Program.Version;
-                _cards[0].Desc = cmp > 0 ? SI18n.S("当前版本更新，通常不需要这一步") : SI18n.S("保留配置与数据，替换为新版本");
+                if (cmp > 0)
+                {
+                    _cards[0].Text = SI18n.S("无法降级安装");
+                    _cards[0].Desc = SI18n.S("已安装更高版本，请先卸载");
+                    _cards[0].Dimmed = true;
+                }
+                else if (cmp == 0)
+                {
+                    _cards[0].Text = SI18n.S("重新安装 v") + Program.Version;
+                    _cards[0].Desc = SI18n.S("覆盖写入同版本，保留配置与数据");
+                }
+                else
+                {
+                    _cards[0].Text = SI18n.S("升级到 v") + Program.Version;
+                    _cards[0].Desc = SI18n.S("保留配置与数据，替换为新版本");
+                }
                 if (!Setup.CanInstall(_info)) _mode = 2;   // 防降级：默认落在卸载
-                _hint.Text = Setup.CanInstall(_info)
-                    ? SI18n.S("已自动读取现有安装目录；升级与修复不需要也不允许更改位置。")
-                    : SI18n.S("已安装更高版本，不能降级；可选择卸载后重新安装。");
+                _hint.Text = cmp > 0
+                    ? SI18n.S("已安装更高版本，不能降级；可选择卸载后重新安装。")
+                    : cmp == 0
+                        ? SI18n.S("已安装相同版本；第一项将覆盖写入同版本，配置与数据保留。")
+                        : SI18n.S("已自动读取现有安装目录；升级与修复不需要也不允许更改位置。");
                 RefreshCards();
             }
             else
@@ -1472,7 +1500,9 @@ namespace QiDianSetup
             }
             else if (s == 1)
             {
-                _ok.Text = _mode == 1 ? SI18n.S("开始修复") : (_info.Installed ? SI18n.S("开始升级") : SI18n.S("开始安装"));
+                _ok.Text = _mode == 1 ? SI18n.S("开始修复")
+                    : (_info.Installed ? (Setup.Compare(_info.Version, Program.Version) == 0
+                        ? SI18n.S("开始重装") : SI18n.S("开始升级")) : SI18n.S("开始安装"));
                 bool locked = _info.Installed && _mode != 2;
                 _dir.Box.ReadOnly = locked;
                 _browse.Enabled = !locked;
@@ -1581,7 +1611,7 @@ namespace QiDianSetup
                     (_theme.SelectedIndex == 1 ? "dark" : _theme.SelectedIndex == 2 ? "light" : "system");
                 Setup.Install(dir, _desktop.Checked, _startMenu.Checked, _autostart.Checked, report, lang, theme);
                 _installedExe = Path.Combine(dir, Program.ExeName);
-                ShowDone();
+                ShowDone(true);
             }
             catch (Exception ex)
             {
@@ -1637,7 +1667,7 @@ namespace QiDianSetup
         /// <summary>截图/探针专用：直接切到指定向导页，不执行任何安装动作。</summary>
         public void DebugStep(int s) { ShowStep(s); }
 
-        void ShowDone()
+        void ShowDone(bool autoLaunch = false)
         {
             ShowStep(3);
             _done.Text = "✔  " + Program.AppName + " v" + Program.Version + SI18n.S(" 已就位");
@@ -1645,6 +1675,9 @@ namespace QiDianSetup
             _dir.Box.ReadOnly = true;
             _steps.Step = 2;
             if (_animEnabled) StartAnim(); else _steps.Invalidate();
+            // 「安装完成后启动软件」在这里生效：进入完成页即自动启动，而不是挂在「完成」按钮上。
+            // autoLaunch 只有真实安装流程传 true，演示/截图模式不启动软件。
+            if (autoLaunch && _launch != null && _launch.Checked) StartApp();
         }
 
         void StartApp()

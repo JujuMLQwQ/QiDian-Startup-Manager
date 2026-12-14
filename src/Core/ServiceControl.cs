@@ -67,11 +67,13 @@ namespace QiDian
         public static bool Request(string action, string name, out string err)
         {
             err = null;
-            if (!ServiceSource.ValidName(name) || ServiceSource.IsCritical(name)) { err = "关键或非法服务"; return false; }
+            if (!ServiceSource.ValidName(name) || ServiceSource.Guarded(name)) { err = "受保护或非法服务"; return false; }
             if (!ValidAction(action)) { err = "不支持的服务控制动作"; return false; }
             var a = new Dictionary<string, object>();
             a["name"] = name;
             a["action"] = action;
+            // 提权代理是独立进程，不依赖它自己的 Settings。
+            a["unlocked"] = Settings.Current.ServiceProtection ? 0 : 1;
             if (Priv.CanLocal) return Apply(a, out err);
             bool ok = Priv.ExecBool("svc.control", a, out err);
             if (!ok && string.IsNullOrEmpty(err)) err = "服务控制失败";
@@ -84,7 +86,8 @@ namespace QiDian
             reason = "";
             string name = Priv.Str(a, "name", "");
             string action = Priv.Str(a, "action", "");
-            if (!ServiceSource.ValidName(name) || ServiceSource.IsCritical(name)) { reason = "关键或非法服务"; return false; }
+            int unlocked = Priv.Int(a, "unlocked", 0);
+            if (!ServiceSource.ValidName(name) || (unlocked == 0 && ServiceSource.IsCritical(name))) { reason = "受保护或非法服务"; return false; }
             if (!ValidAction(action)) { reason = "不支持的服务控制动作"; return false; }
 
             IntPtr sc = IntPtr.Zero;

@@ -245,6 +245,44 @@ namespace QiDian
             return d.Show();
         }
 
+        /// <summary>
+        /// 关闭服务保护时的警告 + 七语文字验证。严格逐字匹配（Ordinal）、禁止粘贴；
+        /// 只有输入与当前界面语言的短语完全一致才返回 true，否则窗口不关闭。
+        /// </summary>
+        public static bool VerifyProtection(Window owner)
+        {
+            var d = new Dlg(owner, I18n.T("关闭服务保护"), 500, 400, true);
+            var head = Lbl(I18n.T("关闭保护前请确认"), 13.5, Theme.RiskHigh, true);
+            d.Body.Children.Add(head);
+            d.Gap(10);
+            d.Body.Children.Add(Lbl(I18n.T("关闭后，可停用、停止、重启任意系统服务，把启动类型设为禁用，并让系统服务参与批量操作。误操作可能导致网络、登录、防火墙、Defender 或系统更新失效，且本程序无法自动恢复。"), 12, Theme.TextSub, false));
+            d.Gap(16);
+            d.Section(I18n.T("请输入下方文字以确认"));
+            var phrase = Lbl(I18n.ProtectionPhrase(), 14, Theme.Accent, true);
+            phrase.Margin = new Thickness(2, 2, 0, 8);
+            d.Body.Children.Add(phrase);
+            var tb = d.Input(null, "", "");
+            // 必须手动逐字输入：同时挡住 Ctrl+V / Shift+Insert 与路由的 Paste 命令
+            DataObject.AddPastingHandler(tb, (s, e) => { e.CancelCommand(); });
+            tb.PreviewKeyDown += (s, e) =>
+            {
+                if ((e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control) ||
+                    (e.Key == Key.Insert && (Keyboard.Modifiers & ModifierKeys.Shift) != 0))
+                    e.Handled = true;
+            };
+            var hint = Lbl("", 11, Theme.RiskHigh, false);
+            d.Add(hint);
+            var ok = Btn(I18n.T("确定"), () =>
+            {
+                if (string.Equals(tb.Text, I18n.ProtectionPhrase(), StringComparison.Ordinal))
+                { d.Result = true; d.W.Close(); }
+                else hint.Text = I18n.T("输入不匹配，服务保护保持开启");
+            }, 0);
+            var no = Btn(I18n.T("取消"), () => { d.Result = false; d.W.Close(); }, 1);
+            d.Bar.Children.Add(no); d.Bar.Children.Add(ok);
+            return d.Show();
+        }
+
         // ================= 详情 =================
         public static void ShowDetails(Window owner, StartupEntry e)
         {

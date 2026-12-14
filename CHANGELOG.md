@@ -4,6 +4,20 @@
 
 ---
 
+## v1.24.0 服务保护总开关、七语验证与安装器对齐修复
+
+- **服务保护总开关**：`Settings.ServiceProtection` 默认开启。设置页新增开关，**关闭时**弹出风险警告与逐字输入验证：`I18n.ProtectionPhrases` 提供七语各自独立短语（简体 / 繁体用「了解 / 瞭解」区分），按当前界面语言取用，严格 `StringComparison.Ordinal` 匹配、禁止粘贴（`DataObject.AddPastingHandler` + 拦截 Ctrl+V / Shift+Insert），不匹配则窗口不关闭、开关回弹为开启。
+- **条件放行而非删除保护**：`ServiceSource.Guarded()` 与 `Shell` 侧锁标记、批量排除、详情页按钮按开关联动；关闭后可停用 / 停止 / 重启任意系统服务、把启动类型设为 4=禁用、从 4 恢复，并让服务参与批量。关键服务白名单、`IsCritical` 纯函数与全部保护代码保留。
+- **提权代理一致性**：`svc.start` / `svc.control` 请求随带 `unlocked`，`ServiceSource.ApplySet` 与 `ServiceControl.Apply` 按参数判定，不依赖代理进程自己的 `Settings`；`ValidAction`（start/stop/restart）、`ValidName`、不删服务、不改 ImagePath、不执行 `sc.exe`、快照还原排除服务等能力边界不变。
+- **安装器自绘文字对齐**：新增 `T.DrawText`，13 处 `Graphics.DrawString` 统一改用 `TextRenderer` 的 `VerticalCenter | NoPadding` 几何居中；修掉下拉 / 开关 / 模式卡片 / 标题栏文字视觉偏上 1~4px，以及标题栏两行硬编码 `y=13` 与 `y=16` 的基线不一致；`ComboField` 三角箭头中心同步对齐。
+- **修复「安装完成后启动软件」无效**：原 `Launch()` 无条件启动，勾选框只在「完成」按钮里被读到（逻辑倒挂）。改为 `ShowDone(true)` 时按勾选自动启动；「完成」按钮只关闭窗口；「立即运行」保持用户主动触发；静默安装新增显式 `--launch` / `--no-launch` 生效。全量审计其余 7 项自定义选项均有效。
+- **同版本与防降级**：已安装版本与本包相同时，第一张卡片改为「重新安装 vX」+「覆盖写入同版本，保留配置与数据」，第二页按钮「开始重装」，提示文案同步；已装更高版本时第一张卡片「无法降级安装」并置灰禁用（`ModeCard.Dimmed`），不再误写「重新安装」。
+- **回归**：白盒 83/0/0（新增 5 项断言）；七语 40 页灰盒、几何 / 托盘 / 动画专项、翻译全量审计、双形态 `--selftest-pure` + `--shot`、隔离安装回归、CI 与 Release 均按既有流程执行。
+
+沿用 v1.17.0 起的已知限制：Win7 SP1 真机验证待环境；VirusTotal 查毒经确认取消。
+
+---
+
 ## v1.23.0 德语全量真译、七语内置说明书与安装器自绘下拉
 
 按用户「安装器部分组件样式不对，比如那个下拉」「翻译必须全量翻译不能糊弄」两点反馈收口，仍由 **DeepSeek 与 WorkBuddy 共同推进**。用户明确说明还在打游戏、翻译无需真机确认，本版全部由截图与全量审计自行验证。

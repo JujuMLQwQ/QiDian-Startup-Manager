@@ -45,6 +45,13 @@ namespace QiDian
             return !string.IsNullOrEmpty(name) && Critical.Contains(name);
         }
 
+        /// <summary>服务保护总开关开启时，关键服务一律锁；关闭后只保留 ValidName 能力边界。
+        /// 仅主进程 UI 侧使用；提权代理从请求参数 unlocked 判定，不读自己的 Settings。</summary>
+        public static bool Guarded(string name)
+        {
+            return Settings.Current.ServiceProtection && IsCritical(name);
+        }
+
         /// <summary>服务键名合法性：只允许字母数字与 _ - . 空格，挡住路径穿越与命令注入。</summary>
         public static bool ValidName(string name)
         {
@@ -136,7 +143,8 @@ namespace QiDian
 
                 string display = string.IsNullOrEmpty(d.DisplayName) ? d.Name : d.DisplayName;
                 bool disabled = d.StartType != 2;   // 启动项语义：不参与开机自启即为「已禁用」
-                bool locked = IsCritical(d.Name) || (includeAll && d.StartType == 4);
+                bool prot = Settings.Current.ServiceProtection;
+                bool locked = prot && (IsCritical(d.Name) || (includeAll && d.StartType == 4));
 
                 list.Add(new StartupEntry
                 {
@@ -175,9 +183,9 @@ namespace QiDian
         public static bool SetEnabled(StartupEntry e, bool enable)
         {
             string name = e == null ? "" : e.ItemPath;
-            if (!ValidName(name) || IsCritical(name))
+            if (!ValidName(name) || Guarded(name))
             {
-                AppPaths.Log("拒绝调整关键或非法服务：" + name);
+                AppPaths.Log("拒绝调整受保护或非法服务：" + name);
                 return false;
             }
             var a = new Dictionary<string, object>();
@@ -192,7 +200,7 @@ namespace QiDian
         public static bool SetDelayed(StartupEntry e, bool delayed)
         {
             string name = e == null ? "" : e.ItemPath;
-            if (!ValidName(name) || IsCritical(name)) return false;
+            if (!ValidName(name) || Guarded(name)) return false;
             var a = new Dictionary<string, object>();
             a["name"] = name;
             a["delayed"] = delayed ? 1 : 0;
@@ -201,6 +209,8 @@ namespace QiDian
 
         static bool Send(Dictionary<string, object> a)
         {
+            // 提权代理是独立进程，不能依赖它自己的 Settings；把开关状态随请求显式传过去。
+            a["unlocked"] = Settings.Current.ServiceProtection ? 0 : 1;
             if (Priv.CanLocal) return ApplySet(a);
             string err;
             bool ok = Priv.ExecBool("svc.start", a, out err);
@@ -214,8 +224,9 @@ namespace QiDian
             string name = Priv.Str(a, "name", "");
             int start = Priv.Int(a, "start", -1);
             int delayed = Priv.Int(a, "delayed", -1);
-            if (!ValidName(name) || IsCritical(name)) return false;
-            if (start != -1 && start != 2 && start != 3) return false;   // 只许自动 / 手动，不许设成禁用
+            int unlocked = Priv.Int(a, "unlocked", 0);
+            if (!ValidName(name) || (unlocked == 0 && IsCritical(name))) return false;
+            if (start != -1 && start != 2 && start != 3 && !(unlocked == 1 && start == 4)) return false;
             if (delayed != -1 && delayed != 0 && delayed != 1) return false;
             if (start == -1 && delayed == -1) return false;
             try
@@ -225,12 +236,13 @@ namespace QiDian
                 {
                     if (k == null) return false;
                     int cur = ReadDword(k, "Start", -1);
-                    // 已禁用的服务只读展示：不允许从 4 直接跳到自动，也不改它的延迟标记
-                    if (cur != 2 && cur != 3) return false;
+                    // 保护开启时，已禁用的服务只读展示；关闭保护后允许从 4 恢复
+                    if (unlocked == 0 && cur != 2 && cur != 3) return false;
+                    if (cur < 2 || cur > 4) return false;
                     if (start >= 0) k.SetValue("Start", start, RegistryValueKind.DWord);
                     if (delayed >= 0) k.SetValue("DelayedAutoStart", delayed, RegistryValueKind.DWord);
                 }
-                string what = start == 2 ? "自动" : start == 3 ? "手动" : "";
+                string what = start == 2 ? "自动" : start == 3 ? "手动" : start == 4 ? "禁用" : "";
                 if (delayed >= 0) what += (what.Length > 0 ? "，" : "") + (delayed == 1 ? "延迟启动开" : "延迟启动关");
                 AppPaths.Log("服务启动类型 " + name + " → " + what);
                 return true;

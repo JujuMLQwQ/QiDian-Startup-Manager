@@ -1185,7 +1185,7 @@ namespace QiDian
             if (e == null || e.Busy || e.Kind != SourceKind.Service) return;
             if (e.Locked)
             {
-                ShowMessage(I18n.T("关键系统服务已锁定"), I18n.T("关键系统服务已锁定，无法停用"), false);
+                ShowMessage(I18n.T("服务保护已开启"), I18n.T("这项操作受服务保护限制，请先在设置页关闭「服务保护」并通过验证。"), false);
                 return;
             }
             bool stopping = action != "start";

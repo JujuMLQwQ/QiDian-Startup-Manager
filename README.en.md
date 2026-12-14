@@ -4,7 +4,7 @@
 
 A single place to manage everything Windows starts automatically. Windows scatters startup locations across the registry Run keys, Startup folders, Task Scheduler logon/boot triggers, and services set to start at boot. QiDian pulls all of them into one list, and adds a **fifth kind of startup: Hosted Startup** — a QiDian-owned daemon that launches your programs in the delay order you choose.
 
-> Version 1.23.0 · Single-file exe · No third-party dependencies · Windows 7 SP1 / 8 / 8.1 / 10 / 11 · Built-in 简体中文 / 繁體中文 / English / 日本語 / 한국어 / Русский / Deutsch
+> Version 1.24.0 · Single-file exe · No third-party dependencies · Windows 7 SP1 / 8 / 8.1 / 10 / 11 · Built-in 简体中文 / 繁體中文 / English / 日本語 / 한국어 / Русский / Deutsch
 
 [![Release](https://img.shields.io/github/v/release/JujuMLQwQ/QiDian-Startup-Manager?color=7C5CFF&label=release)](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/JujuMLQwQ/QiDian-Startup-Manager/total?color=3BA55D&label=downloads)](https://github.com/JujuMLQwQ/QiDian-Startup-Manager/releases)
@@ -54,18 +54,18 @@ A custom-drawn borderless WPF window with light/dark themes switched at runtime 
 
 ## Updates
 
-Current **v1.23.0**: **all 867 German strings translated in full** (100% coverage, English fallback removed), **complete built-in manuals for all seven languages** (four new ones: Japanese / Korean / Russian / German), **custom-drawn dark dropdowns in the installer** (rounded border, custom arrow and expanded list, replacing the system white square), plus cleanup of Chinese leftovers in the Japanese / Korean / Russian strings and in the German translations.
+Current **v1.24.0**: **Service protection master switch** (on by default; turning it off needs a risk warning plus typing a phrase in the current UI language — seven independent phrases, paste disabled), **geometrically centered custom-drawn text** (fixes 1–4 px upward offset in dropdowns, toggles, cards and the title bar), the **"launch the app after install" option actually works**, **same-version installs now say "Reinstall"** and the first card is greyed out for a newer installed version; the protection state is passed to the elevated broker with each request.
+
+Previous **v1.23.0**: **all 867 German strings translated in full** (100% coverage, English fallback removed), **complete built-in manuals for all seven languages** (four new ones: Japanese / Korean / Russian / German), **custom-drawn dark dropdowns in the installer** (rounded border, custom arrow and expanded list, replacing the system white square), plus cleanup of Chinese leftovers in the Japanese / Korean / Russian strings and in the German translations.
 
 > This release ran all three layers of self-checks — black-box (real rendering / isolated install, upgrade, repair, uninstall / seven-language probe), white-box (pure-function self-test), and gray-box (real window geometry measurements + multi-page wizard screenshots) — and compared against a source snapshot taken before the changes. See [CHANGELOG.md](CHANGELOG.md).
 
 > The tray icon is promoted automatically (QiDian writes its own path's `IsPromoted=1` and re-registers), so you never need to open Windows' "Other system tray icons" switch; moving the extracted folder is handled the same way.
 
-Previous **v1.22.0**: a seven-language installer with seven custom options, automatic detection of system language and theme on first launch, and root-cause fixes for the install-preference marker and the `AppPaths.Init` order.
-
 | Version | Main changes |
 | --- | --- |
+| v1.24.0 | Service protection switch with seven-language typed verification, geometrically centered installer text, fixed launch-after-install option, same-version reinstall and downgrade lockout; seven languages × 40 pages + both forms + isolated install regression all green |
 | v1.23.0 | All 867 German strings translated, Japanese / Korean / Russian / German built-in manuals, fully custom-drawn installer dropdowns, Chinese-leftover cleanup and multi-line entry fixes; seven languages × 40 pages + 16 gray-box checks + both package forms all green |
-| v1.22.0 | Seven-language installer with seven options, automatic system language/theme detection, install-preference marker and initialization-order fixes, strict anti-interference tray verification; seven languages × 40 pages + 16 gray-box checks + both package forms all green |
 
 For earlier versions see [CHANGELOG.md](CHANGELOG.md).
 

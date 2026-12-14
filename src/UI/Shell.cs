@@ -1432,7 +1432,7 @@ namespace QiDian
                 e.Note = m.Note;
                 e.Tag = m.Tag;
                 // 关键系统服务的白名单锁不能被 entries.json 覆盖，否则用户在详情页一解锁就能停掉 RpcSs
-                e.Locked = m.Locked || (e.Kind == SourceKind.Service && ServiceSource.IsCritical(e.ItemPath));
+                e.Locked = m.Locked || (e.Kind == SourceKind.Service && ServiceSource.Guarded(e.ItemPath));
                 e.Group = m.Group;
                 // 托管项有实测耗时（拉起后到窗口可交互），其它来源只能用体积估
                 if (e.Kind == SourceKind.Hosted && e.ImpactMs == 0)
@@ -1585,8 +1585,9 @@ namespace QiDian
             int svc = targets.Count(x => x.Kind == SourceKind.Service);
             if (svc > 0) SetStatus(I18n.T("系统服务请逐项操作，批量启停不会改动服务"));
             // 只动需要变的：要启用时跳过已启用的，要禁用时跳过已禁用的；上锁的一律不碰
-            var work = targets.Where(x => !x.Locked && x.Disabled == enable && x.Kind != SourceKind.Service).ToList();
-            int locked = targets.Count(x => x.Locked && x.Kind != SourceKind.Service);
+            bool bulkServices = !Settings.Current.ServiceProtection;
+            var work = targets.Where(x => !x.Locked && x.Disabled == enable && (bulkServices || x.Kind != SourceKind.Service)).ToList();
+            int locked = targets.Count(x => x.Locked && (bulkServices || x.Kind != SourceKind.Service));
             if (work.Count == 0)
             {
                 SetStatus(locked > 0 ? I18n.T("选中的项都已被保护") : I18n.T("没有需要改的项"));
@@ -1639,8 +1640,8 @@ namespace QiDian
                 // 不能再引导用户去「解除保护」。
                 if (e.Kind == SourceKind.Service)
                 {
-                    SetStatus(I18n.T("关键系统服务已锁定"));
-                    ShowMessage(I18n.T("关键系统服务已锁定"), I18n.T("关键系统服务已锁定，无法停用"), false);
+                    SetStatus(I18n.T("服务保护已开启"));
+                    ShowMessage(I18n.T("服务保护已开启"), I18n.T("这项操作受服务保护限制，请先在设置页关闭「服务保护」并通过验证。"), false);
                     return;
                 }
                 SetStatus(I18n.T("这一项已被保护"));
@@ -2170,6 +2171,13 @@ namespace QiDian
                 if (v && !Priv.CanLocal && !Priv.BrokerUp()) AutoBroker();
                 SetStatus(I18n.T(v ? "已开启自动启用提权代理" : "已关闭自动启用提权代理"));
             });
+            Chk("SetServiceProtection", st.ServiceProtection, v =>
+            {
+                if (!v && !Dialogs.VerifyProtection(_win)) { SetChk("SetServiceProtection", true); return; }
+                st.ServiceProtection = v; st.Save();
+                SetStatus(I18n.T(v ? "服务保护已开启" : "验证通过，服务保护已关闭"));
+                StartScan();   // 锁标记由 Scan 按开关重算，立即重扫一次
+            });
             Chk("SetShowAllServices", st.ShowAllServices, v =>
             {
                 st.ShowAllServices = v; st.Save();
@@ -2263,6 +2271,7 @@ namespace QiDian
             SetChk("SetAnimate", st.Animate);
             SetChk("SetAutoBroker", st.AutoBroker);
             SetChk("SetShowAllServices", st.ShowAllServices);
+            SetChk("SetServiceProtection", st.ServiceProtection);
             // 跟随系统时手动主题开关无意义；未开自启时“隐藏到托盘”也没有落点
             DimRow(Find<CheckBox>("SetDark"), !st.FollowSystemTheme);
             // 提权统一交给侧栏那张卡片，设置页不再有「管理员常驻」开关；
@@ -2795,6 +2804,14 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
+            AddLog(host, "v1.24.0", new string[]
+            {
+                I18n.T("新增服务保护总开关：默认开启，关闭时需通过风险警告与当前界面语言的逐字输入验证，七语各自独立短语且禁止粘贴。"),
+                I18n.T("服务保护关闭后可完整操作任意系统服务（含设为禁用与批量），提权代理随请求接收开关状态；动作与名称白名单等能力边界保留。"),
+                I18n.T("安装器自绘文字统一改用 GDI 几何居中，修掉下拉、开关、模式卡片与标题栏里文字偏上 1~4px 及标题栏两行不同基线的问题。"),
+                I18n.T("修复「安装完成后启动软件」选项无效：改为进入完成页时按勾选自动启动；静默安装新增显式 --launch / --no-launch 生效。"),
+                I18n.T("已安装与本安装包相同版本时，第一项改为「重新安装」并同步按钮与提示文案；已装更高版本时该项置灰禁用，不再误写「重新安装」。"),
+            });
             AddLog(host, "v1.23.0", new string[]
             {
                 I18n.T("德语真译全量补齐：主词条表 862 条逐条给出德语译文，注入后覆盖率 100%，删掉英文回退；德语界面不再出现英文按钮与标签。"),

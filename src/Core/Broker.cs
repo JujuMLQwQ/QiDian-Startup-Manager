@@ -292,13 +292,13 @@ namespace QiDian
                         return;
                     }
 
-                // 服务启动类型：只允许自动(2) / 手动(3)，服务名与关键服务白名单在 ApplySet 里再校验一次。
+                // 服务启动类型：保护开启时只允许自动(2) / 手动(3) 且锁关键服务；关闭保护后按请求里的 unlocked 放行 4=禁用。
                 // 不执行 sc.exe、不删除服务，也不接受任意命令名，保持「操作白名单式」的提权边界。
                 case "svc.start":
                     if (!ServiceSource.ApplySet(a)) { err = "调整服务启动类型失败（关键服务、名称非法或权限不足）"; return; }
                     return;
 
-                // 服务运行态控制：动作白名单 + ValidName + 关键服务白名单在 ServiceControl.Apply 里再校验一次。
+                // 服务运行态控制：动作白名单 + ValidName + 受保护服务校验在 ServiceControl.Apply 里按 unlocked 再校验一次。
                 // 不改变启动类型、不删除服务，也不执行 sc.exe。
                 case "svc.control":
                     {

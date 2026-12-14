@@ -98,6 +98,19 @@ namespace QiDian
             Check(!ServiceSource.ValidName(new string('a', 257)), "超长服务名被拒绝", "ValidName 未限制长度");
             Check(ServiceSource.IsCritical("RpcSs") && ServiceSource.IsCritical("rpcss"), "关键服务白名单大小写不敏感", "白名单比较区分大小写");
             Check(!ServiceSource.IsCritical("QiDianNotAService"), "普通服务不在关键白名单", "非关键服务被误锁");
+            Check(Settings.Current.ServiceProtection, "服务保护默认开启", "服务保护默认值不是开启");
+            Check(ServiceSource.Guarded("RpcSs") && !ServiceSource.Guarded("QiDianNotAService"), "保护开启时关键服务被锁", "Guarded 未按开关判定");
+            Check(I18n.ProtectionPhrases.Length == I18n.Codes.Length, "七语确认短语数量与语言数一致", "确认短语数不等于七");
+            bool phraseOk = true, phraseDiff = true;
+            var seen = new System.Collections.Generic.HashSet<string>();
+            for (int i = 0; i < I18n.Codes.Length; i++)
+            {
+                string p = I18n.ProtectionPhrases[i];
+                if (string.IsNullOrEmpty(p)) phraseOk = false;
+                if (!seen.Add(p)) phraseDiff = false;
+            }
+            Check(phraseOk, "七语确认短语均非空", "存在空的确认短语");
+            Check(phraseDiff, "七语确认短语互不相同", "不同语言共用了同一句确认短语");
             var svcEntry = new StartupEntry { Kind = SourceKind.Service };
             Check(svcEntry.KindText == I18n.T("服务"), "服务分类有独立类型文本", "KindText 未分流 Service");
             Check(object.ReferenceEquals(svcEntry.KindBrush, Theme.Accent4), "服务分类使用第五种分类色", "KindBrush 未指向 Accent4");

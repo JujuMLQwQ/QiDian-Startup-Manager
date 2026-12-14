@@ -23,6 +23,7 @@ namespace QiDian
         public bool AnimateMigrated;      // 一次性矫正：旧配置里 Animate 被自检模式写成了 false
         public bool LogAutoScroll = true;   // 日志页自动滚到最新
         public bool ShowAllServices;         // 服务来源显示全量（含手动 / 触发启动 / 已禁用），默认只看开机自启
+        public bool ServiceProtection = true; // 服务保护总开关：默认开启；关闭需过警告与七语文字验证
         public int UptimeMode;               // 「系统已运行」卡的样式：0 精确时分秒 HH:MM:SS，1 天数；点卡片切换
         // P1-3 托管项阈值触发的默认值：单项没填时用它，等不到就放行，绝不无限期阻塞开机
         public int ThresholdCpuBelow = 30;   // CPU 低于该百分比
