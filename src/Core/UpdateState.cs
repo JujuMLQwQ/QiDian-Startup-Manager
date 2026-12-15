@@ -22,6 +22,7 @@ namespace QiDian
     /// <summary>
     /// 一次状态派生的不可变快照。全 readonly 字段，构造后不再变化；
     /// Revision 由 UpdateStateHub.Publish 单调递增地补上，供托盘幂等去重。
+    /// v1.26.0：按钮视图与 Release 信息也收口进快照，RenderUpdate 退化为纯赋值。
     /// </summary>
     public sealed class UpdateSnapshot
     {
@@ -41,10 +42,24 @@ namespace QiDian
         public readonly bool CanGet;
         public readonly int Revision;
 
+        // v1.26.0 表现层阶段视图（由 Derive 的 stage 参数派生，不改八态与既有文案）
+        public readonly string PrimaryText;
+        public readonly bool PrimaryEnabled;
+        public readonly bool PrimaryVisible;
+        public readonly string CheckText;
+        public readonly bool CheckEnabled;
+        public readonly bool BadgeEnabled;
+        public readonly string ReleaseTitle;
+        public readonly string ReleaseNotes;
+        public readonly bool ShowRelease;
+
         internal UpdateSnapshot(UpdatePhase phase, UpdateTone tone, bool busy, int pct,
             string latest, string lastCheck, string shortText, string title, string detail,
             string statusText, string badgeText, UpdateTone badgeTone, string aboutText,
-            bool canGet, int revision)
+            bool canGet, int revision,
+            string primaryText, bool primaryEnabled, bool primaryVisible,
+            string checkText, bool checkEnabled, bool badgeEnabled,
+            string releaseTitle, string releaseNotes, bool showRelease)
         {
             Phase = phase;
             Tone = tone;
@@ -61,13 +76,24 @@ namespace QiDian
             AboutText = aboutText ?? "";
             CanGet = canGet;
             Revision = revision;
+            PrimaryText = primaryText ?? "";
+            PrimaryEnabled = primaryEnabled;
+            PrimaryVisible = primaryVisible;
+            CheckText = checkText ?? "";
+            CheckEnabled = checkEnabled;
+            BadgeEnabled = badgeEnabled;
+            ReleaseTitle = releaseTitle ?? "";
+            ReleaseNotes = releaseNotes ?? "";
+            ShowRelease = showRelease;
         }
 
-        /// <summary>发布时生成带新 Revision 的副本；其余字段逐字不变，保持不可变语义。</summary>
+        /// <summary>发布时生成带新 Revision 的副本；其余字段（含 9 个新视图字段）逐字不变。</summary>
         internal UpdateSnapshot WithRevision(int revision)
         {
             return new UpdateSnapshot(Phase, Tone, Busy, Pct, Latest, LastCheck, ShortText,
-                Title, Detail, StatusText, BadgeText, BadgeTone, AboutText, CanGet, revision);
+                Title, Detail, StatusText, BadgeText, BadgeTone, AboutText, CanGet, revision,
+                PrimaryText, PrimaryEnabled, PrimaryVisible, CheckText, CheckEnabled, BadgeEnabled,
+                ReleaseTitle, ReleaseNotes, ShowRelease);
         }
     }
 
@@ -77,13 +103,29 @@ namespace QiDian
     /// </summary>
     public static class UpdateState
     {
+        /// <summary>
+        /// v1.26.0 G1：能否升级只认「检查成功 + 服务器版本严格高于自身版本」，
+        /// 绝不信任可能被旧 settings.json 污染的 upd.Newer。
+        /// </summary>
+        public static bool CanUpgrade(UpdateChecker.Result upd, string appVersion)
+        {
+            return upd != null && upd.Ok && !string.IsNullOrEmpty(upd.Latest)
+                && UpdateChecker.Compare(upd.Latest, appVersion) > 0;
+        }
+
         /// <summary>八态优先序严格照抄 v1.25.3 RenderUpdate() 的分支顺序，避免改历史行为。</summary>
         public static UpdateSnapshot Derive(bool busy, int phase, int pct, string err,
-            UpdateChecker.Result upd, string lastCheck, bool autoUpdate, string appVersion, bool silent)
+            UpdateChecker.Result upd, string lastCheck, bool autoUpdate, string appVersion,
+            bool silent, int stage)
         {
             err = err ?? "";
             string latest = upd == null ? "" : (upd.Latest ?? "");
             string ver = appVersion ?? "";
+
+            // 唯一的版本闸门：所有「有新版」判定都必须经它，禁止裸用 upd.Newer。
+            bool newer = CanUpgrade(upd, ver);
+            // 旧结论（Latest <= 自身版本）下，就算 _updPhase 被置 1/2 也不画下载/就绪幻影。
+            bool upgradePhase = newer && (phase == 1 || phase == 2);
 
             UpdatePhase ph;
             UpdateTone tone;
@@ -92,13 +134,13 @@ namespace QiDian
 
             // 胶囊文案与颜色沿用 v1.25.3 自己的分支顺序（不受 _updErr 影响），单独派生进同一份快照。
             UpdateTone badgeTone;
-            if (phase == 1 || phase == 2 || busy) badgeTone = UpdateTone.Accent;
+            if (upgradePhase || busy) badgeTone = UpdateTone.Accent;
             else if (upd == null) badgeTone = UpdateTone.Muted;
             else if (!upd.Ok) badgeTone = UpdateTone.RiskMed;
-            else if (upd.Newer) badgeTone = UpdateTone.Accent;
+            else if (newer) badgeTone = UpdateTone.Accent;
             else badgeTone = UpdateTone.Success;
 
-            if (phase == 1)
+            if (upgradePhase && phase == 1)
             {
                 ph = UpdatePhase.Downloading; tone = UpdateTone.Accent;
                 shortText = I18n.T("下载中") + " " + pct + "%";
@@ -107,7 +149,7 @@ namespace QiDian
                 badge = I18n.T("正在下载更新") + " " + pct + "%";
                 canGet = true;
             }
-            else if (phase == 2)
+            else if (upgradePhase && phase == 2)
             {
                 ph = UpdatePhase.ReadyRestart; tone = UpdateTone.Accent;
                 shortText = I18n.T("即将重启");
@@ -121,8 +163,8 @@ namespace QiDian
                 shortText = I18n.T("更新失败");
                 title = I18n.T("自动更新失败");
                 detail = I18n.T(err);
-                badge = BadgeFor(busy, upd);
-                if (upd != null && upd.Ok && upd.Newer) canGet = true;
+                badge = BadgeFor(busy, upd, ver);
+                if (newer) canGet = true;
             }
             else if (busy)
             {
@@ -148,7 +190,7 @@ namespace QiDian
                 detail = I18n.LogText(I18n.T(upd.Error));
                 badge = I18n.T("检查失败");
             }
-            else if (upd.Newer)
+            else if (newer)
             {
                 ph = UpdatePhase.Newer; tone = UpdateTone.Accent;
                 shortText = I18n.T("有新版") + " v" + latest;
@@ -178,8 +220,53 @@ namespace QiDian
             string status = silent ? I18n.T("已自动检查更新") + " · " + body : body;
             string about = busy ? I18n.T("正在检查…") : (upd == null ? I18n.T("尚未检查") : title);
 
+            // ── v1.26.0 表现层阶段按钮视图：只由 stage 与 ph 派生，不影响上面任何既有字段 ──
+            // stage: 0 稳态 / 1 准备中 / 2 检查中 / 3 下载中 / 4 即将重启 / 5 失败可重试
+            var rel = UpdateChecker.SanitizeRelease(upd == null ? "" : upd.Title,
+                                                    upd == null ? "" : upd.Notes);
+            string releaseTitle = rel.Title;
+            string releaseNotes = rel.Notes;
+            bool showRelease = newer && (releaseTitle.Length > 0 || releaseNotes.Length > 0);
+            // 无更新 / 旧结论：卡片 Collapsed 且不带任何残留说明（不显示旧版 name/body）
+            if (!showRelease) { releaseTitle = ""; releaseNotes = ""; }
+
+            string mainCta = autoUpdate ? I18n.T("立即更新") : I18n.T("去下载");
+            string primaryText = (newer || canGet) ? mainCta : I18n.T("检查更新");
+            bool primaryEnabled = true;
+            bool primaryVisible = canGet;
+            string checkText = I18n.T("立即检查");
+            bool checkEnabled = true;
+            bool badgeEnabled = true;
+
+            bool transitional = stage == 1 || stage == 2 || stage == 3 || stage == 4;
+            bool checkingPhase = ph == UpdatePhase.Checking;
+            bool downloadPhase = ph == UpdatePhase.Downloading;
+            bool readyPhase = ph == UpdatePhase.ReadyRestart;
+            if (transitional || checkingPhase || downloadPhase || readyPhase)
+            {
+                primaryEnabled = false;
+                checkEnabled = false;
+                badgeEnabled = false;
+            }
+            if (transitional) primaryVisible = true;
+            if (stage == 5) primaryVisible = true;
+            if (checkingPhase || stage == 1 || stage == 2) checkText = I18n.T("正在检查…");
+            if (stage == 1) primaryText = I18n.T("准备中…");
+            else if (stage == 2) primaryText = I18n.T("正在检查…");
+            else if (stage == 3) primaryText = I18n.T("下载中") + " " + pct + "%";
+            else if (stage == 4) primaryText = I18n.T("即将重启");
+
             return new UpdateSnapshot(ph, tone, ph == UpdatePhase.Checking, pct, latest,
-                lastCheck, shortText, title, detail, status, badge, badgeTone, about, canGet, 0);
+                lastCheck, shortText, title, detail, status, badge, badgeTone, about, canGet, 0,
+                primaryText, primaryEnabled, primaryVisible, checkText, checkEnabled, badgeEnabled,
+                releaseTitle, releaseNotes, showRelease);
+        }
+
+        /// <summary>9 参重载：转发 stage=0（稳态视图），历史调用方逐字兼容。</summary>
+        public static UpdateSnapshot Derive(bool busy, int phase, int pct, string err,
+            UpdateChecker.Result upd, string lastCheck, bool autoUpdate, string appVersion, bool silent)
+        {
+            return Derive(busy, phase, pct, err, upd, lastCheck, autoUpdate, appVersion, silent, 0);
         }
 
         /// <summary>设计 §1.3 的 8 参签名重载，便于白盒断言按原始契约调用。</summary>
@@ -190,12 +277,12 @@ namespace QiDian
         }
 
         /// <summary>标题栏胶囊的文案口径：与 v1.25.3 的分支顺序逐字一致（不受 _updErr 影响）。</summary>
-        static string BadgeFor(bool busy, UpdateChecker.Result upd)
+        static string BadgeFor(bool busy, UpdateChecker.Result upd, string ver)
         {
             if (busy) return I18n.T("正在检查…");
             if (upd == null) return I18n.T("检查更新");
             if (!upd.Ok) return I18n.T("检查失败");
-            if (upd.Newer) return I18n.T("发现新版本") + " v" + upd.Latest;
+            if (CanUpgrade(upd, ver)) return I18n.T("发现新版本") + " v" + upd.Latest;
             return I18n.T("已是最新");
         }
     }

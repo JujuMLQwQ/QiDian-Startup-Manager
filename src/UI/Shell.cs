@@ -3054,7 +3054,13 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
-            // v1.25.9 新增 3 条七语真译词条（含 _de 德译与繁中转换）；v1.25.8 新增 3 条；v1.25.7 复用既有七语词条。
+            // v1.26.0 新增 3 条七语真译词条（含 _de 德译与繁中转换）；v1.25.9 新增 3 条；v1.25.8 新增 3 条；v1.25.7 复用既有七语词条。
+            AddLog(host, "v1.26.0", new string[]
+            {
+                I18n.T("已是最新版本时不再误报「发现新版本」：启动时对账上次检查结论，只有 GitHub 上确实更新的版本才会显示更新提示与按钮；旧结论不会再触发下载或覆盖安装。"),
+                I18n.T("点「立即更新」后按钮立即禁用并依次显示准备中、正在检查、下载进度、即将重启等过渡状态，不再出现点了没反应、过一会才报失败。"),
+                I18n.T("检测到更新时自动从 GitHub Release 获取更新说明并在设置页展示；没有更新时界面保持原样。更新说明作为第三方内容做长度与行数净化，不参与七语文案翻译。"),
+            });
             AddLog(host, "v1.25.9", new string[]
             {
                 I18n.T("修复启动后未联网检查时点「立即更新」误报「新版本还没有可用的便携版资产」：上次检查的 Release 资产清单现在与结论一起保存，恢复时回填，缺失时先联网补查再下载。"),
@@ -3517,7 +3523,36 @@ namespace QiDian
         int _updPct;
         string _updErr = "";
         bool _updCancelled;   // 本次启动里用户点过「暂不更新」，不再自动重试
+        // v1.26.0：表现层阶段（0 稳态 / 1 准备中 / 2 检查中 / 3 下载中 / 4 即将重启 / 5 失败可重试）。
+        // 不改八态枚举、不改 _updPhase 的 0/1/2 语义；只影响按钮视图，托盘与状态文案逐字不变。
+        int _updStage;
         UpdateSnapshot _updSnap;   // 仅缓存最近一次 RenderUpdate 的只读快照，不是状态源
+
+        /// <summary>只读可观测性入口：供 PageProbe 读表现层阶段，不是状态源。</summary>
+        public int UpdateStage { get { return _updStage; } }
+
+        /// <summary>唯一阶段写入口：只置字段 + 重绘（RenderUpdate 是唯一发布点）。</summary>
+        void SetUpdateStage(int stage)
+        {
+            _updStage = stage;
+            RenderUpdate();
+        }
+
+        /// <summary>
+        /// stage=1 的最短可见帧：点击处理函数里先同步渲染一帧「准备中…」，
+        /// 180 ms 后再启动实际网络动作，保证是真实渲染过的一帧而不是假动画。
+        /// </summary>
+        void RunAfterPreparing(Action next)
+        {
+            var t = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(180) };
+            t.Tick += (s, e) =>
+            {
+                t.Stop();
+                try { next(); }
+                catch (Exception ex) { AppPaths.Log(ex, "更新过渡"); SetUpdateStage(0); }
+            };
+            t.Start();
+        }
 
         /// <summary>唯一派生入口：把 Shell 私有字段折算成一份不可变快照，不写状态、不触网。</summary>
         internal UpdateSnapshot CaptureUpdate()
@@ -3528,7 +3563,7 @@ namespace QiDian
         internal UpdateSnapshot CaptureUpdate(bool silent)
         {
             return UpdateState.Derive(_updBusy, _updPhase, _updPct, _updErr, _upd,
-                Settings.Current.LastUpdateCheck, Settings.Current.AutoUpdate, App.Version, silent);
+                Settings.Current.LastUpdateCheck, Settings.Current.AutoUpdate, App.Version, silent, _updStage);
         }
 
         /// <summary>语义色 → 主题画刷；与 RenderUpdate / TrayHost 状态列共用一套映射。</summary>
@@ -3596,10 +3631,15 @@ namespace QiDian
             {
                 string r = AutoUpdater.ReadApplyResult();
                 if (string.IsNullOrEmpty(r)) return;
+                // v1.26.0 I-6：日志每次都落（诊断不丢），但状态栏提示与写盘只在结论变化时发生一次。
                 AppPaths.Log("上次自动更新交付结论：" + r);
-                if (r.IndexOf("FAILED", StringComparison.OrdinalIgnoreCase) >= 0)
+                string conclusion = r.IndexOf("FAILED", StringComparison.OrdinalIgnoreCase) >= 0 ? "FAILED" : "OK";
+                if (Settings.Current.LastApplyResult == conclusion) return;
+                Settings.Current.LastApplyResult = conclusion;
+                Settings.Current.Save();
+                if (conclusion == "FAILED")
                     // v1.25.9：回执 FAILED 的真实语义是延时脚本 30 次 copy 失败（句柄/权限/代码页），
-                    // 不是「无法启动升级脚本」；以前每次启动都会把这句误导性状态栏重现一遍。
+                    // 不是「无法启动升级脚本」；不删结果文件、不重试升级。
                     SetStatus(I18n.T("自动更新失败") + " · " + I18n.T("更新文件替换失败，请重试"));
             }
             catch (Exception ex) { AppPaths.Log(ex, "上次自动更新交付结论"); }
@@ -3614,16 +3654,42 @@ namespace QiDian
                 if (string.IsNullOrEmpty(st.UpdLatest)) return;
                 // v1.25.9：恢复结论必须连资产清单一起回填；只回填 Latest/Newer 会让「立即更新」
                 // 在没联网检查的启动里必然走到 Pick==null，误报「新版本还没有可用的便携版资产」。
-                _upd = new UpdateChecker.Result {
-                    Ok = true, Latest = st.UpdLatest, Newer = st.UpdNewer,
+                var rel = UpdateChecker.SanitizeRelease(st.UpdTitle, st.UpdNotes);
+                var restored = new UpdateChecker.Result {
+                    Ok = true, Latest = st.UpdLatest,
+                    Title = rel.Title, Notes = rel.Notes,
                     Page = UpdateChecker.ReleasesPage,
                     Assets = UpdateChecker.SanitizeAssets(st.UpdAssets)
                 };
+                // v1.26.0 L2：恢复态一律按自身版本重算 Newer，绝不信任磁盘上的 UpdNewer。
+                restored.Newer = UpdateState.CanUpgrade(restored, App.Version);
+                _upd = restored;
             }
             else if (!string.IsNullOrEmpty(st.UpdError))
             {
                 _upd = new UpdateChecker.Result { Ok = false, Error = st.UpdError };
             }
+        }
+
+        /// <summary>
+        /// v1.26.0 L4：检查结论的同源落盘关口。LastUpdateCheck 与 8 个 Upd* 字段一次写完，
+        /// Title/Notes 与 Assets 都是外部输入，分别过 SanitizeRelease / SanitizeAssets。
+        /// </summary>
+        void SaveUpdateConclusion(UpdateChecker.Result res)
+        {
+            if (res == null) res = new UpdateChecker.Result { Error = "检查更新失败" };
+            var rel = UpdateChecker.SanitizeRelease(res.Title, res.Notes);
+            var st = Settings.Current;
+            st.LastUpdateCheck = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+            st.UpdOk = res.Ok;
+            st.UpdLatest = res.Ok ? (res.Latest ?? "") : "";
+            st.UpdNewer = UpdateState.CanUpgrade(res, App.Version);
+            st.UpdError = res.Ok ? "" : (res.Error ?? "");
+            st.UpdAssets = res.Ok ? UpdateChecker.SanitizeAssets(res.Assets)
+                                  : new List<AutoUpdater.Asset>();
+            st.UpdTitle = res.Ok ? rel.Title : "";
+            st.UpdNotes = res.Ok ? rel.Notes : "";
+            st.Save();
         }
 
         void SelectUpdateHours(int hours)
@@ -3658,8 +3724,18 @@ namespace QiDian
         void UpdatePrimary()
         {
             if (_updBusy || _updPhase != 0) return;
-            if (_upd != null && _upd.Ok && _upd.Newer) { UpdateAction(); return; }
-            CheckUpdateAsync(false);
+            // G2 闸门①：旧结论绝不进入任何动作，只按自身版本重算出的 newer 决策。
+            bool upgradeable = UpdateState.CanUpgrade(_upd, App.Version);
+            // 点击处理函数第一行同步进入 stage=1：按钮当场禁用变字，且恰好 Publish 一次。
+            _updBusy = true;                 // stage=1 对应既有八态中的 Checking
+            SetUpdateStage(1);
+            SetStatus(I18n.T("准备中…") + " · " + I18n.T("正在向 GitHub 查询最新版本"));
+            RunAfterPreparing(delegate ()
+            {
+                _updBusy = false;
+                if (upgradeable) { UpdateAction(); return; }
+                CheckUpdateAsync(false);
+            });
         }
 
         /// <summary>更新卡的主按钮：自动升级开启时下载并替换自身，关掉时只打开发布页。</summary>
@@ -3670,19 +3746,29 @@ namespace QiDian
                 AutoUpdater.Cancel();
                 _updPhase = 0;
                 _updCancelled = true;
-                RenderUpdate();
+                SetUpdateStage(0);
                 SetStatus(I18n.T("已暂不更新"));
                 return;
             }
-            if (_upd == null || !_upd.Ok || !_upd.Newer) return;
-            if (Settings.Current.AutoUpdate) StartAutoUpdate();
-            else OpenUrl(_upd.Page);
+            // G2 闸门②：取消分支继续只认 _updPhase==1，其余动作一律过版本闸门。
+            if (!UpdateState.CanUpgrade(_upd, App.Version)) { SetUpdateStage(0); return; }
+            // 设置页主 CTA 的点击首行同步进入 stage=1：按钮当场禁用变字，恰好 Publish 一次。
+            _updBusy = true;
+            SetUpdateStage(1);
+            SetStatus(I18n.T("准备中…") + " · " + I18n.T("正在向 GitHub 查询最新版本"));
+            RunAfterPreparing(delegate ()
+            {
+                _updBusy = false;
+                if (Settings.Current.AutoUpdate) StartAutoUpdate();
+                else { SetUpdateStage(0); OpenUrl(_upd.Page); }
+            });
         }
 
         /// <summary>发现新版后由软件自己完成下载 → 解压 → 校验 → 交付延时脚本 → 重启。</summary>
         void StartAutoUpdate()
         {
-            if (_updPhase != 0 || _upd == null || !_upd.Ok || !_upd.Newer) return;
+            // G2 闸门③：只看真实可比版本号，不看结论里的 Newer 字段。
+            if (_updPhase != 0 || !UpdateState.CanUpgrade(_upd, App.Version)) return;
             var a = AutoUpdater.Pick(_upd.Assets, _upd.Latest);
             if (a == null)
             {
@@ -3701,10 +3787,11 @@ namespace QiDian
         /// </summary>
         void RefreshAssetsForUpdate()
         {
-            if (_updBusy || _updPhase != 0 || _upd == null) return;
+            // G2 闸门④：必须在 Task.Run(... Check(8000)) 之前，旧结论连一次 HTTP 请求都不发。
+            if (_updBusy || _updPhase != 0 || !UpdateState.CanUpgrade(_upd, App.Version)) return;
             _updBusy = true;
             _updErr = "";
-            RenderUpdate();
+            SetUpdateStage(2);
             SetStatus(I18n.T("正在检查…") + " · " + I18n.T("正在向 GitHub 查询最新版本"));
             Task.Run(delegate () { return UpdateChecker.Check(8000); }).ContinueWith(delegate (Task<UpdateChecker.Result> t)
             {
@@ -3721,34 +3808,28 @@ namespace QiDian
                     if (res.Ok)
                     {
                         _upd = res;
-                        Settings.Current.LastUpdateCheck = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
-                        Settings.Current.UpdOk = true;
-                        Settings.Current.UpdLatest = res.Latest;
-                        Settings.Current.UpdNewer = res.Newer;
-                        Settings.Current.UpdError = "";
-                        Settings.Current.UpdAssets = UpdateChecker.SanitizeAssets(res.Assets);
-                        Settings.Current.Save();
-                        RenderUpdate();
+                        SaveUpdateConclusion(res);
                         ResetUpdateTimer();
                         // 补查可能发现「其实已是最新」（本机版本比服务器还新）：只更新结论，
                         // 绝不因为手上有资产清单就把同版/旧版 zip 下载回来覆盖自身。
-                        var a = res.Newer ? AutoUpdater.Pick(res.Assets, res.Latest) : null;
+                        bool canUpgrade = UpdateState.CanUpgrade(res, App.Version);
+                        var a = canUpgrade ? AutoUpdater.Pick(res.Assets, res.Latest) : null;
                         if (a != null) { BeginDownload(a, res.Latest); return; }
-                        if (!res.Newer)
+                        _updErr = "";
+                        if (!canUpgrade)
                         {
-                            _updErr = "";
-                            RenderUpdate();
+                            SetUpdateStage(0);
                             SetStatus(CaptureUpdate(false).StatusText);
                             return;
                         }
                         // 服务端确实没有对应资产：给出真实原因，并保留「去下载」入口
                         _updErr = "新版本还没有可用的便携版资产";
-                        RenderUpdate();
+                        SetUpdateStage(5);
                         SetStatus(I18n.T("自动更新失败") + " · " + I18n.T(_updErr));
                         return;
                     }
                     _updErr = string.IsNullOrEmpty(res.Error) ? "检查更新失败" : res.Error;
-                    RenderUpdate();
+                    SetUpdateStage(5);
                     SetStatus(I18n.T("自动更新失败") + " · " + I18n.T(_updErr));
                 });
             });
@@ -3757,10 +3838,26 @@ namespace QiDian
         /// <summary>下载主体；a 与 ver 来自同一份检查结果，避免两处读 _upd 产生竞态。</summary>
         void BeginDownload(AutoUpdater.Asset a, string ver)
         {
+            // G2 闸门⑤：下载前最后一道版本校验，必须早于 AutoUpdater.Download() 里
+            // Directory.CreateDirectory(WorkDir) 与任何 HTTP 请求。旧版绝不写 updates/ 下任何文件。
+            if (a == null || string.IsNullOrEmpty(ver) || UpdateChecker.Compare(ver, App.Version) <= 0)
+            {
+                AppPaths.Log("更新下载被版本闸门拦下：ver=" + (ver ?? "") + " 当前=" + App.Version);
+                _updErr = "";
+                SetUpdateStage(0);
+                SetStatus(CaptureUpdate(false).StatusText);
+                return;
+            }
             _updPhase = 1; _updPct = 0; _updErr = "";
-            RenderUpdate();
+            SetUpdateStage(3);
             Task.Run(delegate ()
             {
+                // 进入后台后的第一行、Download 之前再判一次，杜绝后台路径绕过闸门。
+                if (UpdateChecker.Compare(ver, App.Version) <= 0)
+                {
+                    Ui(delegate () { _updPhase = 0; _updErr = ""; SetUpdateStage(0); });
+                    return;
+                }
                 string err = AutoUpdater.Download(a, delegate (int pct)
                 {
                     Ui(delegate () { _updPct = pct; RenderUpdate(); });
@@ -3772,18 +3869,18 @@ namespace QiDian
                     {
                         _updPhase = 0;
                         _updErr = err;
-                        RenderUpdate();
+                        SetUpdateStage(5);
                         SetStatus(I18n.T("自动更新失败") + " · " + I18n.T(err));
                         return;
                     }
                     _updPhase = 2;
-                    RenderUpdate();
+                    SetUpdateStage(4);
                     err = AutoUpdater.Apply();
                     if (err != null)
                     {
                         _updPhase = 0;
                         _updErr = err;
-                        RenderUpdate();
+                        SetUpdateStage(5);
                         return;
                     }
                     // v1.25.4 R5：收紧 LastUpdated 写入时机，交付前再复核一次主程序可用性。
@@ -3791,7 +3888,7 @@ namespace QiDian
                     {
                         _updPhase = 0;
                         _updErr = "更新包里的主程序不可用";
-                        RenderUpdate();
+                        SetUpdateStage(5);
                         SetStatus(I18n.T("自动更新失败") + " · " + I18n.T(_updErr));
                         return;
                     }
@@ -3841,21 +3938,23 @@ namespace QiDian
             string t = snap.Title;
             string sub = snap.Detail;
             SolidColorBrush col = ToneBrush(snap.Tone);
-            bool canGet = snap.CanGet;
 
             if (title != null) title.Text = t;
             if (hint != null) hint.Text = sub;
             if (dot != null) dot.Fill = col;
             if (nowBtn != null)
             {
-                nowBtn.IsEnabled = !_updBusy && _updPhase == 0;
-                nowBtn.Content = _updBusy ? I18n.T("正在检查…") : I18n.T("立即检查");
+                nowBtn.IsEnabled = snap.CheckEnabled;
+                nowBtn.Content = snap.CheckText;
             }
             if (getBtn != null)
             {
-                getBtn.Visibility = canGet ? Visibility.Visible : Visibility.Collapsed;
-                getBtn.Content = _updPhase == 1 ? I18n.T("暂不更新")
-                    : (Settings.Current.AutoUpdate ? I18n.T("立即更新") : I18n.T("去下载"));
+                getBtn.Visibility = snap.PrimaryVisible ? Visibility.Visible : Visibility.Collapsed;
+                // stage=3 时设置页主 CTA 是唯一取消入口：「暂不更新」保持可点，
+                // UpdateAction() 的取消分支也继续只认 _updPhase==1。
+                bool cancelling = snap.Phase == UpdatePhase.Downloading;
+                getBtn.IsEnabled = cancelling || snap.PrimaryEnabled;
+                getBtn.Content = cancelling ? I18n.T("暂不更新") : snap.PrimaryText;
             }
 
             if (last != null)
@@ -3879,9 +3978,18 @@ namespace QiDian
                 var bdot = Find<Ellipse>("UpdBadgeDot");
                 if (bdot != null) bdot.Fill = bc;
                 badge.ToolTip = t + " · " + sub;
-                badge.IsEnabled = !_updBusy && _updPhase != 2;
+                badge.IsEnabled = snap.BadgeEnabled;
                 badge.Visibility = Visibility.Visible;
             }
+
+            // v1.26.0：有更新才显示 GitHub Release 说明卡；无更新时 Collapsed，界面零变化。
+            var notesCard = Find<Border>("UpdNotesCard");
+            if (notesCard != null)
+                notesCard.Visibility = snap.ShowRelease ? Visibility.Visible : Visibility.Collapsed;
+            var notesTitle = Find<TextBlock>("UpdNotesTitle");
+            if (notesTitle != null) notesTitle.Text = snap.ReleaseTitle;
+            var notesBody = Find<TextBlock>("UpdNotesBody");
+            if (notesBody != null) notesBody.Text = snap.ReleaseNotes;
 
             var ab = Find<TextBlock>("UpdateState");
             if (ab != null) ab.Text = t + " · " + sub;
@@ -3890,10 +3998,10 @@ namespace QiDian
             var abBtn = Find<Button>("BtnCheckUpdate");
             if (abBtn != null)
             {
-                abBtn.IsEnabled = !_updBusy && _updPhase != 2;
-                abBtn.Content = canGet
-                    ? (Settings.Current.AutoUpdate ? I18n.T("立即更新") : I18n.T("去下载"))
-                    : I18n.T("检查更新");
+                abBtn.IsEnabled = snap.PrimaryEnabled;
+                // 失败态关于页主 CTA 给「重试更新」，设置页主 CTA 保留「立即更新」入口。
+                abBtn.Content = snap.Phase == UpdatePhase.UpdateFailed
+                    ? I18n.T("重试更新") : snap.PrimaryText;
             }
         }
 
@@ -3930,7 +4038,7 @@ namespace QiDian
             if (_updBusy) return;
             UpdateStateHub.NoteCheck(silent);
             _updBusy = true;
-            RenderUpdate();
+            SetUpdateStage(2);
             if (!silent) SetStatus(CaptureUpdate().StatusText);
             Task.Run(delegate () { return UpdateChecker.Check(8000); }).ContinueWith(delegate (Task<UpdateChecker.Result> t)
             {
@@ -3941,20 +4049,12 @@ namespace QiDian
                 {
                     _updBusy = false;
                     _upd = res;
-                    Settings.Current.LastUpdateCheck = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
-                    Settings.Current.UpdOk = res.Ok;
-                    Settings.Current.UpdLatest = res.Ok ? res.Latest : "";
-                    Settings.Current.UpdNewer = res.Ok && res.Newer;
-                    Settings.Current.UpdError = res.Ok ? "" : (res.Error ?? "");
-                    // v1.25.9：结论与资产清单同源落盘，下次启动不联网也能直接升级
-                    Settings.Current.UpdAssets = res.Ok ? UpdateChecker.SanitizeAssets(res.Assets)
-                                                        : new List<AutoUpdater.Asset>();
-                    Settings.Current.Save();
-                    RenderUpdate();
+                    SaveUpdateConclusion(res);
+                    SetUpdateStage(0);
                     ResetUpdateTimer();
                     // 结论统一由同一份快照生成：手动路径写完整结论，启动静默路径只写一次轻量回执。
                     SetStatus(CaptureUpdate(silent).StatusText);
-                    if (res.Ok && res.Newer &&
+                    if (UpdateState.CanUpgrade(res, App.Version) &&
                         Settings.Current.AutoUpdate && !_updCancelled && Settings.Current.LastUpdated != res.Latest)
                         StartAutoUpdate();
                 });

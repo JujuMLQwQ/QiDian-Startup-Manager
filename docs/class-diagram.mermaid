@@ -1,0 +1,138 @@
+classDiagram
+    class UpdateChecker {
+        <<static>>
+        +int NotesMax
+        +int TitleMax
+        +string AssetUrlPrefix
+        +Result Check(int timeoutMs)
+        +int Compare(string a, string b)
+        +bool Due(string stamp, int hours)
+        +List~Asset~ SanitizeAssets(List~Asset~ list)
+        +string SanitizeNotes(string body)
+        +string SanitizeTitle(string name)
+    }
+    class Result {
+        +bool Ok
+        +string Latest
+        +bool Newer
+        +string Page
+        +string Title
+        +string Notes
+        +string Error
+        +List~Asset~ Assets
+    }
+    class UpdateState {
+        <<static>>
+        +bool CanUpgrade(Result upd, string appVersion)
+        +UpdateSnapshot Derive(... bool silent)
+        +UpdateSnapshot Derive(... string appVersion)
+    }
+    class UpdateSnapshot {
+        <<readonly>>
+        +UpdatePhase Phase
+        +bool Busy
+        +int Pct
+        +string Latest
+        +string ShortText
+        +string Title
+        +string Detail
+        +string StatusText
+        +string BadgeText
+        +string AboutText
+        +bool CanGet
+        +int Revision
+        +string PrimaryText
+        +bool PrimaryEnabled
+        +bool PrimaryVisible
+        +string CheckText
+        +bool CheckEnabled
+        +bool BadgeEnabled
+        +string ReleaseTitle
+        +string ReleaseNotes
+        +bool ShowRelease
+        +UpdateSnapshot WithRevision(int revision)
+    }
+    class UpdatePhase {
+        <<enumeration>>
+        Idle=0
+        Checking=1
+        UpToDate=2
+        Newer=3
+        Downloading=4
+        ReadyRestart=5
+        CheckFailed=6
+        UpdateFailed=7
+        Preparing=8
+        Updating=9
+    }
+    class UpdateStateHub {
+        <<static>>
+        +UpdateSnapshot Current
+        +int CheckCount
+        +event Action Changed
+        +void Publish(UpdateSnapshot s)
+        +void InjectForProbe(UpdateSnapshot s)
+    }
+    class Settings {
+        +string LastUpdateCheck
+        +string LastUpdated
+        +string UpdLatest
+        +bool UpdOk
+        +bool UpdNewer
+        +string UpdError
+        +string UpdTitle
+        +string UpdNotes
+        +List~Asset~ UpdAssets
+        +bool ReconcileUpdateConclusion(string appVersion)
+        +void Save()
+    }
+    class AutoUpdater {
+        <<static>>
+        +ApplyReceipt ParseApplyResult(string body)
+        +bool ReceiptApplies(string receiptVer, string appVersion)
+        +string ReadApplyResult()
+        +Asset Pick(List~Asset~ list, string ver)
+        +string Apply()
+    }
+    class ApplyReceipt {
+        +string Result
+        +string Version
+    }
+    class Shell {
+        -Result _upd
+        -bool _updBusy
+        -int _updPhase
+        -int _updPct
+        -string _updErr
+        +UpdateSnapshot CaptureUpdate(bool silent)
+        +void RestoreUpdateResult()
+        +void SaveUpdateConclusion(Result res)
+        +void UpdatePrimary()
+        +void UpdateAction()
+        +void StartAutoUpdate()
+        +void RefreshAssetsForUpdate()
+        +void BeginDownload(Asset a, string ver)
+        +void NoteApplyResult()
+        +void RenderUpdate()
+    }
+    class InstallMetadata {
+        <<static>>
+        +bool NeedsSync(string dv, string loc, bool portable)
+        +string Sync()
+    }
+    class SetupForm {
+        +string DumpLayout()
+    }
+    UpdateState ..> UpdatePhase : 产出
+    UpdateState ..> UpdateSnapshot : 唯一派生
+    UpdateState ..> UpdateChecker : CanUpgrade / Sanitize
+    UpdateStateHub o-- UpdateSnapshot : Current 只读副本
+    UpdateStateHub ..> Shell : Changed / Revision 幂等
+    Shell ..> UpdateState : CaptureUpdate
+    Shell ..> UpdateStateHub : Publish 唯一生产点
+    Shell ..> Settings : 读写结论
+    Shell ..> AutoUpdater : 下载/交付/回执
+    AutoUpdater ..> ApplyReceipt : 创建
+    Program ..> Settings : ReconcileUpdateConclusion
+    Program ..> InstallMetadata : Sync
+    SetupForm ..> Settings : 不写 settings.json（WriteInitialSettings 早退）

@@ -200,6 +200,27 @@ namespace QiDian
             }
         }
 
+        /// <summary>
+        /// 解析延时脚本的回执正文，返回最后一行结论（纯函数、不碰磁盘、供白盒断言）。
+        /// 逐行语义与 File.ReadAllLines 一致：末尾换行不产生空行，中间空行保留为 ""。
+        /// </summary>
+        public static string ParseApplyResult(string body)
+        {
+            if (body == null) return "";
+            var lines = new List<string>();
+            int start = 0;
+            for (int i = 0; i < body.Length; i++)
+            {
+                char c = body[i];
+                if (c != '\r' && c != '\n') continue;
+                lines.Add(body.Substring(start, i - start));
+                if (c == '\r' && i + 1 < body.Length && body[i + 1] == '\n') i++;
+                start = i + 1;
+            }
+            if (start < body.Length) lines.Add(body.Substring(start));
+            return lines.Count == 0 ? "" : lines[lines.Count - 1].Trim();
+        }
+
         /// <summary>读上次延时脚本的交付结论（最后一行 OK / FAILED）；只读，不删文件、不改状态。</summary>
         public static string ReadApplyResult()
         {
@@ -207,8 +228,7 @@ namespace QiDian
             {
                 string p = Path.Combine(WorkDir, "update-result.txt");
                 if (!File.Exists(p)) return "";
-                string[] lines = File.ReadAllLines(p, Encoding.Default);
-                return lines.Length == 0 ? "" : lines[lines.Length - 1].Trim();
+                return ParseApplyResult(File.ReadAllText(p, Encoding.Default));
             }
             catch { return ""; }
         }

@@ -152,6 +152,198 @@ namespace QiDian
                 || url.StartsWith("https://localhost:", StringComparison.OrdinalIgnoreCase);
         }
 
+        // ───────── v1.26.0：GitHub Release 的 name / body 净化（外部可控输入） ─────────
+
+        /// <summary>净化后的 Release 信息；readonly，纯函数产物。</summary>
+        public sealed class ReleaseInfo
+        {
+            public readonly string Title;
+            public readonly string Notes;
+            internal ReleaseInfo(string t, string n) { Title = t; Notes = n; }
+        }
+
+        public const int MaxTitleChars = 80;
+        public const int MaxNotesChars = 360;
+        public const int MaxNotesLines = 6;
+        public const int MaxLineChars = 120;
+        const string Ellipsis = "…";
+
+        /// <summary>
+        /// 把 Release name / body 确定性降解成可安全塞进 WPF TextBlock 的短文本。
+        /// 顺序：CRLF 归一 → 控制字符/零宽清理 → Markdown 去标记 → 折叠空白/空行/重复行
+        /// → 逐行与总长截断 → Title 折叠。无正则、无第三方库、.NET 4.0 / C# 7.3 可用。
+        /// 幂等：SanitizeRelease(SanitizeRelease(x)) == SanitizeRelease(x)。
+        /// </summary>
+        public static ReleaseInfo SanitizeRelease(string name, string body)
+        {
+            return new ReleaseInfo(CleanReleaseTitle(name), CleanReleaseNotes(body));
+        }
+
+        /// <summary>薄包装：只返回正文净化结果（QA 白盒的单字符串契约）。</summary>
+        public static string SanitizeNotes(string body)
+        {
+            return SanitizeRelease("", body).Notes;
+        }
+
+        static string CleanReleaseTitle(string name)
+        {
+            string s = ReleaseNormalize(name).Replace('\n', ' ');
+            s = ReleaseStripPrefix(s);
+            s = ReleaseStripTags(s);
+            s = ReleaseStripLinks(s);
+            s = s.Replace("**", "").Replace("__", "").Replace("~~", "").Replace("`", "").Replace('|', ' ');
+            return ReleaseCut(CollapseReleaseSpaces(s), MaxTitleChars);
+        }
+
+        static string CleanReleaseNotes(string body)
+        {
+            string s = ReleaseNormalize(body);
+            if (s.Length == 0) return "";
+            var lines = new List<string>();
+            string prev = null;
+            foreach (string raw in s.Split('\n'))
+            {
+                string line = raw.Trim();
+                if (line.Length == 0) continue;
+                if (line.StartsWith("```", StringComparison.Ordinal)) continue;
+                line = ReleaseStripPrefix(line);
+                line = ReleaseStripTags(line);
+                line = ReleaseStripLinks(line);
+                line = line.Replace("**", "").Replace("__", "").Replace("~~", "").Replace("`", "");
+                line = line.Replace('|', ' ');
+                line = CollapseReleaseSpaces(line);
+                if (line.Length == 0) continue;
+                string cut = ReleaseCut(line, MaxLineChars);
+                if (prev != null && string.Equals(cut, prev, StringComparison.Ordinal)) continue;
+                prev = cut;
+                lines.Add(cut);
+                if (lines.Count >= MaxNotesLines) break;
+            }
+            if (lines.Count == 0) return "";
+            return ReleaseCut(string.Join("\n", lines.ToArray()), MaxNotesChars);
+        }
+
+        /// <summary>CRLF/CR 归一为 \n；删除控制字符、0x7F、零宽字符与 U+2028/U+2029；保留 \n。</summary>
+        static string ReleaseNormalize(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            var sb = new StringBuilder(s.Length);
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                if (c == '\r')
+                {
+                    if (i + 1 < s.Length && s[i + 1] == '\n') i++;
+                    sb.Append('\n');
+                    continue;
+                }
+                if (c < 0x20 && c != '\n') continue;
+                if (c == '\u007F') continue;
+                if (c >= '\u200B' && c <= '\u200F') continue;
+                if (c == '\u2028' || c == '\u2029') continue;
+                // 成对代理项原样保留；孤立的高/低代理项直接丢弃，避免截断后留下半个字符
+                if (char.IsHighSurrogate(c))
+                {
+                    if (i + 1 < s.Length && char.IsLowSurrogate(s[i + 1]))
+                    { sb.Append(c); sb.Append(s[i + 1]); i++; continue; }
+                    continue;
+                }
+                if (char.IsLowSurrogate(c)) continue;
+                sb.Append(c);
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>去标题 / 引用 / 列表 / 有序列表前缀（只去标记，不去内容）。</summary>
+        static string ReleaseStripPrefix(string s)
+        {
+            int p = 0;
+            while (p < s.Length && s[p] == ' ') p++;
+            int h = p;
+            while (h < s.Length && s[h] == '#' && h - p < 6) h++;
+            if (h > p && h < s.Length && s[h] == ' ') return s.Substring(h + 1);
+            if (p + 1 < s.Length && s[p] == '>' && s[p + 1] == ' ') return s.Substring(p + 2);
+            if (p + 1 < s.Length && (s[p] == '-' || s[p] == '*' || s[p] == '+') && s[p + 1] == ' ')
+                return s.Substring(p + 2);
+            int d = p;
+            while (d < s.Length && s[d] >= '0' && s[d] <= '9') d++;
+            if (d > p && d + 1 < s.Length && s[d] == '.' && s[d + 1] == ' ') return s.Substring(d + 2);
+            return s;
+        }
+
+        /// <summary>去掉 &lt;[^&gt;]{1,200}&gt; 形式的 HTML 标签。</summary>
+        static string ReleaseStripTags(string s)
+        {
+            var sb = new StringBuilder(s.Length);
+            int i = 0;
+            while (i < s.Length)
+            {
+                if (s[i] == '<')
+                {
+                    int end = s.IndexOf('>', i + 1);
+                    if (end > i + 1 && end - i - 1 <= 200) { i = end + 1; continue; }
+                }
+                sb.Append(s[i]);
+                i++;
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>![alt](url) → 空；[text](url) → text；其余逐字保留。</summary>
+        static string ReleaseStripLinks(string s)
+        {
+            var sb = new StringBuilder(s.Length);
+            int i = 0;
+            while (i < s.Length)
+            {
+                int p = i;
+                bool image = false;
+                if (s[p] == '!' && p + 1 < s.Length && s[p + 1] == '[') { image = true; p++; }
+                if (s[p] == '[')
+                {
+                    int close = s.IndexOf(']', p + 1);
+                    if (close > p && close + 1 < s.Length && s[close + 1] == '(')
+                    {
+                        int end = s.IndexOf(')', close + 2);
+                        if (end > close)
+                        {
+                            if (!image) sb.Append(s, p + 1, close - p - 1);
+                            i = end + 1;
+                            continue;
+                        }
+                    }
+                }
+                sb.Append(s[i]);
+                i++;
+            }
+            return sb.ToString();
+        }
+
+        static string CollapseReleaseSpaces(string s)
+        {
+            var sb = new StringBuilder(s.Length);
+            bool space = false;
+            foreach (char c in s)
+            {
+                if (char.IsWhiteSpace(c))
+                {
+                    if (!space) { sb.Append(' '); space = true; }
+                }
+                else { sb.Append(c); space = false; }
+            }
+            return sb.ToString().Trim();
+        }
+
+        /// <summary>截断加省略号；避免把代理对劈成孤立项。</summary>
+        static string ReleaseCut(string s, int max)
+        {
+            if (max < 1 || string.IsNullOrEmpty(s)) return "";
+            if (s.Length <= max) return s;
+            int keep = max - 1;
+            while (keep > 0 && char.IsHighSurrogate(s[keep - 1])) keep--;
+            return s.Substring(0, keep) + Ellipsis;
+        }
+
         /// <summary>按点分数字比较，1.10.0 &gt; 1.9.9；预发布后缀（-beta）只看主版本。</summary>
         public static int Compare(string a, string b)
         {

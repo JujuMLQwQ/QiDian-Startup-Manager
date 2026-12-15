@@ -39,6 +39,13 @@ namespace QiDian
         public bool UpdOk;                   // 上次检查是否成功
         public bool UpdNewer;                // 上次结论是不是「有新版本」
         public string UpdError = "";         // 失败原因（中文词条键）
+        // v1.26.0：Release 的 name / body 与结论同源落盘，恢复态不联网也能显示更新说明。
+        // 两者都是 GitHub 第三方内容，进出 settings.json 一律过 UpdateChecker.SanitizeRelease。
+        public string UpdTitle = "";
+        public string UpdNotes = "";
+        // v1.26.0 I-6：只记住最后一次「交付结论」是否已播报过，避免 FAILED 回执每次启动重现提示。
+        // 不删 update-result.txt、不重试升级，只在结论与上次记录不同时写状态栏并落盘。
+        public string LastApplyResult = "";
         // v1.25.9：上次检查的 Release 资产清单也一并持久化，否则「未联网检查、只恢复结论」的
         // 启动里 _upd.Assets 为空，点「立即更新」必然误报「新版本还没有可用的便携版资产」。
         // 旧配置缺此字段时为 null；恢复前一律过 UpdateChecker.SanitizeAssets 白名单。
@@ -141,6 +148,53 @@ namespace QiDian
             try { _cur.Language = I18n.DetectSystemLanguage(); } catch { }
             try { _cur.Dark = Theme.SystemDark(); } catch { }
             _cur.Save();
+        }
+
+        /// <summary>
+        /// v1.26.0 P0：启动时用「自身真实版本」对账磁盘上的更新结论（纯本地、幂等）。
+        /// 只归一代结论相关字段，用户偏好逐项不动；不触网、不碰 UI、不碰注册表。
+        /// 返回是否需要 Save()。
+        /// </summary>
+        public bool ReconcileUpdateConclusion(string appVersion)
+        {
+            // 探针隔离专项注入口：与 QIDIAN_EXE_OVERRIDE / QIDIAN_UNINSTALL_KEY 同性质，
+            // 正式运行默认关闭（恒走对账）。
+            try
+            {
+                string skip = Environment.GetEnvironmentVariable("QIDIAN_SKIP_RECONCILE");
+                if (!string.IsNullOrEmpty(skip) && skip != "0") return false;
+            }
+            catch { }
+            if (string.IsNullOrEmpty(appVersion)) return false;
+            bool dirty = false;
+            // ① 结论已被自身版本追平/反超（真机就是这一条：1.25.8 <= 1.26.0）
+            if (UpdOk && !string.IsNullOrEmpty(UpdLatest)
+                && UpdateChecker.Compare(UpdLatest, appVersion) <= 0)
+            {
+                // 已经归一的结论不要每启动都写一次盘（§1.6 幂等要求）
+                bool normalized = UpdLatest == appVersion && !UpdNewer && UpdError == ""
+                    && UpdTitle == "" && UpdNotes == ""
+                    && UpdAssets != null && UpdAssets.Count == 0;
+                if (!normalized)
+                {
+                    UpdOk = true;                 // 保留「检查成功过」→ 显示「已是最新 vApp.Version」
+                    UpdLatest = appVersion;       // 归一，不删字段（零删除红线）
+                    UpdNewer = false;
+                    UpdError = "";
+                    UpdTitle = ""; UpdNotes = "";
+                    UpdAssets = new List<AutoUpdater.Asset>();
+                    dirty = true;
+                }
+            }
+            // ② 防御：即使 UpdOk=false 也不允许残留 Newer=true
+            if (UpdNewer && (string.IsNullOrEmpty(UpdLatest)
+                || UpdateChecker.Compare(UpdLatest, appVersion) <= 0))
+            { UpdNewer = false; dirty = true; }
+            // ③ 交付假阳性只向前对齐，绝不把更高版本写低（不动 LastUpdateCheck，不改变 6h 节流）
+            if (!string.IsNullOrEmpty(LastUpdated)
+                && UpdateChecker.Compare(LastUpdated, appVersion) < 0)
+            { LastUpdated = appVersion; dirty = true; }
+            return dirty;
         }
 
         public void Save()

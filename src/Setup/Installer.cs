@@ -15,7 +15,7 @@ namespace QiDianSetup
     static class Program
     {
         public const string AppName = "启点启动管理器";
-        public const string Version = "1.25.9";
+        public const string Version = "1.26.0";
         public const string Publisher = "启点工作室";
         public const string PayloadName = "QiDianApp.exe";
         public const string ExeName = "启点启动管理器.exe";
@@ -1703,6 +1703,9 @@ namespace QiDianSetup
             sb.AppendLine("uiLang=" + _uiLang.Bounds + " visible=" + _uiLang.Visible + " draw=OwnerDrawFixed(self)" + " idx=" + _uiLang.SelectedIndex + " parent=" + (_uiLang.Parent == null ? "null" : _uiLang.Parent.GetType().Name));
             sb.AppendLine("dir=" + _dir.Bounds + " value=" + _dir.Value + " readOnly=" + _dir.Box.ReadOnly);
             sb.AppendLine("stateText=" + _stateText.Text);
+            // v1.26.0：纯诊断输出，供安装器专项按读卡文案与提示判定，不改变安装行为。
+            sb.AppendLine("cards=" + string.Join(" | ", Array.ConvertAll(_cards, delegate (ModeCard c) { return c == null ? "" : c.Text; })));
+            sb.AppendLine("hint=" + _hint.Text);
             sb.AppendLine("ok=" + _ok.Bounds + " text=" + _ok.Text + " cancel=" + _cancel.Bounds + " cancelText=" + _cancel.Text);
             return sb.ToString();
         }

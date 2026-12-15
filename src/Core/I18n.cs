@@ -1284,6 +1284,32 @@ namespace QiDian
               "入力欄は内側余白を狭めただけです。メイン画面・編集画面・ダイアログの入力欄で使える高さが 18 DIP から 28/26 DIP に増え、7 言語混在の文字列・中国語入力・200 文字超の貼り付けでも縦方向に切れなくなりました。高さ・角丸・枠線は変更していません。",
               "입력란은 안쪽 여백만 줄였습니다. 주 화면·편집기·대화 상자의 입력란에서 쓸 수 있는 높이가 18 DIP에서 28/26 DIP로 늘어 7개 언어 혼합 문자열, 중국어 입력, 200자 넘는 붙여넣기도 세로로 잘리지 않습니다. 높이·모서리 둥글기·테두리는 그대로입니다.",
               "У полей ввода уменьшили только внутренние отступы: доступная высота содержимого в главном окне, редакторе и диалогах выросла с 18 до 28/26 DIP, поэтому смешанные строки на семи языках, китайский ввод и вставка более 200 символов больше не обрезаются по вертикали; высота, скругление и рамка не изменились.");
+            // —— v1.26.0 更新过渡状态与 Release 信息（_de 必须在对应 A() 之前）——
+            _de["准备中…"] = "Wird vorbereitet…";
+            _de["重试更新"] = "Update erneut versuchen";
+            _de["更新说明"] = "Versionshinweise";
+            A("准备中…", "Preparing…", "準備中…", "준비 중…", "Подготовка…");
+            A("重试更新", "Retry update", "更新を再試行", "업데이트 다시 시도", "Повторить обновление");
+            A("更新说明", "Release notes", "更新内容", "업데이트 소개", "Что нового");
+            // —— v1.26.0 关于页更新日志 3 条（_de 必须在对应 A() 之前；七语逐语真译，繁中自动转换）——
+            _de["已是最新版本时不再误报「发现新版本」：启动时对账上次检查结论，只有 GitHub 上确实更新的版本才会显示更新提示与按钮；旧结论不会再触发下载或覆盖安装。"] = "Keine falsche Meldung mehr über eine neue Version, wenn bereits die aktuelle Version läuft: Beim Start wird das letzte Prüfergebnis abgeglichen; nur eine tatsächlich neuere Version auf GitHub zeigt Hinweis und Schaltfläche, ein veraltetes Ergebnis löst weder Download noch Überinstallation aus.";
+            _de["点「立即更新」后按钮立即禁用并依次显示准备中、正在检查、下载进度、即将重启等过渡状态，不再出现点了没反应、过一会才报失败。"] = "Nach dem Klick auf Jetzt aktualisieren wird die Schaltfläche sofort deaktiviert und zeigt nacheinander Wird vorbereitet…, Wird geprüft…, den Ladefortschritt und Neustart folgt; die Reaktion bleibt nicht mehr aus, bis später ein Fehler erscheint.";
+            _de["检测到更新时自动从 GitHub Release 获取更新说明并在设置页展示；没有更新时界面保持原样。更新说明作为第三方内容做长度与行数净化，不参与七语文案翻译。"] = "Bei einer verfügbaren Aktualisierung werden die Versionshinweise automatisch von der GitHub-Release-Seite geladen und auf der Einstellungsseite angezeigt; ohne Update bleibt die Oberfläche unverändert. Die Hinweise werden als externe Inhalte in Länge und Zeilenzahl begrenzt und nicht in die sieben Sprachen übersetzt.";
+            A("已是最新版本时不再误报「发现新版本」：启动时对账上次检查结论，只有 GitHub 上确实更新的版本才会显示更新提示与按钮；旧结论不会再触发下载或覆盖安装。",
+              "No more false new-version alerts when you are already up to date: at startup the last check result is reconciled, only a genuinely newer version on GitHub shows the notice and button, and a stale result can no longer trigger a download or an installation over the existing one.",
+              "最新版を使っているのに「新しいバージョンが見つかりました」と誤表示されることがなくなりました。起動時に前回の確認結果を照合し、GitHub 上に実際に新しいバージョンがある場合だけ通知とボタンを表示します。古い結果によってダウンロードや上書きインストールが始まることもありません。",
+              "이미 최신 버전인데도 '새 버전 발견'으로 잘못 알리지 않습니다. 시작할 때 마지막 확인 결과를 대조하여 GitHub에 실제로 더 새 버전이 있을 때만 알림과 단추를 보여 주며, 오래된 결과로 다운로드나 덮어쓰기 설치가 시작되지 않습니다.",
+              "Если установлена последняя версия, ложное сообщение «Найдена новая версия» больше не появляется: при запуске сверяется результат последней проверки, уведомление и кнопка показываются только для действительно более новой версии на GitHub, а устаревший результат больше не запускает загрузку или установку поверх.");
+            A("点「立即更新」后按钮立即禁用并依次显示准备中、正在检查、下载进度、即将重启等过渡状态，不再出现点了没反应、过一会才报失败。",
+              "After clicking Update now the button is disabled immediately and shows the successive states Preparing…, Checking…, download progress and Restarting; the click no longer seems to do anything until a failure appears later.",
+              "「今すぐ更新」を押すとボタンがただちに無効になり、準備中…、確認中…、ダウンロード進捗、まもなく再起動といった遷移状態を順に表示します。押しても反応がなく、しばらくしてから失敗と出ることはなくなりました。",
+              "'지금 업데이트'를 누르면 단추가 즉시 비활성화되고 준비 중…, 확인 중…, 다운로드 진행률, 곧 재시작 같은 전환 상태를 차례로 보여 줍니다. 눌러도 반응이 없다가 한참 뒤에 실패가 뜨는 일이 더 이상 없습니다.",
+              "После нажатия «Обновить сейчас» кнопка сразу отключается и последовательно показывает состояния «Подготовка…», «Проверка…», ход загрузки и «Скоро перезапуск»; больше не бывает, что нажатие будто не срабатывает, а через некоторое время появляется ошибка.");
+            A("检测到更新时自动从 GitHub Release 获取更新说明并在设置页展示；没有更新时界面保持原样。更新说明作为第三方内容做长度与行数净化，不参与七语文案翻译。",
+              "When an update is available, the release notes are fetched automatically from the GitHub release and shown on the settings page; with no update the interface stays unchanged. As external content the notes are limited in length and line count and are not translated into the seven interface languages.",
+              "更新が見つかると GitHub のリリースから更新内容を自動取得し、設定ページに表示します。更新がない場合は画面は変わりません。更新内容は第三者由来のコンテンツとして文字数と行数に制限をかけるだけで、7 言語の UI 翻訳の対象にはしません。",
+              "업데이트가 있으면 GitHub 릴리스에서 업데이트 내용을 자동으로 가져와 설정 페이지에 표시하며, 업데이트가 없으면 화면은 그대로입니다. 업데이트 내용은 외부 콘텐츠로 글자 수와 줄 수를 제한할 뿐 7개 언어 UI 번역에는 포함되지 않습니다.",
+              "При наличии обновления описание версии автоматически загружается с релиза GitHub и показывается на странице настроек; без обновления интерфейс остаётся прежним. Описание считается сторонним содержимым: для него ограничиваются длина и число строк, и оно не участвует в переводе интерфейса на семь языков.");
         }
 
 

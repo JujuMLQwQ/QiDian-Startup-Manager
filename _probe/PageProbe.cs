@@ -32,6 +32,21 @@ namespace QiDian
             _out = args.Length > 0 ? args[0] : ".";
             try { Directory.CreateDirectory(_out); } catch { }
             AppPaths.Init();
+            // v1.26.0 三个专项是独立入口（不走 App.Main），在这里按 App.Main 的顺序补一次启动结论对账：
+            // 必须在 _stBak 备份与 _shell.Init() 之前；QIDIAN_SKIP_RECONCILE 供 S1X 等隔离专项显式关闭。
+            if (args.Length > 3 && (args[3] == "updgate" || args[3] == "updflow" || args[3] == "updnotes"))
+            {
+                if (!UpdGuard("UPDGATE"))
+                {
+                    Console.WriteLine("UPDGATESUM scen=" + (args.Length > 4 ? args[4] : "-") + " guard=1 checks=0");
+                    Environment.Exit(9);
+                }
+                try
+                {
+                    if (Settings.Current.ReconcileUpdateConclusion(App.Version)) Settings.Current.Save();
+                }
+                catch { }
+            }
             try
             {
                 _stPath = AppPaths.SettingsFile;
@@ -186,6 +201,41 @@ namespace QiDian
                 ua.Interval = TimeSpan.FromMilliseconds(250);
                 ua.Tick += (s, e) => { ua.Stop(); UpdAssetsStart(app, mode); };
                 ua.Start();
+                app.Run();
+                Console.WriteLine("EXIT");
+                return;
+            }
+
+            // v1.26.0 ③④⑤：P0 闸门 / 过渡态 / Release 信息三个专项
+            if (args.Length > 3 && args[3] == "updgate")
+            {
+                string scen = args.Length > 4 ? args[4] : "S1";
+                GateCaptureInit();   // Init 完成后立刻取状态栏初始文案（app.Run 之前）
+                var gt = new DispatcherTimer();
+                gt.Interval = TimeSpan.FromMilliseconds(300);
+                gt.Tick += (s, e) => { gt.Stop(); GateStart(app, scen); };
+                gt.Start();
+                app.Run();
+                Console.WriteLine("EXIT");
+                return;
+            }
+            if (args.Length > 3 && args[3] == "updflow")
+            {
+                var uf = new DispatcherTimer();
+                uf.Interval = TimeSpan.FromMilliseconds(300);
+                uf.Tick += (s, e) => { uf.Stop(); UpdFlowStart(app); };
+                uf.Start();
+                app.Run();
+                Console.WriteLine("EXIT");
+                return;
+            }
+            if (args.Length > 3 && args[3] == "updnotes")
+            {
+                string scen = args.Length > 4 ? args[4] : "show";
+                var un = new DispatcherTimer();
+                un.Interval = TimeSpan.FromMilliseconds(300);
+                un.Tick += (s, e) => { un.Stop(); UpdNotesStart(app, scen); };
+                un.Start();
                 app.Run();
                 Console.WriteLine("EXIT");
                 return;
@@ -1844,6 +1894,13 @@ namespace QiDian
         {
             try
             {
+                // v1.26.0：先数一遍第三方内容豁免元素（含中文语种，它们不做 CJK 检测也要有可观测口径）
+                _externalSkipped = 0;
+                var rootAll = _win.Content as DependencyObject;
+                if (rootAll != null)
+                    foreach (var el in All<FrameworkElement>(rootAll))
+                        if (string.Equals(el.Tag as string, "QIDIAN_EXTERNAL_CONTENT", StringComparison.Ordinal))
+                            _externalSkipped++;
                 // 简/繁中文与日文都用汉字，CJK 检测只对「不该出现汉字」的语言有意义
                 if (I18n.Lang == "zh-CN" || I18n.Lang == "zh-TW" || I18n.Lang == "ja-JP") return;
                 var allow = new HashSet<string>(new[] { "简体中文", "繁體中文", "日本語", "中文", "繁體", "简体" });
@@ -1864,7 +1921,11 @@ namespace QiDian
                         var cc = d as ContentControl;
                         if (cc != null) text = cc.Content as string;
                     }
-                    if (!string.IsNullOrEmpty(text))
+                    // v1.26.0：Release 正文是 GitHub 第三方内容，不参与七语真译；UI 标签/按钮已真译。
+                    var fe = d as FrameworkElement;
+                    bool external = fe != null
+                        && string.Equals(fe.Tag as string, "QIDIAN_EXTERNAL_CONTENT", StringComparison.Ordinal);
+                    if (!external && !string.IsNullOrEmpty(text))
                     {
                         string t = text.Trim();
                         if (!allow.Contains(t))
@@ -1907,6 +1968,7 @@ namespace QiDian
             {
                 var root = _win.Content as DependencyObject;
                 if (root == null) return;
+                _clipBad = 0;
                 int bad = 0, seen = 0;
                 var stack = new Stack<DependencyObject>();
                 stack.Push(root);
@@ -1941,6 +2003,7 @@ namespace QiDian
                     int n = VisualTreeHelper.GetChildrenCount(d);
                     for (int i = 0; i < n; i++) stack.Push(VisualTreeHelper.GetChild(d, i));
                 }
+                _clipBad = bad;
                 Console.WriteLine("  CLIPSUM " + tag + " checked=" + seen + " clipped=" + bad);
             }
             catch (Exception ex) { Console.WriteLine("  CLIPFAIL " + tag + " :: " + ex.Message); }
@@ -1953,6 +2016,7 @@ namespace QiDian
             {
                 var root = _win.Content as DependencyObject;
                 if (root == null) return;
+                _alignOff = 0;
                 int bad = 0, groups = 0;
                 var stack = new Stack<DependencyObject>();
                 stack.Push(root);
@@ -2023,6 +2087,7 @@ namespace QiDian
                     int n = VisualTreeHelper.GetChildrenCount(d);
                     for (int i = 0; i < n; i++) stack.Push(VisualTreeHelper.GetChild(d, i));
                 }
+                _alignOff = bad;
                 Console.WriteLine("  ALIGNSUM " + tag + " groups=" + groups + " off=" + bad);
             }
             catch (Exception ex) { Console.WriteLine("  ALIGNFAIL " + tag + " :: " + ex.Message); }
@@ -2499,7 +2564,7 @@ namespace QiDian
         }
 
         // ============ v1.25.9 ①② 恢复态资产 + 焦点框专项（updassets [deliver]） ============
-        const string UaVer = "1.25.10";
+        const string UaVer = "1.26.1";
         static int _uaPass, _uaFail, _uaTicks, _uaMaxPct;
         static bool _uaDeliver, _uaSawDownloading, _uaSawReady, _uaDone, _uaSawChecking;
         static readonly List<string> _uaPhases = new List<string>();
@@ -2633,7 +2698,7 @@ namespace QiDian
             string exe = AppPaths.ExePath.Replace('\\', '/');
             string data = AppPaths.DataDir.Replace('\\', '/');
             Console.WriteLine("ISO exe=" + exe + " data=" + data);
-            bool guard = exe.StartsWith("H:/Core/_out/qd1259/iso", StringComparison.OrdinalIgnoreCase)
+            bool guard = exe.StartsWith("H:/Core/_out/qd1260/iso", StringComparison.OrdinalIgnoreCase)
                 && exe.IndexOf("Stftware", StringComparison.OrdinalIgnoreCase) < 0
                 && string.Equals(Path.GetFileName(exe), "QDTarget.exe", StringComparison.OrdinalIgnoreCase);
             if (!guard) { Console.WriteLine("UPDASSETS GUARD FAIL " + exe); Environment.Exit(9); return; }
@@ -2868,6 +2933,472 @@ namespace QiDian
             try { _win.Close(); } catch { }
             try { app.Shutdown(); } catch { }
             Environment.Exit(_uaFail == 0 ? 0 : 1);
+        }
+
+        // ==================== v1.26.0 专项：updgate / updflow / updnotes ====================
+        // 三个模式共用一套护栏与断言打印口径；SUM 行的字段名与 qa/回归方案-v1.26.0-Rev2.md §10 逐字对齐。
+
+        static int _gateFail, _gateStatInit, _clipBad, _alignOff, _externalSkipped, _flowFail, _notesFail;
+        static string _gatePhase0 = "", _flPhase0 = "";
+
+        static void Gk(bool ok, string id, string detail)
+        {
+            if (!ok) _gateFail++;
+            Console.WriteLine("  " + (ok ? "PASS " : "FAIL ") + id
+                + (string.IsNullOrEmpty(detail) ? "" : " :: " + detail));
+        }
+
+        static void Fk(bool ok, string id, string detail)
+        {
+            if (!ok) _flowFail++;
+            Console.WriteLine("  " + (ok ? "PASS " : "FAIL ") + id
+                + (string.IsNullOrEmpty(detail) ? "" : " :: " + detail));
+        }
+
+        static void Nk(bool ok, string id, string detail)
+        {
+            if (!ok) _notesFail++;
+            Console.WriteLine("  " + (ok ? "PASS " : "FAIL ") + id
+                + (string.IsNullOrEmpty(detail) ? "" : " :: " + detail));
+        }
+
+        /// <summary>三个专项共用隔离护栏：exe 必须落在 _out/qd1260/iso_ 下且名为 QDTarget.exe。</summary>
+        static bool UpdGuard(string prefix)
+        {
+            string exe = AppPaths.ExePath.Replace('\\', '/');
+            bool ok = exe.StartsWith("H:/Core/_out/qd1260/iso_", StringComparison.OrdinalIgnoreCase)
+                && exe.IndexOf("Stftware", StringComparison.OrdinalIgnoreCase) < 0
+                && string.Equals(Path.GetFileName(exe), "QDTarget.exe", StringComparison.OrdinalIgnoreCase);
+            if (!ok) Console.WriteLine((prefix ?? "UPDGATE") + " GUARD FAIL exe=" + exe);
+            return ok;
+        }
+
+        /// <summary>进程内、退出前读磁盘原文（.probe.bak 会在 ProcessExit 还原 settings）。</summary>
+        static Settings UpdDisk()
+        {
+            try { return Json.Load<Settings>(AppPaths.SettingsFile); }
+            catch { return null; }
+        }
+
+        struct UpdFiles
+        {
+            public int Zip;
+            public int New;
+            public int Bat;
+            public int Res;
+        }
+
+        static UpdFiles UpdFileState()
+        {
+            var f = new UpdFiles();
+            try
+            {
+                string d = AutoUpdater.WorkDir;
+                if (Directory.Exists(d))
+                {
+                    f.Zip = Directory.GetFiles(d, "*.zip").Length;
+                    f.New = File.Exists(Path.Combine(d, "QiDian-new.exe")) ? 1 : 0;
+                    f.Bat = File.Exists(Path.Combine(d, "apply.bat")) ? 1 : 0;
+                    f.Res = File.Exists(Path.Combine(d, "update-result.txt")) ? 1 : 0;
+                }
+            }
+            catch { }
+            return f;
+        }
+
+        // ---------------------------------------------------------------- updgate
+        static void GateCaptureInit()
+        {
+            var t = _win.FindName("StatusText") as TextBlock;
+            string s = t == null ? "" : (t.Text ?? "");
+            _gateStatInit = s.IndexOf(I18n.T("自动更新失败"), StringComparison.Ordinal) >= 0 ? 1 : 0;
+            Console.WriteLine("GATE-INIT status=" + s.Replace("\n", " "));
+        }
+
+        static void GateStart(Application app, string scen)
+        {
+            string exe = AppPaths.ExePath.Replace('\\', '/');
+            var snap0 = UpdateStateHub.Current;
+            _gatePhase0 = snap0.Phase.ToString();
+            var disk0 = UpdDisk();
+            string diskLatest = disk0 == null ? "" : (disk0.UpdLatest ?? "");
+            var upd = UaField("_upd") as UpdateChecker.Result;
+            var get = _win.FindName("BtnUpdateGet") as Button;
+            var badge = _win.FindName("UpdBadgeText") as TextBlock;
+            var f0 = UpdFileState();
+
+            Gk(UpdGuard("UPDGATE"), "G-01 隔离护栏", exe);
+            Gk(upd == null || (upd.Latest ?? "") == diskLatest, "G-02 恢复态与磁盘同源",
+                "upd=" + (upd == null ? "null" : upd.Latest) + " disk=" + diskLatest);
+            Gk(snap0.Phase == _shell.CaptureUpdate().Phase, "G-03 启动稳定态", _gatePhase0);
+            bool vis = get != null && get.Visibility == Visibility.Visible;
+            Gk(vis == snap0.CanGet, "G-04 CanGet 与主 CTA 可见性一致",
+                "canget=" + snap0.CanGet + " vis=" + vis);
+            string btxt = badge == null ? "" : (badge.Text ?? "");
+            Gk(snap0.Phase == UpdatePhase.Newer
+                || btxt.IndexOf(I18n.T("发现新版本"), StringComparison.Ordinal) < 0,
+                "G-05 胶囊无幻影新版本", btxt);
+            Gk(disk0 != null, "G-06 磁盘结论可读", "path=" + AppPaths.SettingsFile);
+            int ac = disk0 == null || disk0.UpdAssets == null ? -1 : disk0.UpdAssets.Count;
+            string rt = snap0.ReleaseTitle ?? "", rn = snap0.ReleaseNotes ?? "";
+            Gk(rt.Length <= UpdateChecker.MaxTitleChars
+                && rn.Length <= UpdateChecker.MaxNotesChars,
+                "G-07 运行态 Release 字段在净化上限内",
+                "title=" + rt.Length + " notes=" + rn.Length + " assets=" + ac);
+            Gk(f0.Zip == 0, "G-08 updates 下无 zip", "zip=" + f0.Zip);
+
+            int rev0 = snap0.Revision;
+            if (get != null && get.Visibility == Visibility.Visible && get.IsEnabled)
+                get.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            else Console.WriteLine("CLICK_NOOP scen=" + scen);
+
+            // S3 是「真新版仍可升级」正控：需走完 180ms 准备帧 + 下载失败链路，给失败态落稳的余量；
+            // 其余 22 次跑测维持 1500ms 不变。
+            int wait = scen == "S3" ? 2500 : 1500;
+            var gt = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(wait) };
+            gt.Tick += (s, e) => { gt.Stop(); GateFinish(app, scen, rev0); };
+            gt.Start();
+        }
+
+        static void GateFinish(Application app, string scen, int rev0)
+        {
+            string receipt = AutoUpdater.ReadApplyResult();
+            bool failed = receipt.IndexOf("FAILED", StringComparison.OrdinalIgnoreCase) >= 0;
+            Gk(UpdateStateHub.CheckCount == 0 && UpdateStateHub.Current.Revision >= rev0,
+                "G-09 点击后零联网且 Revision 单调",
+                "checks=" + UpdateStateHub.CheckCount + " rev=" + UpdateStateHub.Current.Revision + " rev0=" + rev0);
+            Gk((_gateStatInit == 0 || failed)
+                && (receipt.IndexOf("OK", StringComparison.OrdinalIgnoreCase) < 0 || _gateStatInit == 0),
+                "G-10 一次性回执语义", "statinit=" + _gateStatInit + " receipt=" + receipt);
+
+            // 全部落盘值在进程内、退出前读，避免 .probe.bak 还原后读到旧值
+            var disk = UpdDisk();
+            var snap = UpdateStateHub.Current;
+            var f = UpdFileState();
+            string latest = disk == null || string.IsNullOrEmpty(disk.UpdLatest) ? "-" : disk.UpdLatest;
+            int assets = disk == null || disk.UpdAssets == null ? 0 : disk.UpdAssets.Count;
+            Console.WriteLine("UPDGATESUM scen=" + scen + " fail=" + _gateFail
+                + " checks=" + UpdateStateHub.CheckCount
+                + " phase0=" + _gatePhase0 + " phase=" + snap.Phase
+                + " canget=" + (snap.CanGet ? 1 : 0)
+                + " showrelease=" + (snap.ShowRelease ? 1 : 0)
+                + " updlatest=" + latest
+                + " newer=" + (disk != null && disk.UpdNewer ? 1 : 0)
+                + " assets=" + assets
+                + " zip=" + f.Zip + " new=" + f.New + " bat=" + f.Bat + " res=" + f.Res
+                + " statinit=" + _gateStatInit);
+
+            // S7a：把本进程结束前的 settings 原文交给脚本，用于同一夹具连续第二次启动（I-6）
+            if (scen == "S7a")
+            {
+                try
+                {
+                    string dst = Path.Combine(_out, "settings_after.json");
+                    File.Copy(AppPaths.SettingsFile, dst, true);
+                    Console.WriteLine("SETTINGS_AFTER " + dst);
+                }
+                catch (Exception ex) { Console.WriteLine("SETTINGS_AFTER_FAIL " + ex.Message); }
+            }
+            try { _win.Close(); } catch { }
+            try { app.Shutdown(); } catch { }
+            Environment.Exit(_gateFail == 0 ? 0 : 1);
+        }
+
+        // ---------------------------------------------------------------- updflow
+        static readonly List<string> _flStages = new List<string>();
+        static readonly List<string> _flPrimary = new List<string>();
+        static readonly List<string> _flPhases = new List<string>();
+        static readonly List<int> _flPct = new List<int>();
+        static readonly List<int> _flRev = new List<int>();
+        static int _flRevBefore, _flStage1At = -1, _flSdur = -1, _flMaxPct;
+        static bool _flTerminal, _flDone;
+        static int _flStartTick;
+
+        static void FlChanged()
+        {
+            var s = UpdateStateHub.Current;
+            // 只订阅真实运行窗口；白盒阶段表注入前会退订，注入帧不进任何真实序列。
+            int stage = _shell.UpdateStage;
+            string st = stage.ToString();
+            if (_flStages.Count == 0 || _flStages[_flStages.Count - 1] != st)
+            {
+                if (stage == 1 && _flStage1At < 0) _flStage1At = Environment.TickCount;
+                else if (_flStage1At >= 0 && _flSdur < 0) _flSdur = Environment.TickCount - _flStage1At;
+                _flStages.Add(st);
+            }
+            string ph = s.Phase.ToString();
+            if (_flPhases.Count == 0 || _flPhases[_flPhases.Count - 1] != ph) _flPhases.Add(ph);
+            string pt = s.PrimaryText ?? "";
+            if (_flPrimary.Count == 0 || _flPrimary[_flPrimary.Count - 1] != pt) _flPrimary.Add(pt);
+            _flPct.Add(s.Pct);
+            _flRev.Add(s.Revision);
+            if (s.Pct > _flMaxPct) _flMaxPct = s.Pct;
+            if (s.Phase == UpdatePhase.ReadyRestart || s.Phase == UpdatePhase.UpdateFailed) _flTerminal = true;
+        }
+
+        static void UpdFlowStart(Application app)
+        {
+            _flStartTick = Environment.TickCount;
+            string exe = AppPaths.ExePath.Replace('\\', '/');
+            var s0 = UpdateStateHub.Current;
+            _flPhase0 = s0.Phase.ToString();
+            var get = _win.FindName("BtnUpdateGet") as Button;
+            Fk(UpdGuard("UPDGATE"), "F-01 隔离护栏", exe);
+            Fk(s0.Phase == UpdatePhase.Newer && s0.CanGet, "F-02 夹具为可升级态", s0.Phase.ToString());
+            Fk(get != null && get.Visibility == Visibility.Visible && get.IsEnabled,
+                "F-03 主 CTA 可见可点", get == null ? "null" : get.Visibility + "/" + get.IsEnabled);
+
+            _flRevBefore = s0.Revision;
+            UpdateStateHub.Changed += FlChanged;
+            // 同步点击：RaiseEvent 返回后立刻取同一 UI 回调帧内的快照
+            if (get != null && get.Visibility == Visibility.Visible && get.IsEnabled)
+                get.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            else Console.WriteLine("CLICK_NOOP updflow");
+
+            var s1 = UpdateStateHub.Current;
+            Fk(s1.Revision == _flRevBefore + 1, "F-04 恰好发布一次",
+                "rev=" + s1.Revision + " before=" + _flRevBefore);
+            Fk(_shell.UpdateStage == 1, "F-05 点击同步进入 stage=1", "stage=" + _shell.UpdateStage);
+            Fk(s1.PrimaryText == I18n.T("准备中…"), "F-06 准备中文案", s1.PrimaryText);
+            Fk(!s1.PrimaryEnabled, "F-07 点击后立即禁用", "enabled=" + s1.PrimaryEnabled);
+            Fk(s1.PrimaryVisible, "F-08 主 CTA 留在原位可见", "visible=" + s1.PrimaryVisible);
+            Fk(!s1.CheckEnabled, "F-09 立即检查被禁用", "check=" + s1.CheckEnabled);
+            Fk(!s1.BadgeEnabled, "F-10 胶囊被禁用", "badge=" + s1.BadgeEnabled);
+            Fk(get == null || !get.IsEnabled, "F-11 设置页按钮当场不可点",
+                get == null ? "null" : get.IsEnabled.ToString());
+
+            var poll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+            poll.Tick += (s, e) =>
+            {
+                if (_flTerminal || Environment.TickCount - _flStartTick > 60000)
+                { poll.Stop(); FlowFinish(app); }
+            };
+            poll.Start();
+        }
+
+        static void FlowFinish(Application app)
+        {
+            if (_flDone) return;
+            _flDone = true;
+            bool revmono = true;
+            for (int i = 1; i < _flRev.Count; i++)
+                if (_flRev[i] != _flRev[i - 1] + 1) { revmono = false; break; }
+            var distinctPct = new HashSet<int>();
+            bool pctMono = true;
+            for (int i = 0; i < _flPct.Count; i++)
+            {
+                if (i > 0 && _flPct[i] < _flPct[i - 1]) pctMono = false;
+                if (_flPct[i] > 0 && _flPct[i] < 100) distinctPct.Add(_flPct[i]);
+            }
+            bool noEmpty = true;
+            foreach (string p in _flPrimary) if (string.IsNullOrEmpty(p)) noEmpty = false;
+            // 真实运行主 CTA 序列（iso_flow 资产已存在 → 0→1→3→4，天然没有 stage=2）。
+            string primaryReal = string.Join(">", _flPrimary.ToArray()).Replace(" ", "~");
+            string keyPreparing = I18n.T("准备中…");
+            string keyChecking = I18n.T("正在检查…");
+            string keyDownload = I18n.T("下载中");
+            string keyReady = I18n.T("即将重启");
+            // 序列串已把空格替成 ~ 防 kv() 断词；序列断言必须用同步 ~ 化的同键译文，
+            // 否则 de-DE / ko-KR / en-US 等含空格译名一律假红。原 4 个 key 供 F-24 逐字比对用。
+            string kPrepT = keyPreparing.Replace(" ", "~");
+            string kCheckT = keyChecking.Replace(" ", "~");
+            string kDownT = keyDownload.Replace(" ", "~");
+            string kReadyT = keyReady.Replace(" ", "~");
+            bool seqOk = primaryReal.IndexOf(kPrepT, StringComparison.Ordinal) >= 0
+                && primaryReal.IndexOf(kDownT, StringComparison.Ordinal) >= 0
+                && primaryReal.IndexOf(kReadyT, StringComparison.Ordinal) >= 0;
+            var term = UpdateStateHub.Current;
+
+            Fk(revmono, "F-12 Revision 严格单调", "revmono=" + revmono + " frames=" + _flRev.Count);
+            Fk(_flStages.Contains("1"), "F-13 出现过 stage=1", string.Join(",", _flStages.ToArray()));
+            Fk(_flStages.Contains("3"), "F-14 出现过 stage=3", string.Join(",", _flStages.ToArray()));
+            Fk(_flStages.Contains("4"), "F-15 出现过 stage=4", string.Join(",", _flStages.ToArray()));
+            Fk(_flSdur >= 150, "F-16 stage=1 最短可见帧", "sdur=" + _flSdur);
+            Fk(distinctPct.Count >= 2, "F-17 中间进度可观测", "inter=" + distinctPct.Count);
+            Fk(_flMaxPct == 100, "F-18 进度走完 100%", "maxpct=" + _flMaxPct);
+            Fk(UpdateStateHub.CheckCount == 0, "F-19 流程中零联网检查",
+                "checks=" + UpdateStateHub.CheckCount);
+            Fk(term.Phase == UpdatePhase.ReadyRestart && _shell.UpdateStage == 4,
+                "F-20 终态就绪即将重启", term.Phase + "/" + _shell.UpdateStage);
+            Fk(seqOk, "F-21 真实主 CTA 文案序列逐语一致", primaryReal);
+            Fk(pctMono, "F-22 Pct 单调不减", "pctMono=" + pctMono);
+            Fk(noEmpty, "F-23 PrimaryText 永不为空", "");
+
+            // ── 双轨收口（team-lead 裁决）：先定格真实证据并退订，注入帧不得污染任何真实序列 ──
+            UpdateStateHub.Changed -= FlChanged;
+            string realStages = string.Join(",", _flStages.ToArray());
+            string realPhases = string.Join(">", _flPhases.ToArray());
+
+            // 阶段表白盒：与 updstate 48/48 同一个 InjectForProbe 注入口，明确标注不是真实运行阶段。
+            // 成功交付链路天然只有 0→1→3→4；stage=2/5 由阶段表白盒帧覆盖并逐条断言 9 个视图字段。
+            Console.WriteLine("STAGE_TABLE_INJECT=1");
+            var tableStages = new List<string>();
+            var tablePrimary = new List<string>();
+            var probeRes = new UpdateChecker.Result
+            {
+                Ok = true, Latest = "1.26.1", Newer = true,
+                Title = "v1.26.1", Notes = "QA release notes"
+            };
+            var probeRel = UpdateChecker.SanitizeRelease(probeRes.Title, probeRes.Notes);
+            for (int stg = 1; stg <= 5; stg++)
+            {
+                int pct = stg == 3 ? 42 : (stg == 4 ? 100 : 0);
+                int phase = stg == 3 ? 1 : (stg == 4 ? 2 : 0);
+                string err = stg == 5 ? "网络超时，稍后再试" : "";
+                bool busy = stg == 1 || stg == 2;
+                var ws = UpdateState.Derive(busy, phase, pct, err, probeRes, "", true,
+                                            App.Version, false, stg);
+                UpdateStateHub.InjectForProbe(ws);
+                tableStages.Add(stg.ToString());
+                tablePrimary.Add(ws.PrimaryText);
+
+                string wantPrimary = stg == 1 ? keyPreparing
+                    : stg == 2 ? keyChecking
+                    : stg == 3 ? keyDownload + " " + pct + "%"
+                    : stg == 4 ? keyReady
+                    : I18n.T("立即更新");
+                string wantCheck = (stg == 1 || stg == 2) ? keyChecking : I18n.T("立即检查");
+                bool wantEnabled = stg == 5;
+                bool fieldsOk = ws.PrimaryText == wantPrimary
+                    && ws.PrimaryEnabled == wantEnabled
+                    && ws.PrimaryVisible
+                    && ws.CheckText == wantCheck
+                    && ws.CheckEnabled == wantEnabled
+                    && ws.BadgeEnabled == wantEnabled
+                    && ws.ReleaseTitle == probeRel.Title
+                    && ws.ReleaseNotes == probeRel.Notes
+                    && ws.ShowRelease;
+                Fk(fieldsOk, "F-24 阶段表白盒 stage=" + stg + " 的 9 个视图字段",
+                    ws.PrimaryText + "/" + ws.PrimaryEnabled + "/" + ws.PrimaryVisible + "/"
+                    + ws.CheckText + "/" + ws.CheckEnabled + "/" + ws.BadgeEnabled + "/"
+                    + ws.ReleaseTitle + "/" + ws.ReleaseNotes + "/" + ws.ShowRelease);
+            }
+            string tableStageList = string.Join(",", tableStages.ToArray());
+            // primaryseq 取「阶段表白盒覆盖序列」1→2→3→4，逐语同键；真实序列另见 PRIMARY_REAL。
+            // 明确打印 MODE=table 与两份原始证据行，不把白盒帧伪装成真实运行帧。
+            string primaryseq = string.Join(">", tablePrimary.GetRange(0, 4).ToArray()).Replace(" ", "~");
+            Fk(primaryseq.IndexOf(kPrepT, StringComparison.Ordinal) >= 0
+                && primaryseq.IndexOf(kCheckT, StringComparison.Ordinal) >= 0
+                && primaryseq.IndexOf(kDownT, StringComparison.Ordinal) >= 0
+                && primaryseq.IndexOf(kReadyT, StringComparison.Ordinal) >= 0,
+                "F-25 阶段表白盒文案序列逐语一致", primaryseq);
+
+            Console.WriteLine("PRIMARYSEQ_MODE=table");
+            Console.WriteLine("PHASES=" + realPhases);
+            Console.WriteLine("STAGES=" + realStages);
+            Console.WriteLine("TABLE_STAGES=" + tableStageList);
+            Console.WriteLine("PRIMARY_REAL=" + primaryReal);
+            Console.WriteLine("PRIMARY_TABLE=" + string.Join(">", tablePrimary.ToArray()).Replace(" ", "~"));
+            Console.WriteLine("PRIMARYS=" + primaryReal);
+            Console.WriteLine("UPFLOWSUM lang=" + I18n.Lang + " fail=" + _flowFail
+                + " checks=" + UpdateStateHub.CheckCount
+                + " inter=" + distinctPct.Count + " maxpct=" + _flMaxPct
+                + " sdur=" + (_flSdur < 0 ? 0 : _flSdur)
+                + " stages=" + realStages
+                + " table_stages=" + tableStageList
+                + " inject=1"
+                + " revmono=" + (revmono ? 1 : 0)
+                + " primaryseq=" + primaryseq);
+            try { _win.Close(); } catch { }
+            try { app.Shutdown(); } catch { }
+            Environment.Exit(_flowFail == 0 ? 0 : 1);
+        }
+
+        // ---------------------------------------------------------------- updnotes
+        static void UpdNotesStart(Application app, string scen)
+        {
+            _shell.ShowPage(1);
+            var nt = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            nt.Tick += (s, e) => { nt.Stop(); UpdNotesCheck(app, scen); };
+            nt.Start();
+        }
+
+        static void UpdNotesCheck(Application app, string scen)
+        {
+            var card = _win.FindName("UpdNotesCard") as Border;
+            var head = _win.FindName("UpdNotesHead") as TextBlock;
+            var title = _win.FindName("UpdNotesTitle") as TextBlock;
+            var body = _win.FindName("UpdNotesBody") as TextBlock;
+            var scroll = _win.FindName("SettingsScroll") as ScrollViewer;
+            var snap = UpdateStateHub.Current;
+            var disk = UpdDisk();
+            var rel = UpdateChecker.SanitizeRelease(disk == null ? "" : disk.UpdTitle,
+                                                     disk == null ? "" : disk.UpdNotes);
+            bool show = scen != "hide";
+            Grab("updnotes");   // ScanClipped / ScanAlign / ScanMetrics / ScanLang + SHOT
+
+            int trim = 0;
+            if (title != null && title.TextTrimming != TextTrimming.None) trim++;
+            if (body != null && body.TextTrimming != TextTrimming.None) trim++;
+            int trunc = 0;
+            if (trim > 0)
+            {
+                trunc++;
+                Console.WriteLine("  TRUNC-RISK UpdNotesBody Trimming=" + (body == null ? "?" : body.TextTrimming.ToString()));
+            }
+            double inner = 0;
+            if (card != null)
+                foreach (var sv in All<ScrollViewer>(card))
+                    inner = Math.Max(inner, sv.ScrollableHeight);
+            int maxscroll = (int)Math.Ceiling(inner);
+            string cardText = card == null ? "" : (string.Join(" ", new[] {
+                head == null ? "" : head.Text, title == null ? "" : title.Text, body == null ? "" : body.Text }));
+            string headText = head == null ? "" : (head.Text ?? "");
+            Console.WriteLine("EXTERNAL_SKIPPED=" + _externalSkipped);
+
+            if (show)
+            {
+                Nk(snap.ShowRelease, "N-01 ShowRelease 为真", "show=" + snap.ShowRelease);
+                Nk(card != null && card.Visibility == Visibility.Visible, "N-02 说明卡可见",
+                    card == null ? "null" : card.Visibility.ToString());
+                Nk(headText == I18n.T("更新说明"), "N-03 标签七语真译", headText);
+                Nk(title != null && title.Text == rel.Title && snap.ReleaseTitle == rel.Title,
+                    "N-04 标题与 SanitizeRelease 逐字相等", title == null ? "null" : title.Text);
+                Nk(body != null && body.Text == rel.Notes && snap.ReleaseNotes == rel.Notes,
+                    "N-05 正文与 SanitizeRelease 逐字相等", body == null ? "null" : body.Text.Length.ToString());
+                Nk(body == null || body.Text.Length <= UpdateChecker.MaxNotesChars,
+                    "N-06 正文长度上限", body == null ? "-" : body.Text.Length.ToString());
+                Nk(body == null || body.Text.Split('\n').Length <= UpdateChecker.MaxNotesLines,
+                    "N-07 正文行数上限", body == null ? "-" : body.Text.Split('\n').Length.ToString());
+                Nk(UpdateStateHub.CheckCount == 0, "N-08 不联网", "checks=" + UpdateStateHub.CheckCount);
+                Nk(body == null || (body.TextTrimming == TextTrimming.None && body.TextWrapping == TextWrapping.Wrap),
+                    "N-09 正文 Trim=None 且 Wrap", body == null ? "null" : body.TextTrimming + "/" + body.TextWrapping);
+                Nk(title == null || (title.TextTrimming == TextTrimming.None && title.TextWrapping == TextWrapping.Wrap),
+                    "N-10 标题 Trim=None 且 Wrap", title == null ? "null" : title.TextTrimming + "/" + title.TextWrapping);
+                Nk(trim == 0, "N-11 无省略号盲区", "trim=" + trim);
+                Nk(maxscroll <= 1, "N-12 卡片无需滚动", "maxscroll=" + maxscroll);
+                Nk(_clipBad == 0, "N-13 CLIPSUM clipped=0", "clipped=" + _clipBad);
+                Nk(_alignOff == 0, "N-14 ALIGNSUM off=0", "off=" + _alignOff);
+                Nk(trunc == 0, "N-15 无 TRUNC-RISK", "trunc=" + trunc);
+                Nk(_externalSkipped >= 1, "N-16 第三方内容豁免生效", "skipped=" + _externalSkipped);
+                Nk(headText != "更新说明" || I18n.Lang == "zh-CN",
+                    "N-17 非中文语种标签已真译", headText);
+                bool shot = false;
+                try { shot = File.Exists(Path.Combine(_out, "page_updnotes.png")); } catch { }
+                Nk(shot && card != null && card.ActualWidth >= 200 && card.ActualHeight >= 60
+                    && scroll != null && cardText.Length >= 0,
+                    "N-18 截图与卡片几何", "shot=" + shot + " w=" + (card == null ? 0 : (int)card.ActualWidth)
+                    + " h=" + (card == null ? 0 : (int)card.ActualHeight));
+            }
+            else
+            {
+                Nk(!snap.ShowRelease, "H-01 ShowRelease 为假", "show=" + snap.ShowRelease);
+                Nk(card != null && card.Visibility == Visibility.Collapsed, "H-02 说明卡隐藏",
+                    card == null ? "null" : card.Visibility.ToString());
+                Nk(title == null || title.Text == "", "H-03 无残留标题", title == null ? "null" : title.Text);
+                Nk(body == null || body.Text == "", "H-04 无残留正文", body == null ? "null" : body.Text);
+                Nk(UpdateStateHub.CheckCount == 0, "H-05 不联网", "checks=" + UpdateStateHub.CheckCount);
+                Nk(_clipBad == 0 && _externalSkipped >= 1, "H-06 无裁剪且豁免生效",
+                    "clipped=" + _clipBad + " skipped=" + _externalSkipped);
+            }
+
+            Console.WriteLine("UPDNOTESSUM scen=" + scen + " lang=" + I18n.Lang + " fail=" + _notesFail
+                + " show=" + (snap.ShowRelease ? 1 : 0)
+                + " clipped=" + _clipBad + " off=" + _alignOff
+                + " trim=" + trim + " trunc=" + trunc + " maxscroll=" + maxscroll);
+            try { _win.Close(); } catch { }
+            try { app.Shutdown(); } catch { }
+            Environment.Exit(_notesFail == 0 ? 0 : 1);
         }
     }
 }

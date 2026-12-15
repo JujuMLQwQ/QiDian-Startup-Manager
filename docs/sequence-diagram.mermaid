@@ -1,0 +1,62 @@
+sequenceDiagram
+    autonumber
+    participant App as App.Main / Program.cs
+    participant Set as Settings
+    participant Shell as Shell
+    participant US as UpdateState (纯函数)
+    participant Hub as UpdateStateHub
+    participant Tray as TrayHost
+    participant UC as UpdateChecker
+    participant AU as AutoUpdater
+    participant Bat as apply.bat
+    participant IM as InstallMetadata
+
+    Note over App,IM: ① 启动对账 + 恢复态（P0 主链路 / G1）
+    App->>Set: AppPaths.Init() → Load() (+ MigrateLegacy 已完成)
+    App->>Set: ReconcileUpdateConclusion(App.Version)
+    Set-->>App: dirty=true (1.25.8→1.26.0, UpdNewer=false, UpdAssets=[], LastUpdated=1.26.0)
+    App->>Set: Save()
+    App->>IM: Sync() 幂等 HKCU 校准
+    App->>Shell: Init() → InitUpdateCard()
+    Shell->>Shell: RestoreUpdateResult() 回填 + CanUpgrade 重算 + SanitizeNotes/Title
+    Shell->>US: CaptureUpdate() → Derive(busy, phase=0, ...)
+    US->>UC: CanUpgrade(upd, ver) / SanitizeNotes / SanitizeTitle
+    US-->>Shell: snap(UpToDate, CanGet=false, ShowRelease=false)
+    Shell->>Hub: Publish(snap) [Revision++]
+    Hub-->>Tray: Changed → RefreshStatus 按 _appliedRev 幂等
+    Shell->>Shell: RenderUpdate() 从 snap 赋值（UpdNotesCard=Collapsed）
+    Shell->>UC: Due(LastUpdateCheck, UpdateHours)? false ⇒ 不联网
+    Shell->>AU: NoteApplyResult → ParseApplyResult + ReceiptApplies
+    AU-->>Shell: 老格式回执 → 不播报状态栏（仍落日志）
+
+    Note over App,IM: ② 真新版 + Release 信息（需求 B）
+    Shell->>UC: Check(8000) [Title=name, Notes=body, Assets, Latest=1.26.1]
+    UC-->>Shell: Result{Ok=true, Newer=true}
+    Shell->>Shell: SaveUpdateConclusion(res) 9 字段同源落盘
+    Shell->>US: Derive(phase=0) → Newer + ShowRelease=true
+    US-->>Shell: snap(ReleaseTitle/ReleaseNotes/CanGet=true)
+    Shell->>Hub: Publish → RenderUpdate 显示 UpdNotesCard
+
+    Note over App,IM: ③ 点击过渡（需求 A / G2 / QA A-1..A-20）
+    Shell->>Shell: UpdatePrimary → UpdateAction → CanUpgrade 守卫
+    Shell->>Shell: 同步 _updBusy=true; _updPhase=8; RenderUpdate()
+    Shell->>US: Derive(phase=8) → Preparing, PrimaryText=准备中…, PrimaryEnabled=false
+    Shell->>Hub: Publish (Revision==revBefore+1)
+    Shell->>Shell: 180ms 最短可见帧 → _updPhase=9 (Updating)
+    Shell->>US: Derive(phase=9) → Updating, PrimaryText=更新中…
+    Shell->>AU: RefreshAssetsForUpdate 前再判 CanUpgrade（G2：Latest<=V 直接返回，req=0）
+    Shell->>AU: Pick(Assets, Latest) 命中 → BeginDownload(a, ver) [Compare(ver, App.Version)>0]
+    Shell->>Shell: _updPhase=1 → Downloading x%（BtnUpdateGet=暂不更新 唯一可点）
+    AU->>AU: Download(progress) → Extract() → LooksValid()
+    Shell->>Hub: 每次 progress Publish（Revision 单调，Pct 不减）
+    Shell->>Shell: _updPhase=9 (Updating，覆盖解压/校验/交付)
+    Shell->>AU: Apply() 生成并启动 apply.bat
+    AU->>Bat: copy /Y + 写 OK/FAILED + 重启
+    Shell->>Shell: _updPhase=2 → ReadyRestart
+    Shell->>Set: LastUpdated=ver; Save()
+
+    Note over App,IM: ④ 新 exe 首次启动
+    Bat->>App: start 新 exe
+    App->>Set: ReconcileUpdateConclusion(新 App.Version) 再清结论
+    App->>IM: Sync() 校准 DisplayVersion → 新版本
+    App->>Shell: Init() → UpToDate「已是最新 v新版本」，UpdNotesCard 隐藏

@@ -18,7 +18,7 @@ namespace QiDian
 {
     public static class App
     {
-        public const string Version = "1.25.9";
+        public const string Version = "1.26.0";
         /// <summary>与安装器 Program.AppName 保持一致：桌面快捷方式、开始菜单与卸载入口都用这个名字。</summary>
         public const string AppName = "启点启动管理器";
         const string MutexName = "QiDianStartupManager.SingleInstance";
@@ -46,6 +46,15 @@ namespace QiDian
         public static void Main(string[] args)
         {
             AppPaths.Init();
+            // v1.26.0 P0：启动结论对账。放在 AppPaths.Init() 之后（MigrateLegacy 已完成），
+            // 用编译期常量 App.Version 把磁盘上的过期结论归一；不触网、不碰 UI、不碰注册表、幂等。
+            try
+            {
+                bool reconciled = Settings.Current.ReconcileUpdateConclusion(Version);
+                if (reconciled) Settings.Current.Save();
+                AppPaths.Log("更新结论对账=" + (reconciled ? "已归一" : "无需改动"));
+            }
+            catch (Exception ex) { AppPaths.Log(ex, "更新结论对账"); }
             try
             {
                 var prefs = Settings.Current;
