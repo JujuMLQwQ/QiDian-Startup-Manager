@@ -3054,7 +3054,13 @@ namespace QiDian
             var host = Find<StackPanel>("AboutChanges");
             if (host == null) return;
             host.Children.Clear();
-            // v1.25.8 新增 3 条七语真译词条（含 _de 德译与繁中转换）；v1.25.7 复用既有七语词条。
+            // v1.25.9 新增 3 条七语真译词条（含 _de 德译与繁中转换）；v1.25.8 新增 3 条；v1.25.7 复用既有七语词条。
+            AddLog(host, "v1.25.9", new string[]
+            {
+                I18n.T("修复启动后未联网检查时点「立即更新」误报「新版本还没有可用的便携版资产」：上次检查的 Release 资产清单现在与结论一起保存，恢复时回填，缺失时先联网补查再下载。"),
+                I18n.T("圆角按钮获得键盘焦点时不再叠出黑色直角虚线框：主界面自绘样式与弹窗按钮统一改为同圆角的高亮描边，Tab 顺序与键盘可达性不变。"),
+                I18n.T("补齐下载失败提示的七语真译，并把升级替换失败的回执文案从「无法启动升级脚本」改为「更新文件替换失败，请重试」，不再把文件替换失败误说成脚本启动失败。"),
+            });
             AddLog(host, "v1.25.8", new string[]
             {
                 I18n.T("窗口最小宽度加宽到 1360 DIP（高度 860 不变），六处数值同源并在小工作区把实际宽高收敛回工作区；浅色主题重设十支分层画刷，卡片、描边与次要文字不再与白色背景融合。"),
@@ -3592,7 +3598,9 @@ namespace QiDian
                 if (string.IsNullOrEmpty(r)) return;
                 AppPaths.Log("上次自动更新交付结论：" + r);
                 if (r.IndexOf("FAILED", StringComparison.OrdinalIgnoreCase) >= 0)
-                    SetStatus(I18n.T("自动更新失败") + " · " + I18n.T("无法启动升级脚本"));
+                    // v1.25.9：回执 FAILED 的真实语义是延时脚本 30 次 copy 失败（句柄/权限/代码页），
+                    // 不是「无法启动升级脚本」；以前每次启动都会把这句误导性状态栏重现一遍。
+                    SetStatus(I18n.T("自动更新失败") + " · " + I18n.T("更新文件替换失败，请重试"));
             }
             catch (Exception ex) { AppPaths.Log(ex, "上次自动更新交付结论"); }
         }
@@ -3604,7 +3612,13 @@ namespace QiDian
             if (st.UpdOk)
             {
                 if (string.IsNullOrEmpty(st.UpdLatest)) return;
-                _upd = new UpdateChecker.Result { Ok = true, Latest = st.UpdLatest, Newer = st.UpdNewer, Page = UpdateChecker.ReleasesPage };
+                // v1.25.9：恢复结论必须连资产清单一起回填；只回填 Latest/Newer 会让「立即更新」
+                // 在没联网检查的启动里必然走到 Pick==null，误报「新版本还没有可用的便携版资产」。
+                _upd = new UpdateChecker.Result {
+                    Ok = true, Latest = st.UpdLatest, Newer = st.UpdNewer,
+                    Page = UpdateChecker.ReleasesPage,
+                    Assets = UpdateChecker.SanitizeAssets(st.UpdAssets)
+                };
             }
             else if (!string.IsNullOrEmpty(st.UpdError))
             {
@@ -3672,12 +3686,77 @@ namespace QiDian
             var a = AutoUpdater.Pick(_upd.Assets, _upd.Latest);
             if (a == null)
             {
-                _updErr = "新版本还没有可用的便携版资产";
-                RenderUpdate();
-                SetStatus(I18n.T(_updErr));
+                // v1.25.9：旧配置（没有持久化资产清单）或 Release 资产被改名时，先联网补一次
+                // 检查再判定，不能把手头没有清单直接当成「服务端没有资产」误报出去。
+                RefreshAssetsForUpdate();
                 return;
             }
-            string ver = _upd.Latest;
+            BeginDownload(a, _upd.Latest);
+        }
+
+        /// <summary>
+        /// v1.25.9：资产清单缺失时的自愈补检查。只在用户点了「立即更新」后发生一次，
+        /// 不参与启动静默检查计数；拿到真实清单就接着下载，仍拿不到才给真实结论，
+        /// 且失败态 canGet 仍为真（「去下载」入口不被吞掉）。
+        /// </summary>
+        void RefreshAssetsForUpdate()
+        {
+            if (_updBusy || _updPhase != 0 || _upd == null) return;
+            _updBusy = true;
+            _updErr = "";
+            RenderUpdate();
+            SetStatus(I18n.T("正在检查…") + " · " + I18n.T("正在向 GitHub 查询最新版本"));
+            Task.Run(delegate () { return UpdateChecker.Check(8000); }).ContinueWith(delegate (Task<UpdateChecker.Result> t)
+            {
+                UpdateChecker.Result res;
+                try { res = t.Result; }
+                catch (Exception ex)
+                {
+                    AppPaths.Log(ex, "补取更新资产");
+                    res = new UpdateChecker.Result { Error = "检查更新失败" };
+                }
+                Ui(delegate ()
+                {
+                    _updBusy = false;
+                    if (res.Ok)
+                    {
+                        _upd = res;
+                        Settings.Current.LastUpdateCheck = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+                        Settings.Current.UpdOk = true;
+                        Settings.Current.UpdLatest = res.Latest;
+                        Settings.Current.UpdNewer = res.Newer;
+                        Settings.Current.UpdError = "";
+                        Settings.Current.UpdAssets = UpdateChecker.SanitizeAssets(res.Assets);
+                        Settings.Current.Save();
+                        RenderUpdate();
+                        ResetUpdateTimer();
+                        // 补查可能发现「其实已是最新」（本机版本比服务器还新）：只更新结论，
+                        // 绝不因为手上有资产清单就把同版/旧版 zip 下载回来覆盖自身。
+                        var a = res.Newer ? AutoUpdater.Pick(res.Assets, res.Latest) : null;
+                        if (a != null) { BeginDownload(a, res.Latest); return; }
+                        if (!res.Newer)
+                        {
+                            _updErr = "";
+                            RenderUpdate();
+                            SetStatus(CaptureUpdate(false).StatusText);
+                            return;
+                        }
+                        // 服务端确实没有对应资产：给出真实原因，并保留「去下载」入口
+                        _updErr = "新版本还没有可用的便携版资产";
+                        RenderUpdate();
+                        SetStatus(I18n.T("自动更新失败") + " · " + I18n.T(_updErr));
+                        return;
+                    }
+                    _updErr = string.IsNullOrEmpty(res.Error) ? "检查更新失败" : res.Error;
+                    RenderUpdate();
+                    SetStatus(I18n.T("自动更新失败") + " · " + I18n.T(_updErr));
+                });
+            });
+        }
+
+        /// <summary>下载主体；a 与 ver 来自同一份检查结果，避免两处读 _upd 产生竞态。</summary>
+        void BeginDownload(AutoUpdater.Asset a, string ver)
+        {
             _updPhase = 1; _updPct = 0; _updErr = "";
             RenderUpdate();
             Task.Run(delegate ()
@@ -3867,6 +3946,9 @@ namespace QiDian
                     Settings.Current.UpdLatest = res.Ok ? res.Latest : "";
                     Settings.Current.UpdNewer = res.Ok && res.Newer;
                     Settings.Current.UpdError = res.Ok ? "" : (res.Error ?? "");
+                    // v1.25.9：结论与资产清单同源落盘，下次启动不联网也能直接升级
+                    Settings.Current.UpdAssets = res.Ok ? UpdateChecker.SanitizeAssets(res.Assets)
+                                                        : new List<AutoUpdater.Asset>();
                     Settings.Current.Save();
                     RenderUpdate();
                     ResetUpdateTimer();

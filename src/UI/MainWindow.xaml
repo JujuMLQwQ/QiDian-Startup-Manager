@@ -120,6 +120,9 @@
       <Setter Property="Foreground" Value="{DynamicResource SubBrush}"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FontSize" Value="13"/>
+      <!-- v1.25.9：默认 FocusVisualStyle 是黑色直角虚线框，叠在圆角 Border 上会「穿模」；
+           置空后由模板内 IsKeyboardFocused 画同圆角的强调色描边，键盘可达性不丢 -->
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
@@ -133,6 +136,10 @@
               </Trigger>
               <Trigger Property="IsPressed" Value="True">
                 <Setter TargetName="bd" Property="Background" Value="{DynamicResource LineBrush}"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                <Setter TargetName="bd" Property="BorderThickness" Value="1"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -156,6 +163,10 @@
                 <Setter TargetName="bd" Property="Background" Value="#C50F1F"/>
                 <Setter Property="Foreground" Value="White"/>
               </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                <Setter TargetName="bd" Property="BorderThickness" Value="1"/>
+              </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -168,6 +179,7 @@
       <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="Padding" Value="16,8"/>
       <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
@@ -178,6 +190,10 @@
               <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Opacity" Value="0.86"/></Trigger>
               <Trigger Property="IsPressed" Value="True"><Setter TargetName="bd" Property="Opacity" Value="0.7"/></Trigger>
               <Trigger Property="IsEnabled" Value="False"><Setter TargetName="bd" Property="Opacity" Value="0.35"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                <Setter TargetName="bd" Property="BorderThickness" Value="1"/>
+              </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -189,6 +205,7 @@
       <Setter Property="FontSize" Value="13"/>
       <Setter Property="Padding" Value="12,7"/>
       <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
@@ -199,6 +216,10 @@
               <Trigger Property="IsMouseOver" Value="True">
                 <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverBrush}"/>
                 <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                <Setter TargetName="bd" Property="BorderThickness" Value="1.5"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -211,6 +232,7 @@
       <Setter Property="Foreground" Value="{DynamicResource SubBrush}"/>
       <Setter Property="FontSize" Value="12"/>
       <Setter Property="Padding" Value="10,5"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <!-- 默认居中；侧栏三个整行按钮单独设 Left，与上方 NavItem 的图标+文字左对齐统一 -->
       <Setter Property="HorizontalContentAlignment" Value="Center"/>
       <Setter Property="Cursor" Value="Hand"/>
@@ -227,6 +249,10 @@
                 <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
               </Trigger>
               <Trigger Property="IsEnabled" Value="False"><Setter TargetName="bd" Property="Opacity" Value="0.4"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                <Setter TargetName="bd" Property="BorderThickness" Value="1.5"/>
+              </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -239,6 +265,7 @@
       <Setter Property="FontSize" Value="13"/>
       <Setter Property="Margin" Value="10,2"/>
       <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="RadioButton">
@@ -263,6 +290,10 @@
                 <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
                 <Setter Property="FontWeight" Value="SemiBold"/>
               </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                <Setter TargetName="bd" Property="BorderThickness" Value="1"/>
+              </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -275,6 +306,7 @@
       <Setter Property="FontSize" Value="12"/>
       <Setter Property="Margin" Value="0,0,8,0"/>
       <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Height" Value="30"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
       <Setter Property="Template">
@@ -292,6 +324,10 @@
                 <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentBrush}"/>
                 <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
                 <Setter Property="Foreground" Value="White"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                <Setter TargetName="bd" Property="BorderThickness" Value="1.5"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -552,6 +588,7 @@
       <Setter Property="FontSize" Value="12"/>
       <Setter Property="Margin" Value="0,0,8,0"/>
       <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <!-- 与 Chip 同一规格：30px 高、垂直居中，日志筛选行的胶囊 / 搜索框 / 按钮才不会高低不齐 -->
       <Setter Property="Height" Value="30"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
@@ -570,6 +607,10 @@
                 <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentBrush}"/>
                 <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
                 <Setter Property="Foreground" Value="White"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                <Setter TargetName="bd" Property="BorderThickness" Value="1.5"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>

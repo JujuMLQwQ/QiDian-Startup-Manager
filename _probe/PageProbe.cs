@@ -10,6 +10,7 @@ using System.Windows.Media;
 using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using System.Windows.Documents;
 using System.Reflection;
 using Microsoft.Win32;
 
@@ -172,6 +173,19 @@ namespace QiDian
             if (args.Length > 3 && args[3] == "geom")
             {
                 GeometryStart(app);
+                app.Run();
+                Console.WriteLine("EXIT");
+                return;
+            }
+
+            // v1.25.9 ①②：恢复态资产清单 + 圆角控件焦点框专项（updassets [deliver]）
+            if (args.Length > 3 && args[3] == "updassets")
+            {
+                string mode = args.Length > 4 ? args[4] : "";
+                var ua = new DispatcherTimer();
+                ua.Interval = TimeSpan.FromMilliseconds(250);
+                ua.Tick += (s, e) => { ua.Stop(); UpdAssetsStart(app, mode); };
+                ua.Start();
                 app.Run();
                 Console.WriteLine("EXIT");
                 return;
@@ -2482,6 +2496,378 @@ namespace QiDian
                 _fvIdx++;
             };
             t.Start();
+        }
+
+        // ============ v1.25.9 ①② 恢复态资产 + 焦点框专项（updassets [deliver]） ============
+        const string UaVer = "1.25.10";
+        static int _uaPass, _uaFail, _uaTicks, _uaMaxPct;
+        static bool _uaDeliver, _uaSawDownloading, _uaSawReady, _uaDone, _uaSawChecking;
+        static readonly List<string> _uaPhases = new List<string>();
+        static DispatcherTimer _uaTimer;
+        static long _uaReadyZip;
+        static bool _uaReadyExe, _uaReadyMZ, _uaReadyValid;
+        static string _uaReadySha = "";
+
+        static void UaOk(string name, bool ok, string detail)
+        {
+            if (ok) _uaPass++; else _uaFail++;
+            Console.WriteLine("UPDASSETS " + (ok ? "PASS " : "FAIL ") + name
+                + (string.IsNullOrEmpty(detail) ? "" : " :: " + detail));
+        }
+
+        static object UaField(string n)
+        {
+            var f = typeof(Shell).GetField(n, BindingFlags.NonPublic | BindingFlags.Instance);
+            return f == null ? null : f.GetValue(_shell);
+        }
+
+        /// <summary>反射读 UpdAssets：让同一份探针也能在修复前源码（无此字段）上编译并跑出 FAIL 指纹。</summary>
+        static List<AutoUpdater.Asset> UaExpect()
+        {
+            var f = typeof(Settings).GetField("UpdAssets");
+            return f == null ? null : f.GetValue(Settings.Current) as List<AutoUpdater.Asset>;
+        }
+
+        /// <summary>模板内触发器的描边契约；Style.Triggers 与 ControlTemplate.Triggers 都认。</summary>
+        static bool UaTriggersOk(TriggerCollection triggers)
+        {
+            foreach (TriggerBase tb in triggers)
+            {
+                var tr = tb as Trigger;
+                if (tr == null || tr.Property != UIElement.IsKeyboardFocusedProperty) continue;
+                foreach (SetterBase sb in tr.Setters)
+                {
+                    var se = sb as Setter;
+                    if (se != null && (se.Property == Border.BorderBrushProperty
+                        || se.Property == Border.BorderThicknessProperty
+                        || se.Property == Control.BorderBrushProperty
+                        || se.Property == Control.BackgroundProperty
+                        || se.Property == UIElement.OpacityProperty)) return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>圆角自绘控件的焦点契约：无默认方形虚线框 + 模板内 IsKeyboardFocused 描边。</summary>
+        static bool UaFocusContract(Style st)
+        {
+            bool noVisual = false, hasTrigger = false;
+            Style cur = st;
+            int guard = 0;
+            while (cur != null && guard++ < 8)
+            {
+                foreach (SetterBase sb in cur.Setters)
+                {
+                    var se = sb as Setter;
+                    if (se == null) continue;
+                    if (se.Property == FrameworkElement.FocusVisualStyleProperty && se.Value == null)
+                        noVisual = true;
+                    var ct = se.Value as ControlTemplate;
+                    if (ct != null) hasTrigger |= UaTriggersOk(ct.Triggers);
+                }
+                hasTrigger |= UaTriggersOk(cur.Triggers);
+                cur = cur.BasedOn;
+            }
+            return noVisual && hasTrigger;
+        }
+
+        static void UaFocusProbe(string id, string ctl, int page, double want)
+        {
+            // 先切到控件所在页并强制布局，否则 Collapsed 页里的 Focus() 会落空（假绿）
+            if (page >= 0) { try { _shell.ShowPage(page); _win.UpdateLayout(); } catch { } }
+            var fe = _win.FindName(ctl) as FrameworkElement;
+            if (fe == null) { UaOk(id, false, "控件缺失 " + ctl); return; }
+            bool contract = UaFocusContract(fe.Style);
+            bool noVisual = fe.FocusVisualStyle == null;
+            bool visible = fe.IsVisible;
+            try { Keyboard.Focus(fe); _win.UpdateLayout(); } catch { }
+            bool focused = fe.IsKeyboardFocused || fe.IsFocused;
+            var al = AdornerLayer.GetAdornerLayer(fe);
+            var ads = al == null ? null : al.GetAdorners(fe);
+            int n = ads == null ? 0 : ads.Length;
+            var bd = Find<Border>(fe);
+            double got = bd == null ? -1 : bd.BorderThickness.Left;
+            bool geo = got < 0 || Math.Abs(got - want) < 0.01;
+            if (!focused) Console.WriteLine("UA-FOCUS inconclusive " + ctl + " visible=" + visible);
+            UaOk(id, contract && noVisual && visible && focused && n == 0 && geo,
+                "contract=" + contract + " focusVisualNull=" + noVisual + " visible=" + visible
+                + " focused=" + focused + " adorners=" + n + " bd=" + got + " want=" + want);
+        }
+
+        static string UaSha(string p)
+        {
+            try
+            {
+                using (var sha = System.Security.Cryptography.SHA256.Create())
+                using (var fs = File.OpenRead(p))
+                    return BitConverter.ToString(sha.ComputeHash(fs)).Replace("-", "").ToLowerInvariant();
+            }
+            catch { return ""; }
+        }
+
+        static void UaCaptureReady()
+        {
+            if (_uaReadyExe) return;
+            try
+            {
+                _uaReadyZip = File.Exists(AutoUpdater.ZipPath) ? new FileInfo(AutoUpdater.ZipPath).Length : 0;
+                var fi = new FileInfo(AutoUpdater.NewExe);
+                _uaReadyExe = fi.Exists && fi.Length >= 200000;
+                if (fi.Exists)
+                {
+                    using (var fs = File.OpenRead(AutoUpdater.NewExe))
+                        _uaReadyMZ = fs.ReadByte() == 'M' && fs.ReadByte() == 'Z';
+                }
+                _uaReadyValid = AutoUpdater.LooksValid();
+                _uaReadySha = UaSha(AutoUpdater.NewExe);
+                Console.WriteLine("NEWEXE_SHA " + _uaReadySha);
+            }
+            catch (Exception ex) { Console.WriteLine("UA-READY-EX " + ex.Message); }
+        }
+
+        static void UpdAssetsStart(Application app, string mode)
+        {
+            bool deliver = mode == "deliver";
+            bool lazy = mode == "lazy";
+            _uaDeliver = deliver;
+            string exe = AppPaths.ExePath.Replace('\\', '/');
+            string data = AppPaths.DataDir.Replace('\\', '/');
+            Console.WriteLine("ISO exe=" + exe + " data=" + data);
+            bool guard = exe.StartsWith("H:/Core/_out/qd1259/iso", StringComparison.OrdinalIgnoreCase)
+                && exe.IndexOf("Stftware", StringComparison.OrdinalIgnoreCase) < 0
+                && string.Equals(Path.GetFileName(exe), "QDTarget.exe", StringComparison.OrdinalIgnoreCase);
+            if (!guard) { Console.WriteLine("UPDASSETS GUARD FAIL " + exe); Environment.Exit(9); return; }
+
+            var upd = UaField("_upd") as UpdateChecker.Result;
+            var assets = upd == null ? new List<AutoUpdater.Asset>() : upd.Assets;
+            var snap = UpdateStateHub.Current;
+            var get = _win.FindName("BtnUpdateGet") as Button;
+            var expect = UaExpect();
+            string errKey = I18n.T("新版本还没有可用的便携版资产");
+            string netKey = I18n.T("下载失败，连不上服务器");
+            string timeoutKey = I18n.T("网络超时，稍后再试");
+
+            if (!lazy)
+            {
+            // ---- A 组：恢复态资产完整性 ----
+            UaOk("A1 恢复结论成立", upd != null && upd.Ok && upd.Newer,
+                upd == null ? "_upd=null" : "ok=" + upd.Ok + " newer=" + upd.Newer);
+            UaOk("A2 版本号回填", upd != null && upd.Latest == UaVer,
+                upd == null ? "-" : upd.Latest);
+            UaOk("A3 八态派生正确", snap.Phase == UpdatePhase.Newer, snap.Phase.ToString());
+            UaOk("A4 主按钮可见", get != null && get.Visibility == Visibility.Visible,
+                get == null ? "null" : get.Visibility.ToString());
+            UaOk("A5 按钮文案", get != null && (string)get.Content == I18n.T("立即更新"),
+                get == null ? "-" : Convert.ToString(get.Content));
+            UaOk("A6 恢复态资产清单非空", assets.Count == 2, "count=" + assets.Count);
+            var pick = AutoUpdater.Pick(assets, UaVer);
+            UaOk("A7 Pick 命中", pick != null, pick == null ? "null" : pick.Name);
+            bool shape = pick != null && expect != null && expect.Count > 0
+                && pick.Name == expect[0].Name && pick.Url == expect[0].Url && pick.Size == expect[0].Size;
+            UaOk("A8 命中项 Name/Url/Size", shape, pick == null ? "-" : pick.Name + " " + pick.Url + " " + pick.Size);
+            UaOk("A9 跨版本不误用", AutoUpdater.Pick(assets, "9.9.9") == null, "");
+            UaOk("A10 恢复态零联网", UpdateStateHub.CheckCount == 0, "check=" + UpdateStateHub.CheckCount);
+            string e0 = Convert.ToString(UaField("_updErr") ?? "");
+            UaOk("A11 初始无错", e0.Length == 0 && snap.Detail.IndexOf(errKey, StringComparison.Ordinal) < 0,
+                "err=" + e0 + " detail=" + snap.Detail);
+
+            // ---- C 组：自绘控件焦点契约（10 条） ----
+            string[] btnStyles = { "GhostBtn", "PrimaryBtn", "RowBtn", "IconBtn", "CloseBtn" };
+            int bok = 0;
+            foreach (var k in btnStyles)
+            {
+                var st = _win.Resources[k] as Style;
+                if (st != null && UaFocusContract(st)) bok++;
+            }
+            UaOk("C1 五个通用按钮样式契约", bok == 5, bok + "/5");
+            string[] rbStyles = { "NavItem", "Chip", "ChipMono" };
+            int rok = 0;
+            foreach (var k in rbStyles)
+            {
+                var st = _win.Resources[k] as Style;
+                if (st != null && UaFocusContract(st)) rok++;
+            }
+            UaOk("C2 三个 RadioButton 样式契约", rok == 3, rok + "/3");
+            int dok = 0;
+            var bm = typeof(Dialogs).GetMethod("BtnStyle", BindingFlags.NonPublic | BindingFlags.Static);
+            if (bm != null)
+                for (int i = 0; i < 3; i++)
+                {
+                    try
+                    {
+                        var st = bm.Invoke(null, new object[] { "#FFFFFF", "#000000", "#CCCCCC", (10 + i) + ",5" }) as Style;
+                        if (st != null && UaFocusContract(st)) dok++;
+                    }
+                    catch { }
+                }
+            UaOk("C3 弹窗 BtnStyle 契约", dok == 3, dok + "/3");
+            var neg1 = new Style(typeof(Button));
+            neg1.Setters.Add(new Setter(FrameworkElement.FocusVisualStyleProperty, new Style(typeof(Control))));
+            var neg2 = new Style(typeof(Button));
+            neg2.Setters.Add(new Setter(FrameworkElement.FocusVisualStyleProperty, null));
+            UaOk("C4 检测器自证", !UaFocusContract(neg1) && !UaFocusContract(neg2),
+                "默认虚线框=" + !UaFocusContract(neg1) + " 只置空=" + !UaFocusContract(neg2));
+            UaFocusProbe("C5 BtnUpdateGet", "BtnUpdateGet", 1, 1.5);
+            UaFocusProbe("C6 BtnUpdateNow", "BtnUpdateNow", 1, 1.5);
+            UaFocusProbe("C7 BtnRefresh", "BtnRefresh", 0, 1.5);
+            UaFocusProbe("C8 BtnAdd", "BtnAdd", 0, 1);
+            UaFocusProbe("C9 NavAll", "NavAll", 0, 1);
+            UaFocusProbe("C10 LogChipAll", "LogChipAll", 3, 1.5);
+            }
+
+            // 离线模式：强制把资产 URL 指向不可达端口，保证不会真的交付升级脚本
+            if (!deliver && !lazy)
+                foreach (var a in assets) a.Url = "http://127.0.0.1:9/" + a.Name;
+
+            UpdateStateHub.Changed += delegate ()
+            {
+                var s = UpdateStateHub.Current;
+                string ph = s.Phase.ToString();
+                if (_uaPhases.Count == 0 || _uaPhases[_uaPhases.Count - 1] != ph) _uaPhases.Add(ph);
+                if (s.Pct > _uaMaxPct) _uaMaxPct = s.Pct;
+                if (s.Phase == UpdatePhase.Checking) _uaSawChecking = true;
+                if (s.Phase == UpdatePhase.Downloading) _uaSawDownloading = true;
+                if (s.Phase == UpdatePhase.ReadyRestart)
+                {
+                    _uaSawReady = true;
+                    UaCaptureReady();
+                }
+            };
+
+            // 真实触发「立即更新」按钮（走 Shell.UpdateAction → StartAutoUpdate）
+            var fire = get != null ? get : _win.FindName("BtnCheckUpdate") as Button;
+            if (fire != null) fire.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            else UaOk("UA-CLICK", false, "无可点击更新按钮");
+
+            _uaTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            _uaTimer.Tick += delegate (object s, EventArgs e)
+            {
+                _uaTicks++;
+                string err = Convert.ToString(UaField("_updErr") ?? "");
+                int phase = 0;
+                try { phase = (int)(UaField("_updPhase") ?? 0); } catch { }
+                bool offlineDone = !deliver && !lazy && phase == 0 && err.Length > 0;
+                bool deliverDone = deliver && _uaSawReady && AutoUpdater.ReadApplyResult() == "OK";
+                var lu = UaField("_upd") as UpdateChecker.Result;
+                bool lazyDone = lazy && _uaSawChecking && _uaTicks > 8
+                    && (_uaSawDownloading || (lu != null && lu.Assets.Count > 0));
+                if (offlineDone || deliverDone || lazyDone || _uaTicks > 120)
+                {
+                    _uaTimer.Stop();
+                    if (!offlineDone && !deliverDone && !lazyDone) UaOk("UA-TERMINAL", false, "timeout ticks=" + _uaTicks);
+                    if (lazy) UaGroupLazy(errKey, netKey, timeoutKey);
+                    else if (!deliver) UaGroupB(errKey, netKey, timeoutKey);
+                    else UaGroupD(exe, data);
+                    UaFinish(app);
+                }
+            };
+            _uaTimer.Start();
+        }
+
+        static void UaGroupB(string errKey, string netKey, string timeoutKey)
+        {
+            var s = UpdateStateHub.Current;
+            string err = Convert.ToString(UaField("_updErr") ?? "");
+            int phase = 0;
+            try { phase = (int)(UaField("_updPhase") ?? 0); } catch { }
+            UaOk("B1 真的进入下载分支", _uaSawDownloading, "phases=" + string.Join(">", _uaPhases.ToArray()));
+            UaOk("B2 旧错误键未写入", err != "新版本还没有可用的便携版资产", "err=" + err);
+            UaOk("B3 失败态不含旧资产文案", s.Phase == UpdatePhase.UpdateFailed
+                && s.Detail.IndexOf(errKey, StringComparison.Ordinal) < 0, "phase=" + s.Phase + " detail=" + s.Detail);
+            UaOk("B4 失败原因来自网络层", s.Detail == netKey || s.Detail == timeoutKey, "detail=" + s.Detail);
+            UaOk("B5 状态栏同源", s.StatusText.IndexOf(I18n.T("自动更新失败"), StringComparison.Ordinal) >= 0
+                && s.StatusText.IndexOf(errKey, StringComparison.Ordinal) < 0, "status=" + s.StatusText);
+            UaOk("B6 可重试", phase == 0, "phase=" + phase);
+        }
+
+        static void UaGroupD(string exe, string data)
+        {
+            var expect = UaExpect();
+            long zipSize = expect != null && expect.Count > 0 ? expect[0].Size : 0;
+            string err = Convert.ToString(UaField("_updErr") ?? "");
+            int phase = 0;
+            try { phase = (int)(UaField("_updPhase") ?? 0); } catch { }
+            bool d1 = _uaSawDownloading && _uaSawReady;
+            UaOk("D1 阶段序列含 Downloading/ReadyRestart", d1, "phases=" + string.Join(">", _uaPhases.ToArray()));
+            UaOk("D2 下载进度到 100", _uaMaxPct >= 100, "maxPct=" + _uaMaxPct);
+            UaOk("D3 zip 大小与资产一致", zipSize > 0 && _uaReadyZip == zipSize,
+                "zip=" + _uaReadyZip + " expect=" + zipSize);
+            UaOk("D4 解压 exe 有效 MZ", _uaReadyExe && _uaReadyMZ, "exe=" + _uaReadyExe + " mz=" + _uaReadyMZ);
+            UaOk("D5 LooksValid", _uaReadyValid, "valid=" + _uaReadyValid);
+            UaOk("D6 交付后状态正确", err.Length == 0 && phase == 2, "err=" + err + " phase=" + phase);
+            string bat = Path.Combine(AutoUpdater.WorkDir, "apply.bat");
+            string bt = "";
+            try { bt = File.ReadAllText(bat, Encoding.Default); } catch { }
+            string[] need = { "set /a N=0", "if %N% GEQ 30 goto end", "if errorlevel 1 goto wait",
+                "echo OK >", "start \"\"", "del /F /Q", "copy /Y" };
+            int hit = 0;
+            foreach (var k in need) if (bt.IndexOf(k, StringComparison.Ordinal) >= 0) hit++;
+            UaOk("D7 apply.bat 七个片段", hit == 7, hit + "/7");
+            bool paths = bt.IndexOf("QDTarget.exe", StringComparison.Ordinal) >= 0
+                && bt.IndexOf("QiDian-new.exe", StringComparison.Ordinal) >= 0
+                && bt.IndexOf("Stftware", StringComparison.OrdinalIgnoreCase) < 0;
+            UaOk("D8 bat 目标路径隔离", paths, "len=" + bt.Length);
+            string res = AutoUpdater.ReadApplyResult();
+            string resBody = "";
+            try { resBody = File.ReadAllText(Path.Combine(AutoUpdater.WorkDir, "update-result.txt"), Encoding.Default); } catch { }
+            UaOk("D9 交付回执 OK", res == "OK"
+                && resBody.IndexOf("FAILED", StringComparison.OrdinalIgnoreCase) < 0,
+                "res=" + res + " body=" + resBody.Trim());
+            string nowSha = UaSha(AppPaths.ExePath);
+            UaOk("D10 隔离 exe 真替换", _uaReadySha.Length > 0 && nowSha == _uaReadySha,
+                "now=" + nowSha + " new=" + _uaReadySha);
+            bool last = Settings.Current.LastUpdated == UaVer;
+            try
+            {
+                string st = File.ReadAllText(AppPaths.SettingsFile, Encoding.UTF8);
+                last = last && st.IndexOf("\"LastUpdated\":\"" + UaVer + "\"", StringComparison.Ordinal) >= 0;
+            }
+            catch { last = false; }
+            UaOk("D11 LastUpdated 落盘", last, "value=" + Settings.Current.LastUpdated);
+            bool logged = false;
+            try
+            {
+                foreach (var f in Directory.GetFiles(data, "qidian*.log"))
+                    if (File.ReadAllText(f, Encoding.UTF8).IndexOf("自动更新已交付延时脚本", StringComparison.Ordinal) >= 0
+                        && File.ReadAllText(f, Encoding.UTF8).IndexOf("最多重试=30", StringComparison.Ordinal) >= 0)
+                    { logged = true; break; }
+            }
+            catch { }
+            UaOk("D12 交付日志齐备", logged, "data=" + data);
+        }
+
+        /// <summary>lazy 子阶段：旧配置无 UpdAssets → RefreshAssetsForUpdate 补查一次（需外网）。</summary>
+        static void UaGroupLazy(string errKey, string netKey, string timeoutKey)
+        {
+            var upd = UaField("_upd") as UpdateChecker.Result;
+            string err = Convert.ToString(UaField("_updErr") ?? "");
+            var s = UpdateStateHub.Current;
+            UaOk("L1 补查触发 Checking", _uaSawChecking, "phases=" + string.Join(">", _uaPhases.ToArray()));
+            UaOk("L2 CheckCount 仍为 0", UpdateStateHub.CheckCount == 0, "check=" + UpdateStateHub.CheckCount);
+            UaOk("L3 补查后资产清单非空", upd != null && upd.Assets.Count > 0,
+                upd == null ? "_upd=null" : "assets=" + upd.Assets.Count + " latest=" + upd.Latest);
+            UaOk("L4 未误报旧资产文案", err != "新版本还没有可用的便携版资产"
+                && s.Detail.IndexOf(errKey, StringComparison.Ordinal) < 0, "err=" + err + " detail=" + s.Detail);
+            bool saved = false;
+            try { saved = File.ReadAllText(AppPaths.SettingsFile, Encoding.UTF8).IndexOf("UpdAssets", StringComparison.Ordinal) >= 0; }
+            catch { }
+            UaOk("L5 UpdAssets 已落盘", saved, "settings=" + AppPaths.SettingsFile);
+            bool noDowngrade = upd != null && !upd.Newer && !_uaSawDownloading;
+            UaOk("L6 走到下载或真实网络失败", _uaSawDownloading || err == netKey || err == timeoutKey || noDowngrade,
+                "downloading=" + _uaSawDownloading + " err=" + err + " noDowngrade=" + noDowngrade);
+            UaOk("L7 补查后已是最新时绝不下载旧版覆盖自身", !noDowngrade || !_uaSawDownloading,
+                "newer=" + (upd == null ? "?" : upd.Newer.ToString()) + " downloading=" + _uaSawDownloading);
+        }
+
+        static void UaFinish(Application app)
+        {
+            if (_uaDone) return;
+            _uaDone = true;
+            Console.WriteLine("PHASES=" + string.Join(">", _uaPhases.ToArray()));
+            Console.WriteLine("UPDASSETSSUM pass=" + _uaPass + " fail=" + _uaFail);
+            try { _win.Close(); } catch { }
+            try { app.Shutdown(); } catch { }
+            Environment.Exit(_uaFail == 0 ? 0 : 1);
         }
     }
 }

@@ -39,6 +39,10 @@ namespace QiDian
         public bool UpdOk;                   // 上次检查是否成功
         public bool UpdNewer;                // 上次结论是不是「有新版本」
         public string UpdError = "";         // 失败原因（中文词条键）
+        // v1.25.9：上次检查的 Release 资产清单也一并持久化，否则「未联网检查、只恢复结论」的
+        // 启动里 _upd.Assets 为空，点「立即更新」必然误报「新版本还没有可用的便携版资产」。
+        // 旧配置缺此字段时为 null；恢复前一律过 UpdateChecker.SanitizeAssets 白名单。
+        public List<AutoUpdater.Asset> UpdAssets = new List<AutoUpdater.Asset>();
         public int SortMode;                 // 0 来源+名称（默认）1 名称 2 启动影响 3 状态
         public string GroupFilter = "";      // "" 全部；"\u0001" 未分组；其他为组名
         public string Language = "zh-CN";

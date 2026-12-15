@@ -320,6 +320,31 @@ namespace QiDian
                 "R1 资产名 QiDian-<ver>-portable.zip 可命中", "Pick 未找到便携版资产");
             Check(AutoUpdater.Pick(assets, "1.25.6") == null, "R1 版本不匹配时 Pick 返回 null", "Pick 误命中别的版本");
             Check(AutoUpdater.Pick(null, "1.25.5") == null, "R1 空资产清单安全返回 null", "Pick 对 null 抛错");
+
+            // v1.25.9：恢复态资产清单白名单（settings.json 是外部可控输入，只认本仓库 Release 与回环探针口）
+            Check(UpdateChecker.SanitizeAssets(null).Count == 0,
+                "SanitizeAssets(null) 返回空清单不抛异常", "null 输入未安全处理");
+            var mixed = new List<AutoUpdater.Asset>();
+            mixed.Add(new AutoUpdater.Asset { Name = "QiDian-1.25.9-portable.zip",
+                Url = UpdateChecker.AssetUrlPrefix + "v1.25.9/QiDian-1.25.9-portable.zip", Size = 727180 });
+            mixed.Add(new AutoUpdater.Asset { Name = "evil.zip", Url = "http://evil.example/x.zip", Size = 1 });
+            mixed.Add(new AutoUpdater.Asset { Name = "sub/dir.zip", Url = UpdateChecker.AssetUrlPrefix + "v1.25.9/dir.zip", Size = 1 });
+            mixed.Add(new AutoUpdater.Asset { Name = "", Url = UpdateChecker.AssetUrlPrefix + "v1.25.9/e.zip", Size = 1 });
+            mixed.Add(null);
+            mixed.Add(new AutoUpdater.Asset { Name = "QiDian-1.25.9-probe.zip",
+                Url = "http://127.0.0.1:8765/QiDian-1.25.9-probe.zip", Size = 1 });
+            var safe = UpdateChecker.SanitizeAssets(mixed);
+            Check(safe.Count == 2, "SanitizeAssets 只保留 Release 与回环探针两类", "保留数=" + safe.Count);
+            Check(safe.Count > 0 && safe[0].Url.StartsWith(UpdateChecker.AssetUrlPrefix, StringComparison.OrdinalIgnoreCase),
+                "SanitizeAssets 保留本仓库 Release 资产", "首项 URL 不符");
+            Check(safe.Count > 1 && safe[1].Url.StartsWith("http://127.0.0.1:", StringComparison.OrdinalIgnoreCase),
+                "SanitizeAssets 保留回环探针注入口", "回环项丢失");
+            bool noBad = true;
+            foreach (var a in safe)
+                if (a.Name.IndexOfAny(new[] { '/', '\\' }) >= 0 || a.Name.Length == 0) noBad = false;
+            Check(noBad, "SanitizeAssets 剔除路径分隔符与空名", "坏项残留");
+            Check(AutoUpdater.Pick(safe, "1.25.9") != null,
+                "SanitizeAssets 输出可直接被 Pick 命中（恢复态等价）", "恢复态清单不可用");
         }
 
         // ---------- 0.7 启动项快照（只读闭环，绝不真的还原） ----------

@@ -42,6 +42,7 @@ namespace QiDian
                 string x = @"<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Button'>
 <Setter Property='Background' Value='" + bg + @"'/><Setter Property='Foreground' Value='" + fg + @"'/>
 <Setter Property='FontSize' Value='13'/><Setter Property='Padding' Value='" + padding + @"'/><Setter Property='Cursor' Value='Hand'/>
+<Setter Property='FocusVisualStyle' Value='{x:Null}'/>
 <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
 <Border x:Name='bd' Background='{TemplateBinding Background}' CornerRadius='8' BorderBrush='" + bd + @"' BorderThickness='1' Padding='{TemplateBinding Padding}'>
 <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>
@@ -49,6 +50,7 @@ namespace QiDian
 <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='bd' Property='Opacity' Value='0.86'/></Trigger>
 <Trigger Property='IsPressed' Value='True'><Setter TargetName='bd' Property='Opacity' Value='0.66'/></Trigger>
 <Trigger Property='IsEnabled' Value='False'><Setter TargetName='bd' Property='Opacity' Value='0.4'/></Trigger>
+<Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='bd' Property='BorderBrush' Value='" + Hex(Theme.Accent) + @"'/><Setter TargetName='bd' Property='BorderThickness' Value='1.5'/></Trigger>
 </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>";
                 return (Style)XamlReader.Parse(x);
             });

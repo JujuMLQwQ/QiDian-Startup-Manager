@@ -114,6 +114,44 @@ namespace QiDian
             return d.TryGetValue(key, out v) && v != null ? Convert.ToString(v) : "";
         }
 
+        /// <summary>本仓库 Release 资产的下载前缀；从磁盘恢复清单时只认这个域，避免配置被改成任意 URL。</summary>
+        public static string AssetUrlPrefix
+        {
+            get { return "https://github.com/" + Repo + "/releases/download/"; }
+        }
+
+        /// <summary>
+        /// v1.25.9：资产清单进出 settings.json 的唯一关口（纯函数，可白盒断言）。
+        /// 从磁盘读回的清单只认本仓库 GitHub Release 的下载地址、名字不含路径分隔符，
+        /// 避免配置被改成任意 URL 后「立即更新」去下载别的东西；坏项直接跳过，不抛异常。
+        /// </summary>
+        public static List<AutoUpdater.Asset> SanitizeAssets(List<AutoUpdater.Asset> list)
+        {
+            var safe = new List<AutoUpdater.Asset>();
+            if (list == null) return safe;
+            foreach (var a in list)
+            {
+                if (a == null || string.IsNullOrEmpty(a.Name) || string.IsNullOrEmpty(a.Url)) continue;
+                if (a.Name.IndexOfAny(new[] { '/', '\\', '\t', '\r', '\n' }) >= 0) continue;
+                if (a.Url.IndexOfAny(new[] { '\t', '\r', '\n' }) >= 0) continue;
+                // 生产路径只认本仓库 Release 资产；回环地址是隔离回归探针的注入口
+                // （与 QIDIAN_EXE_OVERRIDE 同性质），不向任意远程主机开口。
+                bool allowed = a.Url.StartsWith(AssetUrlPrefix, StringComparison.OrdinalIgnoreCase)
+                    || IsLoopbackProbeUrl(a.Url);
+                if (!allowed) continue;
+                safe.Add(new AutoUpdater.Asset { Name = a.Name, Url = a.Url, Size = a.Size });
+            }
+            return safe;
+        }
+
+        static bool IsLoopbackProbeUrl(string url)
+        {
+            return url.StartsWith("http://127.0.0.1:", StringComparison.OrdinalIgnoreCase)
+                || url.StartsWith("https://127.0.0.1:", StringComparison.OrdinalIgnoreCase)
+                || url.StartsWith("http://localhost:", StringComparison.OrdinalIgnoreCase)
+                || url.StartsWith("https://localhost:", StringComparison.OrdinalIgnoreCase);
+        }
+
         /// <summary>按点分数字比较，1.10.0 &gt; 1.9.9；预发布后缀（-beta）只看主版本。</summary>
         public static int Compare(string a, string b)
         {
