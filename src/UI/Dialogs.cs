@@ -107,7 +107,7 @@ namespace QiDian
             public bool Result;
             Border _root;
 
-            public Dlg(Window owner, string title, double w, double h, bool footer)
+            public Dlg(Window owner, string title, double w, double h, bool footer, bool draggable = true)
             {
                 W = new Window();
                 W.WindowStyle = WindowStyle.None;
@@ -145,7 +145,9 @@ namespace QiDian
                 x.VerticalAlignment = VerticalAlignment.Center;
                 x.Padding = new Thickness(8, 2, 8, 2);
                 head.Children.Add(x);
-                head.MouseLeftButtonDown += (s, e) => { if (e.ButtonState == MouseButtonState.Pressed) { try { W.DragMove(); } catch { } } };
+                // v1.26.1：关闭询问窗不允许拖动（draggable: false），避免它在任务栏/桌面上被误拖走。
+                if (draggable)
+                    head.MouseLeftButtonDown += (s, e) => { if (e.ButtonState == MouseButtonState.Pressed) { try { W.DragMove(); } catch { } } };
                 Grid.SetRow(head, 0);
                 g.Children.Add(head);
 
@@ -245,6 +247,70 @@ namespace QiDian
             var no = Btn(I18n.T("取消"), () => { d.Result = false; d.W.Close(); }, 1);
             d.Bar.Children.Add(no); d.Bar.Children.Add(ok);
             return d.Show();
+        }
+
+        /// <summary>v1.26.1 关闭询问窗的三态选择结果；Cancelled 表示点 ✕ 或「取消」，既不退出也不隐藏。</summary>
+        public sealed class CloseChoice
+        {
+            public bool Cancelled;
+            public bool KeepTray;
+            public bool Remember;
+        }
+
+        /// <summary>
+        /// 关闭主窗口时询问：彻底退出 / 保留托盘 / 取消，可勾选「记住我的选择」。
+        /// 必须传 owner（Dlg 只在 owner != null 时设 ShowInTaskbar=false），否则任务栏会多出一个窗口任务。
+        /// 该窗口不挂 DragMove，且沿用 Dlg 的无边框、禁止缩放骨架。
+        /// </summary>
+        public static CloseChoice AskClose(Window owner)
+        {
+            var choice = new CloseChoice();
+            var d = new Dlg(owner, I18n.T("关闭启点"), 500, 250, true, false);
+            d.Body.Children.Add(Lbl(I18n.T("彻底退出，还是保留托盘后台运行？"), 12.5, Theme.TextSub, false));
+            d.Body.Children.Add(new Border { Height = 12 });
+            var remember = new CheckBox();
+            remember.Content = I18n.T("记住我的选择，不再每次询问");
+            remember.Foreground = Theme.TextSub;
+            remember.FontFamily = Theme.FontUI;
+            remember.FontSize = 11.5;
+            remember.VerticalContentAlignment = VerticalAlignment.Center;
+            remember.Margin = new Thickness(2, 2, 0, 0);
+            d.Add(remember);
+
+            var quit = Btn(I18n.T("彻底退出"), () =>
+            {
+                choice.KeepTray = false;
+                choice.Remember = remember.IsChecked == true;
+                d.Result = true;
+                d.W.Close();
+            }, 0);
+            var tray = Btn(I18n.T("保留托盘"), () =>
+            {
+                choice.KeepTray = true;
+                choice.Remember = remember.IsChecked == true;
+                d.Result = true;
+                d.W.Close();
+            }, 1);
+            var cancel = Btn(I18n.T("取消"), () =>
+            {
+                choice.Cancelled = true;
+                d.Result = false;
+                d.W.Close();
+            }, 1);
+            d.Bar.Children.Add(cancel);
+            d.Bar.Children.Add(tray);
+            d.Bar.Children.Add(quit);
+
+            // ✕ 走 Dlg 骨架里的 W.DialogResult = false; W.Close();，Result 仍是 false：
+            // 与「取消」同样映射成 Cancelled=true，两套状态在这里收敛为一套。
+            bool confirmed = d.Show();
+            if (!confirmed)
+            {
+                choice.Cancelled = true;
+                choice.KeepTray = false;
+                choice.Remember = false;
+            }
+            return choice;
         }
 
         /// <summary>
@@ -755,8 +821,7 @@ namespace QiDian
             d.Section("行为");
             var tScan = MakeToggle("启动时自动扫描", null, st.AutoScanOnStart, null);
             var tConfirm = MakeToggle("删除前确认", null, st.ConfirmDelete, null);
-            var tClose = MakeToggle("关闭窗口时最小化到托盘", "启点继续在后台运行", st.CloseToTray, null);
-            d.Add(tScan.UI); d.Add(tConfirm.UI); d.Add(tClose.UI);
+            d.Add(tScan.UI); d.Add(tConfirm.UI);
 
             d.Section("第四类起点 · 起点托管");
             var tSelf = MakeToggle("开机自动拉起托管项", "把启点自身注册为系统启动项，登录后由它按延迟顺序启动托管程序", HostedSource.IsSelfRegistered(), null);
@@ -784,7 +849,6 @@ namespace QiDian
                 st.Dark = tDark.Value;
                 st.AutoScanOnStart = tScan.Value;
                 st.ConfirmDelete = tConfirm.Value;
-                st.CloseToTray = tClose.Value;
                 st.Save();
                 Theme.Apply(st.Dark);
                 bool now = HostedSource.IsSelfRegistered();
@@ -835,10 +899,9 @@ namespace QiDian
             d.Section(I18n.T("行为"));
             var tScan = MakeToggle(I18n.T("启动时自动扫描"), null, st.AutoScanOnStart, null);
             var tConfirm = MakeToggle(I18n.T("删除前确认"), null, st.ConfirmDelete, null);
-            var tClose = MakeToggle(I18n.T("关闭窗口时最小化到托盘"), I18n.T("启点继续在后台运行，托管不中断"), st.CloseToTray, null);
             var tMin = MakeToggle(I18n.T("最小化时隐藏到托盘"), I18n.T("双击托盘图标恢复窗口"), st.MinimizeToTray, null);
             var tAnim = MakeToggle(I18n.T("界面动画"), I18n.T("列表进场、主题过渡与数字滚动，老机器可以关掉"), st.Animate, null);
-            d.Add(tScan.UI); d.Add(tConfirm.UI); d.Add(tClose.UI); d.Add(tMin.UI); d.Add(tAnim.UI);
+            d.Add(tScan.UI); d.Add(tConfirm.UI); d.Add(tMin.UI); d.Add(tAnim.UI);
 
             d.Section(I18n.T("开机自启"));
             var tSelfStart = MakeToggle(I18n.T("开机自动启动启点"), I18n.T("登录后静默驻留托盘，托管项按时拉起"), SelfStart.IsEnabled(), null);
@@ -871,7 +934,6 @@ namespace QiDian
                 st.Dark = tDark.Value;
                 st.AutoScanOnStart = tScan.Value;
                 st.ConfirmDelete = tConfirm.Value;
-                st.CloseToTray = tClose.Value;
                 st.MinimizeToTray = tMin.Value;
                 st.Animate = tAnim.Value;
                 st.Language = picked;

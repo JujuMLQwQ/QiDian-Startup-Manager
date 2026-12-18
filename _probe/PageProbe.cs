@@ -12,6 +12,8 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using System.Windows.Documents;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.ComponentModel;
 using Microsoft.Win32;
 
 namespace QiDian
@@ -29,16 +31,32 @@ namespace QiDian
         [STAThread]
         public static void Main(string[] args)
         {
+            // v1.26.1：七语文案判据要吃 labels/status 原串；控制台默认 CP936 会把韩文/俄文/德文变音符号写成 ?，
+            // 统一切 UTF-8（无 BOM），对账脚本 utf-8 -> gbk 回退读法不变。
+            try { Console.OutputEncoding = new UTF8Encoding(false); } catch { }
             _out = args.Length > 0 ? args[0] : ".";
             try { Directory.CreateDirectory(_out); } catch { }
             AppPaths.Init();
             // v1.26.0 三个专项是独立入口（不走 App.Main），在这里按 App.Main 的顺序补一次启动结论对账：
             // 必须在 _stBak 备份与 _shell.Init() 之前；QIDIAN_SKIP_RECONCILE 供 S1X 等隔离专项显式关闭。
-            if (args.Length > 3 && (args[3] == "updgate" || args[3] == "updflow" || args[3] == "updnotes"))
+            // v1.26.1 两个新专项（closeask / updint）同走 UpdGuard("V1261")：
+            // 否则 Other.exe 负控不会命中 Exit(9)，护栏等于没验。
+            if (args.Length > 3 && (args[3] == "updgate" || args[3] == "updflow" || args[3] == "updnotes"
+                || args[3] == "closeask" || args[3] == "updint"))
             {
-                if (!UpdGuard("UPDGATE"))
+                if (!UpdGuard("V1261"))
                 {
-                    Console.WriteLine("UPDGATESUM scen=" + (args.Length > 4 ? args[4] : "-") + " guard=1 checks=0");
+                    string gscen = args.Length > 4 ? args[4] : "-";
+                    Console.WriteLine("UPDGATESUM scen=" + gscen + " guard=1 checks=0");
+                    // 新专项的 driver 对负控各自要求对应 SUM 行 checks=0；
+                    // 这里补齐 guard 行，保留既有 UPDGATESUM / 两行 GUARD FAIL / Exit(9)。
+                    if (args[3] == "closeask")
+                        Console.WriteLine("CLOSEASKSUM scen=" + gscen + " lang=- fail=0 checks=0"
+                            + " taskbar_new=0 draggable=0 owner=0 noresize=0 no_border=0"
+                            + " action=- remembered=0 cancelled=0");
+                    if (args[3] == "updint")
+                        Console.WriteLine("UPDINTSUM lang=- fail=0 checks=0 options= labels= selected="
+                            + " timer4320_ok=0 due= status=");
                     Environment.Exit(9);
                 }
                 try
@@ -201,6 +219,27 @@ namespace QiDian
                 ua.Interval = TimeSpan.FromMilliseconds(250);
                 ua.Tick += (s, e) => { ua.Stop(); UpdAssetsStart(app, mode); };
                 ua.Start();
+                app.Run();
+                Console.WriteLine("EXIT");
+                return;
+            }
+
+            // v1.26.1 ①②：关闭询问窗 / 六档检查间隔两个新专项
+            if (args.Length > 3 && args[3] == "closeask")
+            {
+                string scen = args.Length > 4 ? args[4] : "ask";
+                var ca = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+                ca.Tick += (s, e) => { ca.Stop(); CloseAskStart(app, scen); };
+                ca.Start();
+                app.Run();
+                Console.WriteLine("EXIT");
+                return;
+            }
+            if (args.Length > 3 && args[3] == "updint")
+            {
+                var ui = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+                ui.Tick += (s, e) => { ui.Stop(); UpdIntStart(app); };
+                ui.Start();
                 app.Run();
                 Console.WriteLine("EXIT");
                 return;
@@ -1969,7 +2008,10 @@ namespace QiDian
                 var root = _win.Content as DependencyObject;
                 if (root == null) return;
                 _clipBad = 0;
-                int bad = 0, seen = 0;
+                // v1.26.1：TRUNC（TextTrimming != None 且外部超长文本，产品有意用省略号显示）
+                // 与 CLIP/CLIPH（trim=None 的真裁切）严格分离。前者只计数并单列 TRUNC=<n>，
+                // 不进 clipped / _clipBad，避免把环境新增的超长启动项命令判成 UI 裁切假红。
+                int bad = 0, seen = 0, trunc = 0;
                 var stack = new Stack<DependencyObject>();
                 stack.Push(root);
                 while (stack.Count > 0)
@@ -1988,23 +2030,26 @@ namespace QiDian
                         bool clipW = noWrap && tb.TextTrimming == TextTrimming.None && natural.Width > have + tol;
                         double needH = noWrap ? natural.Height : MakeFt(tb, have).Height;
                         bool clipH = needH > tb.ActualHeight + 3;
-                        if (truncW || clipW || clipH)
-                        {
-                            bad++;
-                            string kind = truncW ? "TRUNC" : (clipW ? "CLIP" : "CLIPH");
-                            if (bad <= 14)
-                                Console.WriteLine("  " + kind + " " + tag + " name=" + tb.Name + " need=" + (int)natural.Width + "/" + (int)needH +
-                                    " have=" + (int)have + "/" + (int)tb.ActualHeight +
-                                    " wrap=" + tb.TextWrapping + " trim=" + tb.TextTrimming +
-                                    " par=" + (tb.Parent == null ? "null" : tb.Parent.GetType().Name) +
-                                    " text=" + tb.Text.Replace("\n", " "));
-                        }
+                        // 打印体共用，只按 kind 区分：TRUNC 是省略号显示（环境数据），
+                        // CLIP/CLIPH 才是真裁切（要判红）。严格特征豁免，不许一刀切。
+                        // truncW 与 clipW 互斥（trim != None / == None）；clipH 可叠加，
+                        // 此时以真裁切为准，不计入 TRUNC。
+                        string kind = null;
+                        int idx = 0;
+                        if (truncW && !clipW && !clipH) { trunc++; kind = "TRUNC"; idx = trunc; }
+                        if (clipW || clipH) { bad++; kind = clipW ? "CLIP" : "CLIPH"; idx = bad; }
+                        if (kind != null && idx <= 14)
+                            Console.WriteLine("  " + kind + " " + tag + " name=" + tb.Name + " need=" + (int)natural.Width + "/" + (int)needH +
+                                " have=" + (int)have + "/" + (int)tb.ActualHeight +
+                                " wrap=" + tb.TextWrapping + " trim=" + tb.TextTrimming +
+                                " par=" + (tb.Parent == null ? "null" : tb.Parent.GetType().Name) +
+                                " text=" + tb.Text.Replace("\n", " "));
                     }
                     int n = VisualTreeHelper.GetChildrenCount(d);
                     for (int i = 0; i < n; i++) stack.Push(VisualTreeHelper.GetChild(d, i));
                 }
                 _clipBad = bad;
-                Console.WriteLine("  CLIPSUM " + tag + " checked=" + seen + " clipped=" + bad);
+                Console.WriteLine("  CLIPSUM " + tag + " checked=" + seen + " clipped=" + bad + " TRUNC=" + trunc);
             }
             catch (Exception ex) { Console.WriteLine("  CLIPFAIL " + tag + " :: " + ex.Message); }
         }
@@ -2564,7 +2609,7 @@ namespace QiDian
         }
 
         // ============ v1.25.9 ①② 恢复态资产 + 焦点框专项（updassets [deliver]） ============
-        const string UaVer = "1.26.1";
+        const string UaVer = "1.26.2";
         static int _uaPass, _uaFail, _uaTicks, _uaMaxPct;
         static bool _uaDeliver, _uaSawDownloading, _uaSawReady, _uaDone, _uaSawChecking;
         static readonly List<string> _uaPhases = new List<string>();
@@ -2698,10 +2743,10 @@ namespace QiDian
             string exe = AppPaths.ExePath.Replace('\\', '/');
             string data = AppPaths.DataDir.Replace('\\', '/');
             Console.WriteLine("ISO exe=" + exe + " data=" + data);
-            bool guard = exe.StartsWith("H:/Core/_out/qd1260/iso", StringComparison.OrdinalIgnoreCase)
+            bool guard = exe.StartsWith("H:/Core/_out/qd1261/iso", StringComparison.OrdinalIgnoreCase)
                 && exe.IndexOf("Stftware", StringComparison.OrdinalIgnoreCase) < 0
                 && string.Equals(Path.GetFileName(exe), "QDTarget.exe", StringComparison.OrdinalIgnoreCase);
-            if (!guard) { Console.WriteLine("UPDASSETS GUARD FAIL " + exe); Environment.Exit(9); return; }
+            if (!guard) { Console.WriteLine("V1261 GUARD FAIL " + exe); Console.WriteLine("UPDASSETS GUARD FAIL " + exe); Environment.Exit(9); return; }
 
             var upd = UaField("_upd") as UpdateChecker.Result;
             var assets = upd == null ? new List<AutoUpdater.Asset>() : upd.Assets;
@@ -2962,14 +3007,19 @@ namespace QiDian
                 + (string.IsNullOrEmpty(detail) ? "" : " :: " + detail));
         }
 
-        /// <summary>三个专项共用隔离护栏：exe 必须落在 _out/qd1260/iso_ 下且名为 QDTarget.exe。</summary>
+        /// <summary>共用隔离护栏：exe 必须落在 _out/qd1261/iso_ 下且名为 QDTarget.exe，且不在真机目录。</summary>
         static bool UpdGuard(string prefix)
         {
             string exe = AppPaths.ExePath.Replace('\\', '/');
-            bool ok = exe.StartsWith("H:/Core/_out/qd1260/iso_", StringComparison.OrdinalIgnoreCase)
+            bool ok = exe.StartsWith("H:/Core/_out/qd1261/iso_", StringComparison.OrdinalIgnoreCase)
                 && exe.IndexOf("Stftware", StringComparison.OrdinalIgnoreCase) < 0
                 && string.Equals(Path.GetFileName(exe), "QDTarget.exe", StringComparison.OrdinalIgnoreCase);
-            if (!ok) Console.WriteLine((prefix ?? "UPDGATE") + " GUARD FAIL exe=" + exe);
+            // 两种标记都打：V1261 是本轮口径，UPDGATE 是历史回归脚本的负控标记。
+            if (!ok)
+            {
+                Console.WriteLine((prefix ?? "UPDGATE") + " GUARD FAIL exe=" + exe);
+                Console.WriteLine("UPDGATE GUARD FAIL exe=" + exe);
+            }
             return ok;
         }
 
@@ -3027,7 +3077,7 @@ namespace QiDian
             var badge = _win.FindName("UpdBadgeText") as TextBlock;
             var f0 = UpdFileState();
 
-            Gk(UpdGuard("UPDGATE"), "G-01 隔离护栏", exe);
+            Gk(UpdGuard("V1261"), "G-01 隔离护栏", exe);
             Gk(upd == null || (upd.Latest ?? "") == diskLatest, "G-02 恢复态与磁盘同源",
                 "upd=" + (upd == null ? "null" : upd.Latest) + " disk=" + diskLatest);
             Gk(snap0.Phase == _shell.CaptureUpdate().Phase, "G-03 启动稳定态", _gatePhase0);
@@ -3143,7 +3193,7 @@ namespace QiDian
             var s0 = UpdateStateHub.Current;
             _flPhase0 = s0.Phase.ToString();
             var get = _win.FindName("BtnUpdateGet") as Button;
-            Fk(UpdGuard("UPDGATE"), "F-01 隔离护栏", exe);
+            Fk(UpdGuard("V1261"), "F-01 隔离护栏", exe);
             Fk(s0.Phase == UpdatePhase.Newer && s0.CanGet, "F-02 夹具为可升级态", s0.Phase.ToString());
             Fk(get != null && get.Visibility == Visibility.Visible && get.IsEnabled,
                 "F-03 主 CTA 可见可点", get == null ? "null" : get.Visibility + "/" + get.IsEnabled);
@@ -3234,10 +3284,15 @@ namespace QiDian
             Console.WriteLine("STAGE_TABLE_INJECT=1");
             var tableStages = new List<string>();
             var tablePrimary = new List<string>();
+            // F-24 阶段表注入的 upd 必须真的带 Release 结论：UpdateState.Derive 的
+            // newer = CanUpgrade(upd, App.Version) 只认「检查成功 + Latest 严格高于自身版本」。
+            // 本轮 App.Version = 1.26.1，故 Latest 用 QA 假新版本 1.26.2（同 _lib.sh 的 UP）；
+            // 否则 ReleaseTitle/ReleaseNotes 被置空、ShowRelease=false，9 字段逐语假红。
+            // Title/Notes 的期望值统一走 UpdateChecker.SanitizeRelease，不改 UpdateState.cs / Derive。
             var probeRes = new UpdateChecker.Result
             {
-                Ok = true, Latest = "1.26.1", Newer = true,
-                Title = "v1.26.1", Notes = "QA release notes"
+                Ok = true, Latest = "1.26.2", Newer = true,
+                Title = "v1.26.2", Notes = "QA release notes"
             };
             var probeRel = UpdateChecker.SanitizeRelease(probeRes.Title, probeRes.Notes);
             for (int stg = 1; stg <= 5; stg++)
@@ -3399,6 +3454,528 @@ namespace QiDian
             try { _win.Close(); } catch { }
             try { app.Shutdown(); } catch { }
             Environment.Exit(_notesFail == 0 ? 0 : 1);
+        }
+
+        // ==================== v1.26.1 专项：closeask / updint ====================
+        // SUM 契约：CLOSEASKSUM scen= lang= fail= checks= taskbar_new= draggable= owner=
+        //           noresize= no_border= action= remembered= cancelled=
+        //           UPDINTSUM lang= fail= checks= options= labels= selected=
+        //           timer4320_ok= due= status=
+        static int _caFail, _caChecks, _caTaskbarNew, _caDraggable, _caOwner, _caNoResize, _caNoBorder;
+        static int _caRemembered, _caCancelled, _caDlgCount;
+        static string _caAction = "-";
+        static Window _caDlg;
+        static bool _caFallbackOk;
+        static int _uiFail, _uiChecks, _uiTimer4320;
+        static string _uiOptions = "-", _uiLabels = "-", _uiSelected = "-", _uiDue = "-", _uiStatus = "-";
+
+        static void Ck(bool ok, string id, string detail)
+        {
+            _caChecks++;
+            if (!ok) _caFail++;
+            Console.WriteLine("  " + (ok ? "PASS " : "FAIL ") + id
+                + (string.IsNullOrEmpty(detail) ? "" : " :: " + detail));
+        }
+
+        static void Ik(bool ok, string id, string detail)
+        {
+            _uiChecks++;
+            if (!ok) _uiFail++;
+            Console.WriteLine("  " + (ok ? "PASS " : "FAIL ") + id
+                + (string.IsNullOrEmpty(detail) ? "" : " :: " + detail));
+        }
+
+        // ---- 真实枚举顶层窗口：可见、无 owner、非 WS_EX_TOOLWINDOW、有标题 = 任务栏窗口集合 ----
+        delegate bool CaEnumProc(IntPtr h, IntPtr p);
+        [DllImport("user32.dll")] static extern bool EnumWindows(CaEnumProc cb, IntPtr p);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+        [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint c);
+        [DllImport("user32.dll")] static extern int GetWindowTextLength(IntPtr h);
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+
+        static List<IntPtr> TaskbarWindows()
+        {
+            var list = new List<IntPtr>();
+            try
+            {
+                EnumWindows(delegate (IntPtr h, IntPtr p)
+                {
+                    if (!IsWindowVisible(h)) return true;
+                    int ex = GetWindowLong(h, -20);                 // GWL_EXSTYLE
+                    if ((ex & 0x80) != 0) return true;              // WS_EX_TOOLWINDOW
+                    if (GetWindow(h, 4) != IntPtr.Zero) return true; // GW_OWNER
+                    if (GetWindowTextLength(h) <= 0) return true;
+                    list.Add(h);
+                    return true;
+                }, IntPtr.Zero);
+            }
+            catch { }
+            return list;
+        }
+
+        /// <summary>只数本进程新出现的任务栏窗口：桌面上其它程序的窗口出现/消失不算本轮回归。</summary>
+        static int TaskbarNew(List<IntPtr> before, List<IntPtr> after)
+        {
+            int n = 0;
+            uint me = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
+            foreach (IntPtr h in after)
+            {
+                if (before.Contains(h)) continue;
+                uint pid;
+                GetWindowThreadProcessId(h, out pid);
+                if (pid == me) n++;
+            }
+            return n;
+        }
+
+        static Window AskDlg()
+        {
+            try
+            {
+                int n = 0;
+                foreach (Window w in Application.Current.Windows)
+                {
+                    if (ReferenceEquals(w, _win) || !w.IsVisible) continue;
+                    n++;
+                    if (_caDlg == null) _caDlg = w;
+                }
+                _caDlgCount = Math.Max(_caDlgCount, n);
+                return _caDlg;
+            }
+            catch { return null; }
+        }
+
+        static List<string> DlgTexts(Window dlg)
+        {
+            var l = new List<string>();
+            if (dlg == null) return l;
+            foreach (var tb in All<TextBlock>(dlg)) if (!string.IsNullOrEmpty(tb.Text)) l.Add(tb.Text);
+            foreach (var b in All<Button>(dlg)) { string s = b.Content as string; if (!string.IsNullOrEmpty(s)) l.Add(s); }
+            foreach (var cb in All<CheckBox>(dlg)) { string s = cb.Content as string; if (!string.IsNullOrEmpty(s)) l.Add(s); }
+            return l;
+        }
+
+        static int DlgMissingTexts(Window dlg)
+        {
+            var texts = DlgTexts(dlg);
+            string[] want = {
+                I18n.T("关闭启点"), I18n.T("彻底退出，还是保留托盘后台运行？"),
+                I18n.T("彻底退出"), I18n.T("保留托盘"), I18n.T("取消"),
+                I18n.T("记住我的选择，不再每次询问") };
+            int miss = 0;
+            foreach (string w in want)
+                if (!texts.Contains(w)) { miss++; Console.WriteLine("  CLOSEASK-MISSING " + w); }
+            return miss;
+        }
+
+        static int HanLeaks(IEnumerable<string> texts)
+        {
+            if (I18n.Lang == "zh-CN" || I18n.Lang == "zh-TW" || I18n.Lang == "ja-JP") return 0;
+            int bad = 0;
+            foreach (string s in texts)
+            {
+                foreach (char c in s)
+                    if (c >= 0x4E00 && c <= 0x9FFF) { bad++; Console.WriteLine("  CJKLEAK " + s); break; }
+            }
+            return bad;
+        }
+
+        /// <summary>弹窗内文字用 Display 排版量自然宽高，逐项断言不裁不穿。</summary>
+        static int DlgClip(Window dlg)
+        {
+            int bad = 0;
+            var list = new List<FrameworkElement>();
+            foreach (var tb in All<TextBlock>(dlg)) list.Add(tb);
+            foreach (var b in All<Button>(dlg)) list.Add(b);
+            foreach (var cb in All<CheckBox>(dlg)) list.Add(cb);
+            foreach (var fe in list)
+            {
+                if (fe.Visibility != Visibility.Visible || fe.ActualWidth < 10 || fe.ActualHeight < 8) continue;
+                string text = null;
+                var tb = fe as TextBlock;
+                if (tb != null) text = tb.Text;
+                else { var cc = fe as ContentControl; if (cc != null) text = cc.Content as string; }
+                if (string.IsNullOrEmpty(text)) continue;
+                double padL = 0, padR = 0;
+                var ctl = fe as Control;
+                if (ctl != null) { padL = ctl.Padding.Left; padR = ctl.Padding.Right; }
+                FontFamily ff = Theme.FontUI;
+                FontStyle fs = FontStyles.Normal;
+                FontWeight fwg = FontWeights.Normal;
+                FontStretch fst = FontStretches.Normal;
+                double fsz = 12.5;
+                if (tb != null)
+                { ff = tb.FontFamily; fs = tb.FontStyle; fwg = tb.FontWeight; fst = tb.FontStretch; fsz = tb.FontSize; }
+                else if (ctl != null)
+                { ff = ctl.FontFamily; fs = ctl.FontStyle; fwg = ctl.FontWeight; fst = ctl.FontStretch; fsz = ctl.FontSize; }
+                double have = Math.Max(1, fe.ActualWidth - padL - padR);
+                var tf = new Typeface(ff, fs, fwg, fst);
+                double dpi = VisualTreeHelper.GetDpi(fe).PixelsPerDip;
+                var ft = new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                    tf, fsz, Brushes.Black, dpi);
+                var fw = new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                    tf, fsz, Brushes.Black, dpi) { MaxTextWidth = have };
+                double tol = Math.Max(3.0, have * 0.03);
+                bool wraps = tb != null && tb.TextWrapping == TextWrapping.Wrap;
+                if ((!wraps && ft.Width > have + tol) || fw.Height > fe.ActualHeight + 4)
+                {
+                    bad++;
+                    Console.WriteLine("  DLGCLIP text=" + text + " need=" + (int)ft.Width + "/" + (int)fw.Height
+                        + " have=" + (int)have + "/" + (int)fe.ActualHeight);
+                }
+            }
+            return bad;
+        }
+
+        static Grid FindHeadGrid(Window dlg)
+        {
+            foreach (var g in All<Grid>(dlg))
+                foreach (var b in All<Button>(g))
+                    if (string.Equals(b.Content as string, "✕", StringComparison.Ordinal)) return g;
+            return null;
+        }
+
+        static bool ClickDlg(string label)
+        {
+            if (_caDlg == null) return false;
+            foreach (var b in All<Button>(_caDlg))
+                if (string.Equals(b.Content as string, label, StringComparison.Ordinal))
+                { b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); return true; }
+            return false;
+        }
+
+        static bool SetRemember(bool on)
+        {
+            if (_caDlg == null) return false;
+            foreach (var cb in All<CheckBox>(_caDlg)) { cb.IsChecked = on; return true; }
+            return false;
+        }
+
+        static CancelEventArgs InvokeClosing()
+        {
+            var m = typeof(App).GetMethod("OnClosing", BindingFlags.NonPublic | BindingFlags.Static);
+            var ev = new CancelEventArgs();
+            if (m != null) m.Invoke(null, new object[] { _win, ev });
+            return ev;
+        }
+
+        static bool Quitting()
+        {
+            var f = typeof(App).GetField("_quitting", BindingFlags.NonPublic | BindingFlags.Static);
+            return f != null && (bool)f.GetValue(null);
+        }
+
+        static void SetQuitting(bool v)
+        {
+            var f = typeof(App).GetField("_quitting", BindingFlags.NonPublic | BindingFlags.Static);
+            if (f != null) f.SetValue(null, v);
+        }
+
+        static void SetAppTray(TrayHost t)
+        {
+            var p = typeof(App).GetProperty("Tray", BindingFlags.Public | BindingFlags.Static);
+            if (p != null) p.SetValue(null, t, null);
+        }
+
+        /// <summary>探针不走 App.Main，需要补齐 App._win：OnClosing 的 AskClose(_win) 与 _win.Hide() 都依赖它。</summary>
+        static void SetAppWin()
+        {
+            var f = typeof(App).GetField("_win", BindingFlags.NonPublic | BindingFlags.Static);
+            if (f != null) f.SetValue(null, _win);
+        }
+
+        static void CloseAskStart(Application app, string scen)
+        {
+            _shell.ShowPage(1);
+            // v1.26.1 工装修复：Grab("closeask") 必须等 splash 收起、主窗口布局稳定后再抓。
+            // 原先 300ms 处直接 Grab 时 splash 仍在（page_closeask.png 抓到的是闪屏），
+            // TextBlock.ActualWidth 还是布局中间值，导致 de-DE/en-US/ru-RU 侧栏「设置」
+            // 译文稳定报 CLIP 假红（checked 在 35/80/81 间跳变）。同页面的 updint 七语
+            // 用二次 250ms 延迟后 checked=161 clipped=0，故此处与 UpdIntStart 同构。
+            // 只改抓取时机，不改产品源码、不改 ScanClipped 判据。
+            var t0 = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            t0.Tick += (s, e) => { t0.Stop(); CloseAskMain(app, scen); };
+            t0.Start();
+        }
+
+        static void CloseAskMain(Application app, string scen)
+        {
+            try { _shell.SetStatus(""); } catch { }
+            Grab("closeask");   // CLIPSUM / ALIGNSUM / LANGSUM + SHOT，七语文案判据吃这几行
+            SetAppWin();
+            var before = TaskbarWindows();
+            int act = scen == "exit" ? 1 : scen == "tray" ? 2 : 0;
+            Settings.Current.CloseAction = act;
+            Settings.Current.CloseToTray = act == 2;
+            if (scen == "remember_tray" || scen == "tray") SetAppTray(Tray());
+            else SetAppTray(null);
+
+            // act==2 且 Tray==null 必须兜底退出：先单独验一次，再把状态复位给主决策。
+            if (scen == "tray")
+            {
+                SetAppTray(null);
+                var evF = InvokeClosing();
+                _caFallbackOk = Quitting() && !evF.Cancel && _win.IsVisible;
+                Ck(_caFallbackOk, "C-01 无托盘时兜底彻底退出", "quitting=" + Quitting() + " cancel=" + evF.Cancel);
+                SetQuitting(false);
+                SetAppTray(Tray());
+            }
+
+            if (act == 0)
+            {
+                var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+                t.Tick += (s, e) => { t.Stop(); CloseAskInteract(app, scen, before); };
+                t.Start();
+            }
+            Console.WriteLine("  CA-PRE scen=" + scen + " act=" + Settings.Current.CloseAction
+                + " quitting=" + Quitting() + " tray=" + (App.Tray != null));
+            var ev = InvokeClosing();
+            CloseAskFinish(app, scen, before, ev);
+        }
+
+        static void CloseAskInteract(Application app, string scen, List<IntPtr> before)
+        {
+            var dlg = AskDlg();
+            Ck(dlg != null, "C-02 询问窗出现", "scen=" + scen + " lang=" + I18n.Lang);
+            if (dlg == null) return;
+
+            _caTaskbarNew = TaskbarNew(before, TaskbarWindows());
+            Ck(_caTaskbarNew == 0, "C-03 任务栏不新增窗口", "taskbar_new=" + _caTaskbarNew);
+            _caOwner = dlg.Owner == _win && !dlg.ShowInTaskbar ? 1 : 0;
+            Ck(_caOwner == 1, "C-04 owner=主窗口且 ShowInTaskbar=false",
+                "owner=" + (dlg.Owner == null ? "null" : "main") + " taskbar=" + dlg.ShowInTaskbar);
+            _caNoResize = dlg.ResizeMode == ResizeMode.NoResize ? 1 : 0;
+            Ck(_caNoResize == 1, "C-05 禁止缩放", dlg.ResizeMode.ToString());
+            _caNoBorder = dlg.WindowStyle == WindowStyle.None ? 1 : 0;
+            Ck(_caNoBorder == 1, "C-06 无边框", dlg.WindowStyle.ToString());
+
+            // 合成一次头部按下：draggable:false ⇒ 没有 DragMove 绑定 ⇒ 窗口位置逐字不变
+            var head = FindHeadGrid(dlg);
+            double l0 = dlg.Left, t0 = dlg.Top;
+            if (head != null)
+            {
+                try
+                {
+                    var me = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+                    { RoutedEvent = UIElement.MouseLeftButtonDownEvent };
+                    head.RaiseEvent(me);
+                }
+                catch { }
+            }
+            _caDraggable = Math.Abs(dlg.Left - l0) > 0.5 || Math.Abs(dlg.Top - t0) > 0.5 ? 1 : 0;
+            Ck(head != null && _caDraggable == 0, "C-07 头部不可拖动", "head=" + (head != null) + " moved=" + _caDraggable);
+
+            Ck(DlgMissingTexts(dlg) == 0, "C-08 标题/正文/两按钮/勾选/取消七语齐全", "lang=" + I18n.Lang);
+            Ck(HanLeaks(DlgTexts(dlg)) == 0, "C-09 非中文语种无汉字泄漏", "lang=" + I18n.Lang);
+            Ck(DlgClip(dlg) == 0, "C-10 弹窗文案 clipped=0", "lang=" + I18n.Lang);
+            Ck(All<Button>(dlg).Count == 4 && All<CheckBox>(dlg).Count == 1,
+                "C-11 两主按钮 + 取消 + ✕ 与记住勾选", "buttons=" + All<Button>(dlg).Count);
+
+            bool clicked;
+            if (scen == "remember_exit" || scen == "remember_tray")
+            {
+                bool chk = SetRemember(true);
+                Ck(chk, "C-12 记住勾选可点", "checked=" + chk);
+                clicked = ClickDlg(I18n.T(scen == "remember_exit" ? "彻底退出" : "保留托盘"));
+            }
+            else if (scen == "cancel") clicked = ClickDlg(I18n.T("取消"));
+            else clicked = ClickDlg("✕");
+            Ck(clicked, "C-13 场景按钮命中", "scen=" + scen);
+            if (!clicked) { try { dlg.Close(); } catch { } }
+        }
+
+        static void CloseAskFinish(Application app, string scen, List<IntPtr> before, CancelEventArgs ev)
+        {
+            if (_caDlg != null)
+            {
+                int afterNew = TaskbarNew(before, TaskbarWindows());
+                Ck(afterNew == 0, "C-14 弹窗关闭后任务栏无残留", "taskbar_new=" + afterNew);
+                Ck(!_caDlg.IsVisible, "C-15 询问窗已关闭", "visible=" + _caDlg.IsVisible);
+            }
+            else
+            {
+                _caTaskbarNew = TaskbarNew(before, TaskbarWindows());
+                _caOwner = 1; _caNoResize = 1; _caNoBorder = 1; _caDraggable = 0;
+                Ck(_caDlgCount == 0 && _caTaskbarNew == 0,
+                    "C-16 三态设置不弹窗也不新增任务栏窗口", "dlg=" + _caDlgCount + " new=" + _caTaskbarNew);
+                // exit / tray / 二次启动（ask_again_*）不弹窗场景的明确标记：
+                // closeask_driver.py 的 stage2 判据要求日志里真的有「询问窗数量=0 / DLG_COUNT=0」断言，
+                // 不能只靠 owner/noresize/no_border 平凡成立推断。
+                Ck(_caDlgCount == 0, "C-16b 询问窗数量=0",
+                    "DLG_COUNT=" + _caDlgCount + " scen=" + scen);
+            }
+
+            bool quitting = Quitting();
+            bool hidden = !_win.IsVisible;
+            _caAction = quitting ? "exit" : hidden ? "tray" : "cancel";
+            string want = (scen == "exit" || scen == "remember_exit") ? "exit"
+                : (scen == "tray" || scen == "remember_tray") ? "tray" : "cancel";
+            Ck(_caAction == want, "C-17 三态决策", "scen=" + scen + " action=" + _caAction + " quit=" + quitting + " hidden=" + hidden);
+            _caRemembered = scen == "remember_exit" || scen == "remember_tray" ? 1 : 0;
+            _caCancelled = want == "cancel" ? 1 : 0;
+
+            if (_caRemembered == 1)
+            {
+                int diskAct = -1;
+                bool diskTray = false;
+                try
+                {
+                    var d = Json.Load<Settings>(AppPaths.SettingsFile);
+                    if (d != null) { diskAct = d.CloseAction; diskTray = d.CloseToTray; }
+                    File.Copy(AppPaths.SettingsFile, Path.Combine(_out, "settings_after.json"), true);
+                    Console.WriteLine("  SETTINGS_AFTER " + Path.Combine(_out, "settings_after.json"));
+                }
+                catch (Exception ex) { Console.WriteLine("  SETTINGS_AFTER_FAIL " + ex.Message); }
+                int expect = scen == "remember_exit" ? 1 : 2;
+                Ck(diskAct == expect && diskTray == (expect == 2),
+                    "C-18 记住选择固化 CloseAction 与镜像字段",
+                    "CloseAction=" + diskAct + " CloseToTray=" + diskTray + " expect=" + expect);
+                Ck(Settings.Current.CloseAction == expect, "C-19 运行态三态同步", "act=" + Settings.Current.CloseAction);
+            }
+            else
+            {
+                Ck(_caDlgCount == (_caCancelled == 1 ? 1 : 0), "C-20 询问窗出现次数",
+                    "dlg=" + _caDlgCount + " scen=" + scen);
+            }
+            Ck(ev.Cancel == (_caAction != "exit" || _caDlg != null), "C-21 Cancel 语义", "cancel=" + ev.Cancel + " action=" + _caAction);
+            if (_caAction == "tray")
+                Ck(hidden, "C-22 保留托盘隐藏主窗口", "hidden=" + hidden);
+
+            Console.WriteLine("CLOSEASKSUM scen=" + scen + " lang=" + I18n.Lang + " fail=" + _caFail
+                + " checks=" + _caChecks
+                + " taskbar_new=" + _caTaskbarNew + " draggable=" + _caDraggable
+                + " owner=" + _caOwner + " noresize=" + _caNoResize + " no_border=" + _caNoBorder
+                + " action=" + _caAction + " remembered=" + _caRemembered
+                + " cancelled=" + _caCancelled);
+            try { _win.Close(); } catch { }
+            try { app.Shutdown(); } catch { }
+            Environment.Exit(_caFail == 0 ? 0 : 1);
+        }
+
+        // ---------------------------------------------------------------- updint
+        static void UpdIntStart(Application app)
+        {
+            _shell.ShowPage(1);
+            var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            t.Tick += (s, e) => { t.Stop(); UpdIntCheck(app); };
+            t.Start();
+        }
+
+        static void UpdIntCheck(Application app)
+        {
+            try { _shell.SetStatus(""); } catch { }
+            Grab("updint");   // CLIPSUM / ALIGNSUM / LANGSUM + SHOT
+            var ints = new int[] { 6, 12, 24, 168, 720, 4320 };
+            var box = _win.FindName("SetUpdateHours") as ComboBox;
+            var opts = new List<string>();
+            var labels = new List<string>();
+            if (box == null) Ik(false, "I-01 检查间隔下拉存在", "null");
+            else
+            {
+                foreach (object o in box.Items)
+                {
+                    var it = o as ComboBoxItem;
+                    if (it == null) continue;
+                    if (it.Tag is int) opts.Add(((int)it.Tag).ToString());
+                    labels.Add((it.Content as string) ?? "");
+                }
+                _uiOptions = string.Join(",", opts.ToArray());
+                Ik(_uiOptions == "6,12,24,168,720,4320", "I-01 六档选项", _uiOptions);
+                var toks = labels.ConvertAll(x => x.Replace(" ", "~").Replace(",", "~"));
+                _uiLabels = string.Join(",", toks.ToArray());
+                Ik(labels.Count == 6 && labels[3] == I18n.T("每周")
+                    && labels[4] == I18n.T("每月") && labels[5] == I18n.T("每半年"),
+                    "I-02 后三档是频率词（每周/每月/每半年）", "lang=" + I18n.Lang + " labels=" + _uiLabels);
+                Ik(labels.Count == 6 && labels[3] != labels[4] && labels[4] != labels[5] && labels[3] != labels[5],
+                    "I-03 三个频率词互不相同", _uiLabels);
+                Ik(labels.Count == 6 && labels[0] == "6 " + I18n.T("小时")
+                    && labels[1] == "12 " + I18n.T("小时") && labels[2] == "24 " + I18n.T("小时"),
+                    "I-04 前三档沿用既有「h 小时」口径", _uiLabels);
+                bool banned = false;
+                foreach (string l in labels)
+                    if (l == "一周" || l == "一个月" || l == "一週間" || l == "eine Woche"
+                        || l.IndexOf("4320", StringComparison.Ordinal) >= 0) banned = true;
+                Ik(!banned, "I-05 无时长词 / 一周 / 一个月", _uiLabels);
+                Ik(HanLeaks(labels) == 0, "I-06 七语真译无汉字泄漏", "lang=" + I18n.Lang);
+            }
+
+            var selOk = new List<string>();
+            try
+            {
+                var mi = typeof(Shell).GetMethod("SelectUpdateHours", BindingFlags.NonPublic | BindingFlags.Instance);
+                foreach (int h in ints)
+                {
+                    Settings.Current.UpdateHours = h;
+                    if (mi != null) mi.Invoke(_shell, new object[] { h });
+                    var it = box == null ? null : box.SelectedItem as ComboBoxItem;
+                    if (it != null && it.Tag is int && (int)it.Tag == h
+                        && (it.Content as string) == Shell.IntervalLabel(h)) selOk.Add(h.ToString());
+                }
+            }
+            catch (Exception ex) { Console.WriteLine("  UPDINT-SELECT-EX " + ex.Message); }
+            _uiSelected = string.Join(",", selOk.ToArray());
+            Ik(_uiSelected == "6,12,24,168,720,4320", "I-07 六档回显", _uiSelected);
+
+            bool timerOk = false;
+            try
+            {
+                Settings.Current.CheckUpdate = true;
+                Settings.Current.UpdateHours = 4320;
+                var mi = typeof(Shell).GetMethod("ResetUpdateTimer", BindingFlags.NonPublic | BindingFlags.Instance);
+                if (mi != null) mi.Invoke(_shell, new object[] { });
+                var f = typeof(Shell).GetField("_updTimer", BindingFlags.NonPublic | BindingFlags.Instance);
+                var dt = f == null ? null : f.GetValue(_shell) as DispatcherTimer;
+                timerOk = dt != null && dt.IsEnabled && dt.Interval.TotalHours > 0 && dt.Interval.TotalHours <= 24;
+                Console.WriteLine("  TIMER4320 interval_h=" + (dt == null ? -1 : dt.Interval.TotalHours)
+                    + " enabled=" + (dt != null && dt.IsEnabled));
+            }
+            catch (Exception ex) { Console.WriteLine("  TIMER4320-EX " + ex.GetType().Name + " " + ex.Message); }
+            _uiTimer4320 = timerOk ? 1 : 0;
+            Ik(timerOk, "I-08 4320h 不抛异常且定时器仍在跑", "timer4320_ok=" + _uiTimer4320);
+
+            var dueOk = new List<string>();
+            foreach (int h in ints)
+            {
+                string justBefore = DateTime.Now.AddHours(-(h - 0.5)).ToString("yyyy-MM-dd HH:mm");
+                string justAfter = DateTime.Now.AddHours(-(h + 0.5)).ToString("yyyy-MM-dd HH:mm");
+                bool a = UpdateChecker.Due(justBefore, h);
+                bool b = UpdateChecker.Due(justAfter, h);
+                dueOk.Add(!a && b ? "1" : "0");
+                Ik(!a && b, "I-09 Due " + h + "h 阈值判定", "before=" + a + " after=" + b);
+            }
+            _uiDue = string.Join(",", dueOk.ToArray());
+            Ik(_uiDue == "1,1,1,1,1,1", "I-10 六档 Due 全数通过", _uiDue);
+
+            var render = typeof(Shell).GetMethod("RenderUpdate", BindingFlags.NonPublic | BindingFlags.Instance);
+            var last = _win.FindName("UpdLast") as TextBlock;
+            bool statusOk = true;
+            foreach (int h in ints)
+            {
+                Settings.Current.UpdateHours = h;
+                Settings.Current.CheckUpdate = true;
+                try { if (render != null) render.Invoke(_shell, new object[] { }); } catch { }
+                string txt = last == null ? "" : (last.Text ?? "");
+                bool has = txt.IndexOf(I18n.T("自动检查间隔"), StringComparison.Ordinal) >= 0
+                    && txt.IndexOf(Shell.IntervalLabel(h), StringComparison.Ordinal) >= 0;
+                bool clean = h == 4320 ? txt.IndexOf("4320", StringComparison.Ordinal) < 0
+                    && txt.IndexOf("小时", StringComparison.Ordinal) < 0
+                    && txt.IndexOf("hours", StringComparison.Ordinal) < 0
+                    && txt.IndexOf("Stunden", StringComparison.Ordinal) < 0
+                    && txt.IndexOf("часов", StringComparison.Ordinal) < 0
+                    && txt.IndexOf("시간", StringComparison.Ordinal) < 0 : true;
+                Ik(has && clean, "I-11 状态栏友好名 " + h + "h", txt);
+                if (!has || !clean) statusOk = false;
+            }
+            _uiStatus = Shell.IntervalLabel(4320).Replace(" ", "~");
+            Ik(statusOk, "I-12 状态栏六档均无「4320 小时」类文案", "status=" + _uiStatus);
+
+            Console.WriteLine("UPDINTSUM lang=" + I18n.Lang + " fail=" + _uiFail + " checks=" + _uiChecks
+                + " options=" + _uiOptions + " labels=" + _uiLabels + " selected=" + _uiSelected
+                + " timer4320_ok=" + _uiTimer4320 + " due=" + _uiDue + " status=" + _uiStatus);
+            try { _win.Close(); } catch { }
+            try { app.Shutdown(); } catch { }
+            Environment.Exit(_uiFail == 0 ? 0 : 1);
         }
     }
 }

@@ -2346,7 +2346,6 @@ namespace QiDian
             });
             Chk("SetCheckUpdate", st.CheckUpdate, v => { st.CheckUpdate = v; st.Save(); ResetUpdateTimer(); RenderUpdate(); });
             Chk("SetAutoUpdate", st.AutoUpdate, v => { st.AutoUpdate = v; st.Save(); RenderUpdate(); });
-            Chk("SetTray", st.CloseToTray, v => { st.CloseToTray = v; st.Save(); });
             Chk("SetMinTray", st.MinimizeToTray, v => { st.MinimizeToTray = v; st.Save(); });
             Chk("SetLangAuto", st.LanguageAuto, v =>
             {
@@ -2406,6 +2405,31 @@ namespace QiDian
                 SetStatus(I18n.T("显示全部服务") + " · " + I18n.T(v ? "已启用" : "已禁用"));
                 StartScan();   // 默认视图与全量视图条目数不同，立即重扫一次
             });
+
+            // v1.26.1：关闭主窗口三态下拉，替换旧的「关闭窗口时收到托盘」开关。
+            // 写 CloseAction 时同步镜像字段 CloseToTray，避免遗留入口把它覆盖回去。
+            var closeBox = Find<ComboBox>("SetCloseAction");
+            if (closeBox != null)
+            {
+                foreach (int act in new int[] { 0, 1, 2 })
+                {
+                    string label = act == 0 ? I18n.T("每次询问") : act == 1 ? I18n.T("彻底退出") : I18n.T("保留托盘");
+                    closeBox.Items.Add(new ComboBoxItem { Content = label, Tag = act });
+                }
+                closeBox.SelectionChanged += (s2, e2) =>
+                {
+                    if (_syncingCombo) return;
+                    var it = closeBox.SelectedItem as ComboBoxItem;
+                    if (it == null || !(it.Tag is int)) return;
+                    int act = (int)it.Tag;
+                    var st2 = Settings.Current;
+                    if (act == st2.CloseAction) return;
+                    st2.CloseAction = act;
+                    st2.CloseToTray = act == 2;
+                    st2.Save();
+                };
+                SelectCloseAction(st.CloseAction);
+            }
 
             var keep = Find<ComboBox>("SetLogKeep");
             if (keep != null)
@@ -2485,7 +2509,7 @@ namespace QiDian
             SetChk("SetAutoUpdate", st.AutoUpdate);
             SelectUpdateHours(st.UpdateHours);
             SelectLogKeep(st.LogKeepCount);
-            SetChk("SetTray", st.CloseToTray);
+            SelectCloseAction(st.CloseAction);
             SetChk("SetMinTray", st.MinimizeToTray);
             SetChk("SetFollowSystem", st.FollowSystemTheme);
             SetChk("SetLangAuto", st.LanguageAuto);
@@ -3055,6 +3079,13 @@ namespace QiDian
             if (host == null) return;
             host.Children.Clear();
             // v1.26.0 新增 3 条七语真译词条（含 _de 德译与繁中转换）；v1.25.9 新增 3 条；v1.25.8 新增 3 条；v1.25.7 复用既有七语词条。
+            // v1.26.1 新增 3 条七语真译词条（含 _de 德译与繁中转换）。
+            AddLog(host, "v1.26.1", new string[]
+            {
+                I18n.T("检查间隔新增「每周 / 每月 / 每半年」三档（168 / 720 / 4320 小时），下拉与状态栏改用频率词；定时器轮询间隔夹取到 24 小时以内，真正的检查间隔仍由节流判定负责，长周期不再抛异常。"),
+                I18n.T("关闭主窗口时新增询问窗：可彻底退出、保留托盘后台运行或取消，并能记住选择；设置页与两处遗留窗口统一收敛为同一套三态设置，不再互相覆盖。"),
+                I18n.T("补齐六档间隔、关闭询问窗与三态设置的七语真译（含德语真译与繁体中文自动转换），并重跑灰盒、自动更新专项与安装版回归。"),
+            });
             AddLog(host, "v1.26.0", new string[]
             {
                 I18n.T("已是最新版本时不再误报「发现新版本」：启动时对账上次检查结论，只有 GitHub 上确实更新的版本才会显示更新提示与按钮；旧结论不会再触发下载或覆盖安装。"),
@@ -3578,8 +3609,23 @@ namespace QiDian
             }
         }
 
-        /// <summary>自动检查的可选间隔（小时）。</summary>
-        static readonly int[] UpdateIntervals = { 6, 12, 24 };
+        /// <summary>自动检查的可选间隔（小时）：6 / 12 / 24 / 168(每周) / 720(每月) / 4320(每半年，按 30 天/月)。</summary>
+        static readonly int[] UpdateIntervals = { 6, 12, 24, 168, 720, 4320 };
+
+        /// <summary>
+        /// v1.26.1：下拉与状态栏共用的友好名。前三档沿用「h + 小时」的既有口径逐字不变，
+        /// 后三档用频率词，避免出现「自动检查间隔 4320 小时」这种反直觉文案。
+        /// </summary>
+        internal static string IntervalLabel(int h)
+        {
+            switch (h)
+            {
+                case 168: return I18n.T("每周");
+                case 720: return I18n.T("每月");
+                case 4320: return I18n.T("每半年");
+                default: return h + " " + I18n.T("小时");
+            }
+        }
 
         void InitUpdateCard()
         {
@@ -3599,7 +3645,7 @@ namespace QiDian
                 foreach (int h in UpdateIntervals)
                 {
                     var it = new ComboBoxItem();
-                    it.Content = h + " " + I18n.T("小时");
+                    it.Content = IntervalLabel(h);
                     it.Tag = h;
                     box.Items.Add(it);
                 }
@@ -3702,6 +3748,24 @@ namespace QiDian
                 if (it != null && it.Tag is int && (int)it.Tag == hours) { box.SelectedItem = it; return; }
             }
             if (box.Items.Count > 0) box.SelectedIndex = 0;
+        }
+
+        /// <summary>设置页三态下拉回显；重建选中项时抑制 SelectionChanged 回环。</summary>
+        void SelectCloseAction(int act)
+        {
+            var box = Find<ComboBox>("SetCloseAction");
+            if (box == null) return;
+            _syncingCombo = true;
+            try
+            {
+                foreach (object o in box.Items)
+                {
+                    var it = o as ComboBoxItem;
+                    if (it != null && it.Tag is int && (int)it.Tag == act) { box.SelectedItem = it; return; }
+                }
+                if (box.Items.Count > 0) box.SelectedIndex = 0;
+            }
+            finally { _syncingCombo = false; }
         }
 
         void SelectLogKeep(int n)
@@ -3916,8 +3980,12 @@ namespace QiDian
                 };
             }
             _updTimer.Stop();
+            // v1.26.1：DispatcherTimer.Interval 的上限是 Int32.MaxValue 毫秒（≈596 小时），
+            // 720 / 4320 小时直接 FromHours 会抛 ArgumentOutOfRangeException。这里只夹取「轮询间隔」，
+            // 真正的检查间隔由 Tick 首行 UpdateChecker.Due(LastUpdateCheck, UpdateHours) 判定
+            // （启动检查也走 Due()），语义完全等价，只是轮询更勤而每次 Tick 先被 Due() 挡掉。
             int hours = Settings.Current.UpdateHours < 1 ? 6 : Settings.Current.UpdateHours;
-            _updTimer.Interval = TimeSpan.FromHours(hours);
+            _updTimer.Interval = TimeSpan.FromHours(Math.Min(hours, 24));
             if (Settings.Current.CheckUpdate) _updTimer.Start();
         }
 
@@ -3962,7 +4030,7 @@ namespace QiDian
                 string when = Settings.Current.LastUpdateCheck;
                 string stamp = string.IsNullOrEmpty(when) ? I18n.T("还没有检查过") : I18n.T("上次检查") + "：" + when;
                 string plan = Settings.Current.CheckUpdate
-                    ? I18n.T("自动检查间隔") + " " + Settings.Current.UpdateHours + " " + I18n.T("小时")
+                    ? I18n.T("自动检查间隔") + " " + IntervalLabel(Settings.Current.UpdateHours)
                     : I18n.T("自动检查已关闭");
                 last.Text = stamp + " · " + plan;
             }

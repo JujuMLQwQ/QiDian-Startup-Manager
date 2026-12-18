@@ -1310,6 +1310,45 @@ namespace QiDian
               "更新が見つかると GitHub のリリースから更新内容を自動取得し、設定ページに表示します。更新がない場合は画面は変わりません。更新内容は第三者由来のコンテンツとして文字数と行数に制限をかけるだけで、7 言語の UI 翻訳の対象にはしません。",
               "업데이트가 있으면 GitHub 릴리스에서 업데이트 내용을 자동으로 가져와 설정 페이지에 표시하며, 업데이트가 없으면 화면은 그대로입니다. 업데이트 내용은 외부 콘텐츠로 글자 수와 줄 수를 제한할 뿐 7개 언어 UI 번역에는 포함되지 않습니다.",
               "При наличии обновления описание версии автоматически загружается с релиза GitHub и показывается на странице настроек; без обновления интерфейс остаётся прежним. Описание считается сторонним содержимым: для него ограничиваются длина и число строк, и оно не участвует в переводе интерфейса на семь языков.");
+            // —— v1.26.1 六档间隔 / 关闭询问窗 / 三态设置（_de 必须逐条写在对应 A() 之前）——
+            _de["每月"] = "Monatlich";
+            _de["每半年"] = "Halbjährlich";
+            _de["每次询问"] = "Jedes Mal fragen";
+            _de["彻底退出"] = "Vollständig beenden";
+            _de["保留托盘"] = "Im Tray lassen";
+            _de["关闭主窗口时"] = "Beim Schließen des Hauptfensters";
+            _de["点标题栏 ✕ 时先询问、直接退出，或隐藏到托盘后台运行"] = "Beim ✕ in der Titelleiste wählen: nachfragen, vollständig beenden oder im Tray im Hintergrund weiterlaufen";
+            _de["关闭启点"] = "QiDian schließen";
+            _de["彻底退出，还是保留托盘后台运行？"] = "Vollständig beenden oder im Tray im Hintergrund weiterlaufen?";
+            _de["记住我的选择，不再每次询问"] = "Auswahl merken und nicht mehr jedes Mal fragen";
+            _de["检查间隔新增「每周 / 每月 / 每半年」三档（168 / 720 / 4320 小时），下拉与状态栏改用频率词；定时器轮询间隔夹取到 24 小时以内，真正的检查间隔仍由节流判定负责，长周期不再抛异常。"] = "Neu sind drei Prüfintervalle „Wöchentlich / Monatlich / Halbjährlich“ (168 / 720 / 4320 Stunden); Dropdown und Statusleiste zeigen nun Häufigkeitsangaben. Das Abfrageintervall des Zeitgebers wird auf höchstens 24 Stunden begrenzt, während die eigentliche Prüfung weiterhin die Zeitsteuerung übernimmt – lange Zeiträume lösen keine Ausnahme mehr aus.";
+            _de["关闭主窗口时新增询问窗：可彻底退出、保留托盘后台运行或取消，并能记住选择；设置页与两处遗留窗口统一收敛为同一套三态设置，不再互相覆盖。"] = "Beim Schließen des Hauptfensters erscheint nun eine Abfrage: vollständig beenden, im Tray weiterlaufen oder abbrechen, optional mit gemerkter Auswahl. Einstellungsseite und beide älteren Dialoge nutzen dieselbe Einstellung mit drei Zuständen und überschreiben sich nicht mehr gegenseitig.";
+            _de["补齐六档间隔、关闭询问窗与三态设置的七语真译（含德语真译与繁体中文自动转换），并重跑灰盒、自动更新专项与安装版回归。"] = "Vollständige Übersetzungen in allen sieben Sprachen für die sechs Intervalle, die Schließabfrage und die Einstellung mit drei Zuständen (inklusive echter deutscher Übersetzung und automatischer Umwandlung in traditionelles Chinesisch); Graubox-, Update- und Installationsregressionen wurden erneut ausgeführt.";
+            A("每月", "Monthly", "毎月", "매월", "Каждый месяц");
+            A("每半年", "Every 6 months", "半年ごと", "6개월마다", "Раз в полгода");
+            A("每次询问", "Ask every time", "毎回確認する", "매번 묻기", "Спрашивать каждый раз");
+            A("彻底退出", "Quit completely", "完全に終了", "완전히 종료", "Полный выход");
+            A("保留托盘", "Keep in tray", "トレイに残す", "트레이에 유지", "Оставить в трее");
+            A("关闭主窗口时", "When closing the main window", "メインウィンドウを閉じるとき", "주 창을 닫을 때", "При закрытии главного окна");
+            A("点标题栏 ✕ 时先询问、直接退出，或隐藏到托盘后台运行", "Choose whether the ✕ asks, exits completely, or hides the window in the tray", "タイトルバーの ✕ で確認するか、完全に終了するか、トレイでバックグラウンド実行するかを選びます", "제목 표시줄 ✕ 를 누르면 묻기, 완전 종료, 트레이에서 백그라운드 실행 중 하나를 선택합니다", "Выберите, что делает ✕ в заголовке: спрашивает, полностью выходит или скрывает окно в трее");
+            A("关闭启点", "Close QiDian", "QiDian を閉じる", "치디안 닫기", "Закрыть QiDian");
+            A("彻底退出，还是保留托盘后台运行？", "Quit completely, or keep QiDian running in the tray?", "完全に終了しますか、それともトレイでバックグラウンド実行を続けますか？", "완전히 종료할까요, 아니면 트레이에서 백그라운드로 계속 실행할까요?", "Выйти полностью или оставить QiDian работать в трее?");
+            A("记住我的选择，不再每次询问", "Remember my choice and stop asking every time", "選択を記憶して、毎回確認しない", "선택을 기억하고 매번 묻지 않기", "Запомнить выбор и больше не спрашивать");
+            A("检查间隔新增「每周 / 每月 / 每半年」三档（168 / 720 / 4320 小时），下拉与状态栏改用频率词；定时器轮询间隔夹取到 24 小时以内，真正的检查间隔仍由节流判定负责，长周期不再抛异常。",
+              "The check interval gains Weekly / Monthly / Every 6 months (168 / 720 / 4320 hours); the drop-down and status bar now use frequency words. The timer polling interval is clamped to at most 24 hours while the throttle check still decides the real interval, so long periods no longer throw an exception.",
+              "確認間隔に「毎週 / 毎月 / 半年ごと」（168 / 720 / 4320 時間）の 3 段階を追加し、ドロップダウンとステータスバーは頻度表現に変更しました。タイマーのポーリング間隔は 24 時間以内に制限し、実際の確認間隔は従来どおり間隔判定が担うため、長い周期でも例外が出ません。",
+              "확인 간격에 '매주 / 매월 / 6개월마다'(168 / 720 / 4320시간) 3단계를 추가하고 드롭다운과 상태 표시줄에 빈도 표현을 사용했습니다. 타이머 폴링 간격은 24시간 이내로 제한하고 실제 확인 간격은 기존 간격 판정이 그대로 담당하므로 긴 주기에서도 예외가 발생하지 않습니다.",
+              "Добавлены три интервала проверки: «Каждую неделю / Каждый месяц / Раз в полгода» (168 / 720 / 4320 часов); в списке и строке состояния теперь слова частоты. Интервал опроса таймера ограничен 24 часами, а реальный интервал по-прежнему определяет проверка давности, поэтому длинные периоды больше не вызывают исключение.");
+            A("关闭主窗口时新增询问窗：可彻底退出、保留托盘后台运行或取消，并能记住选择；设置页与两处遗留窗口统一收敛为同一套三态设置，不再互相覆盖。",
+              "Closing the main window now shows a prompt: quit completely, keep running in the tray, or cancel, with an option to remember the choice. The settings page and both legacy dialogs converge on the same three-state setting instead of overwriting each other.",
+              "メインウィンドウを閉じるときに確認ダイアログを追加しました。完全終了・トレイでのバックグラウンド実行・キャンセルから選べ、選択を記憶できます。設定ページと 2 つの旧ダイアログは同じ 3 状態の設定に統一され、互いに上書きしなくなりました。",
+              "주 창을 닫을 때 확인 창이 나타납니다. 완전 종료, 트레이 백그라운드 실행, 취소 중에서 고를 수 있고 선택을 기억할 수도 있습니다. 설정 페이지와 두 개의 기존 대화 상자가 같은 3단계 설정으로 통일되어 서로 덮어쓰지 않습니다.",
+              "При закрытии главного окна появился запрос: полный выход, работа в трее или отмена, с возможностью запомнить выбор. Страница настроек и оба унаследованных диалога сведены к одному параметру с тремя состояниями и больше не перезаписывают друг друга.");
+            A("补齐六档间隔、关闭询问窗与三态设置的七语真译（含德语真译与繁体中文自动转换），并重跑灰盒、自动更新专项与安装版回归。",
+              "Full seven-language translations for the six intervals, the close prompt and the three-state setting (including real German wording and automatic Traditional Chinese conversion), with grey-box, auto-update and installer regressions re-run.",
+              "6 段階の間隔・終了確認ダイアログ・3 状態設定の 7 言語翻訳をそろえました（ドイツ語の真訳と繁体字中国語の自動変換を含む）。グレーボックス、自動更新、インストーラーの回帰も再実行しています。",
+              "6단계 간격과 종료 확인 창, 3단계 설정의 7개 언어 번역을 완비했습니다(독일어 실제 번역과 번체 중국어 자동 변환 포함). 회색 상자, 자동 업데이트, 설치 관리자 회귀도 다시 실행했습니다.",
+              "Добавлены переводы на все семь языков для шести интервалов, запроса при закрытии и настройки с тремя состояниями (включая полноценный немецкий перевод и автоматическое преобразование в традиционный китайский); повторно проведены регрессии серого ящика, автообновления и установщика.");
         }
 
 
@@ -1335,6 +1374,8 @@ namespace QiDian
             _twWords["屏幕"] = "螢幕"; _twWords["分辨率"] = "解析度";
             _twWords["鼠标"] = "滑鼠"; _twWords["点击"] = "點選";
             _twWords["对话框"] = "對話框"; _twWords["状态栏"] = "狀態列";
+            // v1.26.1：两岸用词差异，「每周」在繁中界面里写作「每週」（char 表没有这一对）。
+            _twWords["每周"] = "每週";
             // —— 德语真译词条：862 条全量真译，零英文回退 ——
             _de["来源筛选"] = "QUELLE";
             _de["状态筛选"] = "STATUS";

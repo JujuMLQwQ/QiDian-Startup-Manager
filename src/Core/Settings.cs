@@ -12,6 +12,9 @@ namespace QiDian
         public bool ConfirmDelete = true;
         public bool MinimizeToTray;          // 默认关：最小化走系统标准行为（任务栏图标保留），只有点关闭才隐藏到托盘
         public bool CloseToTray = true;
+        // v1.26.1：关闭主窗口的三态决策。0=每次询问（默认，老配置升级后也弹窗）/ 1=彻底退出 / 2=保留托盘。
+        // 与 CloseToTray 互为镜像：任何写 CloseAction 的地方都同步 CloseToTray = (act == 2)。
+        public int CloseAction = 0;
         public bool Animate = true;
         public bool Notify = true;           // 托盘气泡通知总开关（后台驻留、最小化到托盘等）
         public bool AutoBroker = true;          // 启动时自己把提权代理拉起来（登录任务优先，不行才 UAC）
@@ -32,7 +35,7 @@ namespace QiDian
         public bool CheckUpdate = true;      // 启动时静默检查一次新版本
         public bool AutoUpdate = true;       // 发现新版后自行下载并升级（关掉则只检查、点按钮打开发布页）
         public string LastUpdated = "";      // 上次成功交付升级的版本号，避免同一版本反复升级
-        public int UpdateHours = 6;          // 自动检查间隔（小时）：6 / 12 / 24
+        public int UpdateHours = 6;          // 自动检查间隔（小时）：6 / 12 / 24 / 168 / 720 / 4320（每周 / 每月 / 每半年）
         public string LastUpdateCheck = "";  // 上次检查的时刻 yyyy-MM-dd HH:mm
         // 上一次检查的结论也存下来：标题栏那枚胶囊在没有联网检查的启动里也能显示「已是最新」
         public string UpdLatest = "";        // 服务器返回的最新版本号

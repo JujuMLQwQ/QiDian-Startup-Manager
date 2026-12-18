@@ -1107,10 +1107,11 @@
                   <Grid Margin="0,0,0,18">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <StackPanel>
-                      <TextBlock Text="关闭窗口时收到托盘" FontSize="13" Foreground="{DynamicResource TextBrush}"/>
-                      <TextBlock Text="点标题栏 ✕ 时只隐藏窗口，托管守护继续工作；关闭后双击托盘图标恢复" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                      <TextBlock Text="关闭主窗口时" FontSize="13" Foreground="{DynamicResource TextBrush}"/>
+                      <TextBlock Text="点标题栏 ✕ 时先询问、直接退出，或隐藏到托盘后台运行" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
                     </StackPanel>
-                    <CheckBox x:Name="SetTray" Grid.Column="1" Style="{StaticResource Switch}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                    <ComboBox x:Name="SetCloseAction" Grid.Column="1" Style="{StaticResource ComboStyle}" Width="188"
+                              VerticalAlignment="Center" Margin="12,0,0,0"/>
                   </Grid>
                   <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>

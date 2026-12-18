@@ -18,7 +18,7 @@ namespace QiDian
 {
     public static class App
     {
-        public const string Version = "1.26.0";
+        public const string Version = "1.26.1";
         /// <summary>与安装器 Program.AppName 保持一致：桌面快捷方式、开始菜单与卸载入口都用这个名字。</summary>
         public const string AppName = "启点启动管理器";
         const string MutexName = "QiDianStartupManager.SingleInstance";
@@ -443,7 +443,26 @@ namespace QiDian
         static void OnClosing(object s, CancelEventArgs e)
         {
             if (_quitting) return;
-            if (Settings.Current.CloseToTray && Tray != null)
+            // v1.26.1：唯一决策点，三态由 Settings.CloseAction 决定；CloseToTray 只作兼容镜像。
+            int act = Settings.Current.CloseAction;
+            if (act == 0)
+            {
+                // 必须先取消关闭：ShowDialog() 会起一层消息循环，窗口不能先消失。
+                e.Cancel = true;
+                Dialogs.CloseChoice choice;
+                try { choice = Dialogs.AskClose(_win); }
+                catch (Exception ex) { AppPaths.Log(ex, "关闭询问窗"); return; }
+                if (choice == null || choice.Cancelled) return;   // ✕ / 取消：既不退出也不隐藏
+                if (choice.Remember)
+                {
+                    Settings.Current.CloseAction = choice.KeepTray ? 2 : 1;
+                    Settings.Current.CloseToTray = choice.KeepTray;
+                    Settings.Current.Save();
+                }
+                act = choice.KeepTray ? 2 : 1;
+            }
+            // 托盘没注册成功时绝不把窗口藏起来，兜底走彻底退出。
+            if (act == 2 && Tray != null)
             {
                 e.Cancel = true;
                 try { _win.Hide(); } catch { }

@@ -4,6 +4,15 @@
 
 ---
 
+## v1.26.1 检查间隔新增每周/每月/每半年 / 关闭时内置询问窗
+
+按「好用就行，没有 bug 就行」的授权，本轮只做两个小优化，**自动更新机制本轮不动**，仍由 **DeepSeek 与 WorkBuddy 共同推进**。改动前快照 `H:/Core/_pre_v1261`（含 .git，可回退）保留；**零删除、不写正式注册表、真机安装 `D:\Stftware\QiDian` 未动**；CHANGELOG 历史条目原文不改，本段只追加。
+
+- **① 检查间隔六档**：检查间隔由 `6 / 12 / 24` 小时扩为 `6 / 12 / 24 / 168 / 720 / 4320` 小时六档，新增「每周 / 每月 / 每半年」三档并做**七语真译**（频率词，不是「一周 / 一个月」这类时长词，`labels` 判据逐语对账、`ScanLang` 的 `Tag="QIDIAN_EXTERNAL_CONTENT"` 豁免保持）。设置页选择后 `settings.json` 的 `UpdateHours` 回显正确，`Due()` 六档判定与状态栏友好名同步，状态栏不再显示「4320 小时」这种裸数值；4320 小时换算定时器 `Interval` 时做上界夹取，避免 `ArgumentOutOfRangeException`（`timer4320_ok=1` 硬判据）。`AutoUpdater` / `UpdateChecker` 的自动更新机制零改动。
+- **② 关闭时内置询问窗**：点关闭按钮弹内置询问窗（非系统 MessageBox），「彻底退出 / 保留托盘 / 取消」三态决策；勾选「记住选择」把 `CloseAction` 固化为 `1`（彻底退出）/ `2`（保留托盘），下次关闭不再弹窗并直接执行记住的决策；取消既不退出也不隐藏。弹窗 `ShowInTaskbar=false`（弹窗前后枚举顶层可见窗口，任务栏不新增窗口任务 `taskbar_new=0`）、头部未绑定 `DragMove` 或拖动后位置不变（`draggable=0`）、`Owner` 指向主窗（`owner=1`）、`ResizeMode=NoResize`（`noresize=1`）、无边框（`no_border=1`）；新增 UI 词条七语真译且德译写在对应 `A()` 之前，七语文案 `clipped=0 / off=0`、无英文回退 / 中文残留。
+- **回归证据（方案口径，以最终打包为准）**：新增 `run_closeask.sh` + `closeask_driver.py`（七语 `ask`、六个决策场景、两次「记住选择后二次启动」、`settings_after.json` 的 `CloseAction` 独立对账）与 `run_updint.sh` + `updint_driver.py`（七语各一份六档夹具，`options / labels / selected / timer4320_ok / due / status` 逐项对账）；两者均带 `UpdGuard("V1261")` 护栏负控——`iso_*` 下 `Other.exe` 应 Exit 9 且 `checks=0`。`run_all.sh` 13 步一键链（构建 → 自检 → 灰盒 → 既有专项 → 两个新专项 → updgate/updflow/updnotes → 双形态 → 安装器 A–E 68 条 → 审计 → 红线 → 总对账）逐段记 `STEP_RC`，8765 端口严格串行；`verify_sums.py` 增加 `17_closeask_verify.txt` / `18_updint_verify.txt` 两份独立对账。静态审计四处版本号统一 `1.26.1`、夹具「假新版本」`1.26.2`（必须高于真实版本）、七份 README 最新三版、CHANGELOG 行数只增不减；红线 R-1..R-10 真机只读核验。最终资产体积与哈希值以最终打包为准，此处不预写。
+- **如实标注 / Known Issues**：自动更新机制本轮不动；Win7 SP1 真机、`highestAvailable` 提权态、真机端到端覆盖升级实验、125% / 150% 真机 DPI、非 936 代码页、安装器 GUI 真实点击流仍未实跑；`--selftest-assets` 依赖 GitHub 可达，不可达按 INCONCLUSIVE 而非通过；`geom`（`dx=0`）/`tray`（`EXIT=124`）外部鼠标干扰只在严格命中干扰特征时标 INCONCLUSIVE，不洗绿；`Setup.Compare` 不认 `v` / `-beta` 前缀、`CanInstall` 只看 `DisplayVersion`、`Kill(exe)` 并发仍列 Known Issues。
+
 ## v1.26.0 自动更新旧结论误报根治 / 更新过渡态 / GitHub Release 更新说明
 
 按「已经升级到 v1.25.9，仍显示发现新版本 v1.25.8、当前版本 v1.25.9 · 可以自动升级到新版本，点立即更新有降级覆盖风险」「点更新后按钮要有过渡状态，不能点了没反应」「检查到更新时把 GitHub Release 名称与说明显示在软件里」三条反馈落地，仍由 **DeepSeek 与 WorkBuddy 共同推进**。改动前快照 `H:/Core/_pre_v1260`（含 .git，可回退）保留；**零删除、不写正式注册表、真机安装 `D:\Stftware\QiDian` 未动**。
