@@ -1349,6 +1349,38 @@ namespace QiDian
               "6 段階の間隔・終了確認ダイアログ・3 状態設定の 7 言語翻訳をそろえました（ドイツ語の真訳と繁体字中国語の自動変換を含む）。グレーボックス、自動更新、インストーラーの回帰も再実行しています。",
               "6단계 간격과 종료 확인 창, 3단계 설정의 7개 언어 번역을 완비했습니다(독일어 실제 번역과 번체 중국어 자동 변환 포함). 회색 상자, 자동 업데이트, 설치 관리자 회귀도 다시 실행했습니다.",
               "Добавлены переводы на все семь языков для шести интервалов, запроса при закрытии и настройки с тремя состояниями (включая полноценный немецкий перевод и автоматическое преобразование в традиционный китайский); повторно проведены регрессии серого ящика, автообновления и установщика.");
+            // —— v1.26.2 待重启态 / 关闭询问窗 / 版本形态：10 条七语真译（_de 真译见 InitOverrides） ——
+            A("重启更新", "Restart to update", "再起動して更新", "재시작 후 업데이트", "Перезапустить и обновить");
+            A("稍后重启", "Restart later", "後で再起動", "나중에 재시작", "Перезапустить позже");
+            A("可重启更新", "Ready to restart for update", "再起動で更新可能", "재시작 시 업데이트 가능", "Можно перезапустить для обновления");
+            A("更新已下载完成", "Update downloaded", "更新のダウンロード完了", "업데이트 다운로드 완료", "Обновление загружено");
+            A("重启后即更新到新版本，点「重启更新」立即生效",
+              "The new version takes effect after a restart; click Restart to update to apply it now.",
+              "再起動すると新バージョンになります。「再起動して更新」ですぐ適用できます。",
+              "재시작하면 새 버전이 적용됩니다. '재시작 후 업데이트'를 누르면 바로 적용됩니다.",
+              "После перезапуска будет новая версия; нажмите «Перезапустить и обновить», чтобы применить сразу.");
+            A("正在重启更新", "Restarting to apply the update…", "更新を適用するため再起動中…",
+              "업데이트 적용을 위해 재시작 중…", "Перезапуск для применения обновления…");
+            A("下载完成后可点「重启更新」生效，可点「暂不更新」取消",
+              "After the download, click Restart to update to apply it, or Not now to cancel.",
+              "ダウンロード後は「再起動して更新」で適用、「後で」でキャンセルできます。",
+              "다운로드 후 '재시작 후 업데이트'로 적용하거나 '나중에'로 취소할 수 있습니다.",
+              "После загрузки нажмите «Перезапустить и обновить» для применения или «Не сейчас» для отмены.");
+            A("自动更新下载完成后不再自动重启：界面显示「更新已下载完成」与「重启更新」，点一下才自动重启并更新到新版本，正在工作时不会被打断；也可点「稍后重启」取消，残留包下次启动按版本闸门忽略。",
+              "Auto-update no longer restarts right after the download: the UI shows Update downloaded and Restart to update, and only a click restarts the app into the new version, so work in progress is never interrupted. Restart later cancels instead, and leftover packages are ignored by the version gate on the next launch.",
+              "自動更新はダウンロード後に自動再起動しなくなりました。「更新のダウンロード完了」と「再起動して更新」を表示し、クリックして初めて再起動して新バージョンになります。作業中に中断されず、「後で再起動」でキャンセルもでき、残ったパッケージは次回起動時にバージョン判定で無視されます。",
+              "자동 업데이트가 다운로드 직후 자동 재시작하지 않습니다. '업데이트 다운로드 완료'와 '재시작 후 업데이트'를 표시하고 클릭해야만 재시작되어 새 버전이 적용되므로 작업 중 방해받지 않습니다. '나중에 재시작'으로 취소할 수 있고 남은 패키지는 다음 실행 때 버전 검사로 무시됩니다.",
+              "Автообновление больше не перезапускает программу сразу после загрузки: показываются «Обновление загружено» и «Перезапустить и обновить», и только нажатие перезапускает приложение с новой версией, не прерывая работу. «Перезапустить позже» отменяет, а оставшиеся файлы при следующем запуске игнорируются версионным барьером.");
+            A("关闭询问窗的勾选框改用与主程序同族的自绘圆角样式，颜色随主题切换；窗口留白整体收紧，三态决策、记住选择与无边框不可拖动的行为不变。",
+              "The checkbox in the close prompt now uses the same rounded custom style as the main window, with colors that follow the theme; the dialog spacing is tightened throughout, while the three-way decision, remember-my-choice and borderless, non-draggable behavior stay unchanged.",
+              "終了確認ダイアログのチェックボックスをメイン画面と同系統の自作丸角スタイルに変更し、配色もテーマに追従します。余白は全体的に詰めましたが、3 つの選択・選択の記憶・枠なしでドラッグ不可という挙動は変わりません。",
+              "종료 확인 창의 확인란을 주 창과 같은 계열의 둥근 자체 스타일로 바꾸고 색상도 테마를 따르도록 했습니다. 여백은 전반적으로 줄였지만 세 가지 선택, 선택 기억, 테두리 없음 및 드래그 불가 동작은 그대로입니다.",
+              "Флажок в окне подтверждения закрытия теперь использует тот же скруглённый собственный стиль, что и главное окно, с цветами от темы; отступы окна уменьшены, а три варианта решения, запоминание выбора, отсутствие рамки и запрет перетаскивания остались без изменений.");
+            A("版本号统一显示为「v{版本} · 安装版/便携版」：标题栏胶囊、关于页版本行与两个使用说明弹窗都带形态标识，复用既有七语词条与德语真译，不新增形态词条。",
+              "Version labels are unified as v{version} · installed/portable: the title-bar badge, the About version row and both user-guide dialogs now show the build form, reusing the existing seven-language entries and real German translations with no new form entries.",
+              "バージョン表記を「v{バージョン} · インストール版/ポータブル版」に統一しました。タイトルバーのバッジ、情報ページのバージョン行、2 つの使用説明ダイアログすべてに形態を表示し、既存の 7 言語訳とドイツ語真訳を再利用して形態の新規詞条は追加していません。",
+              "버전 표기를 'v{버전} · 설치 버전/포터블 버전'으로 통일했습니다. 제목 표시줄 배지, 정보 페이지 버전 행, 두 사용 설명 창 모두 형태를 표시하며 기존 7개 언어 항목과 독일어 실제 번역을 재사용하고 새 형태 항목은 추가하지 않았습니다.",
+              "Единый формат версии: v{версия} · установленная/портативная. Значок в заголовке, строка версии в «О программе» и оба окна руководства теперь показывают форму сборки; использованы существующие переводы на семь языков и подлинные немецкие формулировки, новые записи для формы не добавлялись.");
         }
 
 
@@ -2359,6 +2391,17 @@ namespace QiDian
             A("安装器写「首次启动偏好」标记、由主程序在设置加载时应用一次，避开旧数据迁移覆盖；并修正 AppPaths.Init 里 RotateLog 早于 SettingsFile 赋值的顺序问题。", "The installer writes a first-launch preference marker that the app applies once when settings load, so legacy-data migration cannot overwrite it; AppPaths.Init now assigns SettingsFile before RotateLog touches Settings.Current.", "インストーラーが「初回起動の設定」マーカーを書き、アプリが設定読み込み時に一度だけ適用するため、旧データ移行で上書きされません。AppPaths.Init で RotateLog より先に SettingsFile を設定する順序も修正。", "설치 관리자가 '첫 실행 기본값' 표시를 남기고 앱이 설정 로드 시 한 번 적용하므로 기존 데이터 이전이 덮어쓰지 못합니다. AppPaths.Init에서 RotateLog보다먼저 SettingsFile을 지정하도록 순서도 수정.", "Установщик оставляет маркер настроек первого запуска, который программа применяет один раз при загрузке настроек, поэтому миграция старых данных его не перезаписывает; в AppPaths.Init путь SettingsFile теперь задаётся до обращения RotateLog к Settings.Current.");
             A("托盘收起补上抗干扰严格验证：注入点坐标与关闭时序绑定、无钩子 A/B 对照、三轮重复与外部鼠标输入检测；更新检查的「服务器返回 403」等固定短语也在显示层本地化。", "Tray dismissal gained interference-proof verification: injected click coordinates bound to close timing, hook-less A/B control, three repeats and external mouse detection; fixed update-error phrases are now localized at display time.", "トレイメニューのクローズに耐干渉検証を追加：注入座標と閉じる時刻の対応、フック無しの A/B 対照、3 回反復、外部マウス入力の検出。更新エラーの固定句も表示時にローカライズ。", "트레이 메뉴 닫힘에 간섭 방지 검증 추가: 주입 좌표와 닫힘 시각 연결, 훅 없는 A/B 대조, 3회 반복, 외부 마우스 감지. 업데이트 오류 고정 구문도 표시 시 현지화.", "Закрытие меню трея получило помехоустойчивую проверку: координаты инъекции привязаны ко времени закрытия, A/B-контроль без хука, три повтора и детектор внешнего ввода; фиксированные фразы ошибок обновления локализуются при отображении.");
             A("安装器词条覆盖审计补齐 104 条七语译文，七语 40 页页面探针全绿；软件英文界面中文残留由 19 处降到 12 处，剩余均为真实启动项名称与产品名。", "Installer translation audit completed 104 seven-language entries; all seven 40-page probes pass. Chinese leftovers in the English UI dropped from 19 to 12, all real startup item names and the product name.", "インストーラーの訳語監査で 7 言語 104 件を補完し、7 言語 × 40 ページのプローブが全て通過。英文 UI の中国語残存は 19 件から 12 件へ減少し、残りは実在の起動項目名と製品名のみ。", "설치 관리자 번역 감사로 7개 언어 104개 항목을 보완하고 7개 언어 × 40페이지 프로브가 모두 통과. 영문 UI의 중국어 잔여는 19개에서 12개로 줄었고, 남은 것은 실제 시작 항목 이름과 제품명뿐.", "Аудит перевода установщика закрыл 104 записи на семи языках; все семь 40-страничных проверок зелёные. Китайских остатков в английском интерфейсе стало 12 вместо 19 – только имена реальных элементов автозапуска и продукта.");
+            // —— v1.26.2 新增 10 条德语真译（真译 ≠ 英译、零汉字；_de 在 InitOverrides 内先于 A() 执行） ——
+            _de["重启更新"] = "Jetzt neu starten und aktualisieren";
+            _de["稍后重启"] = "Später neu starten";
+            _de["可重启更新"] = "Neustart zur Aktualisierung bereit";
+            _de["更新已下载完成"] = "Update vollständig heruntergeladen";
+            _de["重启后即更新到新版本，点「重启更新」立即生效"] = "Nach dem Neustart ist die neue Version aktiv; mit „Jetzt neu starten und aktualisieren“ sofort anwenden.";
+            _de["正在重启更新"] = "Neustart zur Aktualisierung läuft…";
+            _de["下载完成后可点「重启更新」生效，可点「暂不更新」取消"] = "Nach dem Download mit „Jetzt neu starten und aktualisieren“ anwenden oder mit „Jetzt nicht“ abbrechen.";
+            _de["自动更新下载完成后不再自动重启：界面显示「更新已下载完成」与「重启更新」，点一下才自动重启并更新到新版本，正在工作时不会被打断；也可点「稍后重启」取消，残留包下次启动按版本闸门忽略。"] = "Das automatische Update startet nach dem Download nicht mehr selbst neu: Die Oberfläche zeigt „Update vollständig heruntergeladen“ und „Jetzt neu starten und aktualisieren“; erst ein Klick startet mit der neuen Version neu, sodass laufende Arbeit nicht unterbrochen wird. „Später neu starten“ bricht ab, und zurückgebliebene Pakete werden beim nächsten Start von der Versionsprüfung ignoriert.";
+            _de["关闭询问窗的勾选框改用与主程序同族的自绘圆角样式，颜色随主题切换；窗口留白整体收紧，三态决策、记住选择与无边框不可拖动的行为不变。"] = "Das Kontrollkästchen im Schließen-Dialog nutzt nun denselben abgerundeten eigenen Stil wie das Hauptfenster, die Farben folgen dem Design; die Abstände wurden insgesamt gestrafft, während die drei Entscheidungen, das Merken der Wahl sowie das rahmenlose, nicht verschiebbare Verhalten unverändert bleiben.";
+            _de["版本号统一显示为「v{版本} · 安装版/便携版」：标题栏胶囊、关于页版本行与两个使用说明弹窗都带形态标识，复用既有七语词条与德语真译，不新增形态词条。"] = "Versionsangaben sind einheitlich: v{Version} · installierte Version/portable Version. Titelleisten-Plakette, Versionszeile unter „Über“ und beide Handbuch-Dialoge zeigen nun die Bauform; vorhandene Einträge in sieben Sprachen und die echten deutschen Übersetzungen werden wiederverwendet, neue Begriffe für die Bauform gibt es nicht.";
         }
 
         /// <summary>把整段中文文本转成繁体（内置说明在 zh-TW 下用）。</summary>

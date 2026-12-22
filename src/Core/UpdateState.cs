@@ -145,17 +145,17 @@ namespace QiDian
                 ph = UpdatePhase.Downloading; tone = UpdateTone.Accent;
                 shortText = I18n.T("下载中") + " " + pct + "%";
                 title = I18n.T("正在下载更新") + " " + pct + "%";
-                detail = I18n.T("下载完成后会自动替换并重启，可点「暂不更新」取消");
+                detail = I18n.T("下载完成后可点「重启更新」生效，可点「暂不更新」取消");
                 badge = I18n.T("正在下载更新") + " " + pct + "%";
                 canGet = true;
             }
             else if (upgradePhase && phase == 2)
             {
                 ph = UpdatePhase.ReadyRestart; tone = UpdateTone.Accent;
-                shortText = I18n.T("即将重启");
-                title = I18n.T("更新已就绪，即将重启");
-                detail = I18n.T("新版本会在重启后生效");
-                badge = I18n.T("即将重启");
+                shortText = I18n.T("可重启更新");
+                title = I18n.T("更新已下载完成");
+                detail = I18n.T("重启后即更新到新版本，点「重启更新」立即生效");
+                badge = I18n.T("可重启更新");
             }
             else if (err.Length > 0)
             {
@@ -221,7 +221,7 @@ namespace QiDian
             string about = busy ? I18n.T("正在检查…") : (upd == null ? I18n.T("尚未检查") : title);
 
             // ── v1.26.0 表现层阶段按钮视图：只由 stage 与 ph 派生，不影响上面任何既有字段 ──
-            // stage: 0 稳态 / 1 准备中 / 2 检查中 / 3 下载中 / 4 即将重启 / 5 失败可重试
+            // stage: 0 稳态 / 1 准备中 / 2 检查中 / 3 下载中 / 4 待用户确认重启 / 5 失败可重试
             var rel = UpdateChecker.SanitizeRelease(upd == null ? "" : upd.Title,
                                                     upd == null ? "" : upd.Notes);
             string releaseTitle = rel.Title;
@@ -238,7 +238,7 @@ namespace QiDian
             bool checkEnabled = true;
             bool badgeEnabled = true;
 
-            bool transitional = stage == 1 || stage == 2 || stage == 3 || stage == 4;
+            bool transitional = stage == 1 || stage == 2 || stage == 3;
             bool checkingPhase = ph == UpdatePhase.Checking;
             bool downloadPhase = ph == UpdatePhase.Downloading;
             bool readyPhase = ph == UpdatePhase.ReadyRestart;
@@ -254,7 +254,15 @@ namespace QiDian
             if (stage == 1) primaryText = I18n.T("准备中…");
             else if (stage == 2) primaryText = I18n.T("正在检查…");
             else if (stage == 3) primaryText = I18n.T("下载中") + " " + pct + "%";
-            else if (stage == 4) primaryText = I18n.T("即将重启");
+            else if (stage == 4) primaryText = I18n.T("重启更新");
+            // v1.26.2 R1-05：待重启态的 stage=4 视图由 readyPhase 覆盖段收口，
+            // 主 CTA 可点且文案为「重启更新」；CheckEnabled / BadgeEnabled 仍为 false（不并发检查）。
+            if (readyPhase)
+            {
+                primaryText = I18n.T("重启更新");
+                primaryEnabled = true;
+                primaryVisible = true;
+            }
 
             return new UpdateSnapshot(ph, tone, ph == UpdatePhase.Checking, pct, latest,
                 lastCheck, shortText, title, detail, status, badge, badgeTone, about, canGet, 0,

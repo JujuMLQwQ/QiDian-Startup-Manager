@@ -4,6 +4,17 @@
 
 ---
 
+## v1.26.2 待用户确认重启 / 关闭询问窗自绘样式 / 版本形态统一
+
+按「下载完不要自动打断工作、点一下才重启」「关闭启点弹窗的组件样式不对、留白太多」「版本号后面统一带安装版 / 便携版」三条反馈落地，仍由 **DeepSeek 与 WorkBuddy 共同推进**。改动前快照 `H:/Core/_pre_v1262`（含 .git，可回退）保留；**零删除、不写正式注册表、真机安装 `D:\Stftware\QiDian` 未动**；CHANGELOG 历史条目原文不改，本段只追加。
+
+- **① 待用户确认重启（需求 1）**：`AutoUpdater.cs` 一行不动，只把 `Apply()` 的调用时机从「下载完成自动」搬到用户点击后的 `Shell.ApplyPendingUpdate()`。下载 / 解压 / 校验成功后仅进入进程内内存态 `_updPhase=2` + `_updStage=4`，界面显示「更新已下载完成」「可重启更新」与主 CTA「重启更新」，状态栏给一次性回执；不点就一直不生成 `apply.bat`、不调用 `App.Quit()`、不写 `LastUpdated`。点击后先过 `UpdateState.CanUpgrade(_upd, App.Version)` 闸门（K4/L3），再 `Apply()` → `LooksValid()` 复核 → `LastUpdated` 写一次 → 沿用 3 秒 `DispatcherTimer` → `App.Quit()`，由 `apply.bat` 的 `copy /Y` + `start ""` 自动重启完成升级，全程无需手动操作。`UpdatePrimary()` / `UpdateAction()` 新增 `_updPhase==2` 分发，`BtnUpdateNow` 改绑 `UpdateSecondary()` → `CancelPendingUpdate()`（复用 `AutoUpdater.Cancel()` 清半成品、置 `_updCancelled`），`CheckUpdateAsync` 首行加守卫挡住定时与托盘并发检查（守卫在 `NoteCheck` 之前）。`UpdateState.Derive()` 只改文案与 stage=4 视图：追加 `readyPhase` 覆盖段令 `PrimaryText=重启更新` / `PrimaryEnabled=true`，`CheckEnabled` / `BadgeEnabled` 仍为 false；八态枚举、分支优先序、`CanUpgrade`、`UpdateSnapshot`、`WithRevision`、`UpdateStateHub` 逐字不动；v1.26.0 P0 六层防御与 G2 五处版本守卫一处不减。
+- **② 关闭询问窗组件样式（需求 2）**：根因是 `AskClose` 的 `new CheckBox()` 未指定 Style，落到 WPF 系统默认直角方块 + 直角虚线焦点框，与圆角自绘按钮混搭。新增 `Dialogs.CheckStyle()`（`Cached("check")`、16×16 圆角 5、颜色全走 `Hex(Theme.*)`、`FocusVisualStyle={x:Null}` + 模板内 `IsKeyboardFocused` 同圆角描边），纳入 `SwapTheme() → ResetStyles()` 既有重解析路径；`Dlg` 加可选 `bool compact=false`，**只让 `AskClose` 走紧凑骨架**（标题栏 36 / footer 48 / 内边距 16 / Body 0,0,0,6 / 窗口 460×196），既有约 20 处弹窗零影响。`OnClosing` 单一决策点、三态 `CloseChoice`、记住选择、必传 owner、`draggable:false`、`ShowInTaskbar=false`、`NoResize`、无边框与 `Shell.Anim()` 全部不动。
+- **③ 版本显示统一（需求 3）**：统一格式 `v{Version} · {形态}`，抽 `Shell.VersionLabel()` 纯函数供标题栏 `VersionBadge`（含同串 `ToolTip` 与 `TextTrimming` / `MaxWidth` 排版护栏）和关于页「版本」行消费；`Dialogs.cs` 两个使用说明弹窗直接拼同串并把中文硬编码「便携版/安装版」改走 `I18n.T`，分隔符统一 ` · `。形态复用既有词条与 `_de`（`installierte Version` / `portable Version`），**不新增形态词条**；关于页副标题 `AboutSub` 作为格式样板不动。本轮明确不做 R3-04（安装器）、R3-05（导出头 / 自检输出）；R3-06 调研结论为状态栏与托盘菜单当前不显示版本号，不新增。
+- **④ 版本 / 夹具 / 七语对齐**：`Program.cs`、`Setup/Installer.cs`、`_probe/release.json`、`_probe/pack.ps1` 统一 `1.26.2`；探针「假新版本」夹具 `UaVer` / `probeRes.Latest` / `_lib.sh UP` 统一 `1.26.3`（必须严格高于 `App.Version`，否则 `CanUpgrade` 闸门关闭造成自动更新专项假失败）；隔离护栏换 `qd1262/iso` 与 `UpdGuard("V1262")` 负控。新增 10 条中文文案全部 `A(zh,en,ja,ko,ru)` + `InitOverrides()` 内 `_de` 真译（德译 ≠ 英译、零汉字，繁中由 `Traditional()` 自动），`CHANGELOG.md` 只追加，`BuildChangelog()` 追加 v1.26.2 三条。
+- **回归证据（方案口径，以最终打包为准）**：`_probe/PageProbe.cs` 新增 `updconfirm <scen>` 专项（`wait` 独立验「不点就一直不 Apply」，`confirm` / `cancel` / `gate` / `exit` 覆盖点击交付、稍后重启、版本闸门与 ✕ 询问窗单一职责），`updassets deliver` 在 `_uaSawReady` 当帧补一次模拟点击以维持 250ms×12 tick 断言窗口，`updflow` 的 `keyReady` 与 F-24 的 enabled 判据按新语义拆分；`UpdateStateCheck()` 八态注入断言逐字不动。真实编译与最终资产体积 / 哈希值以最终回归为准，此处不预写。
+- **如实标注 / Known Issues**：待重启态**不跨进程保留**，残留包下次启动按 G1/G2 版本闸门忽略、绝不自动 Apply；`apply.bat` 用 `Encoding.Default`（非 936 代码页中文路径可能乱码）、`highestAvailable` 提权态、Win7 SP1 真机、真机端到端 `copy /Y` 受控升级、125% / 150% 真机 DPI、安装器 GUI 真实点击流仍未实跑；`--selftest-assets` 依赖 GitHub 可达，不可达按 INCONCLUSIVE 而非通过；外部鼠标 / 光标干扰只在严格命中特征时标 INCONCLUSIVE，不洗绿。
+
 ## v1.26.1 检查间隔新增每周/每月/每半年 / 关闭时内置询问窗
 
 按「好用就行，没有 bug 就行」的授权，本轮只做两个小优化，**自动更新机制本轮不动**，仍由 **DeepSeek 与 WorkBuddy 共同推进**。改动前快照 `H:/Core/_pre_v1261`（含 .git，可回退）保留；**零删除、不写正式注册表、真机安装 `D:\Stftware\QiDian` 未动**；CHANGELOG 历史条目原文不改，本段只追加。

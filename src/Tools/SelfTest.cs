@@ -288,8 +288,8 @@ namespace QiDian
             Check(sDownloading.Phase == UpdatePhase.Downloading && sDownloading.Pct == 45
                 && sDownloading.ShortText == I18n.T("下载中") + " 45%",
                 "状态机 Downloading：短文案带下载百分比", "Downloading 态=" + sDownloading.ShortText);
-            Check(sReady.Phase == UpdatePhase.ReadyRestart && sReady.ShortText == I18n.T("即将重启"),
-                "状态机 ReadyRestart：短文案为即将重启", "ReadyRestart 态=" + sReady.ShortText);
+            Check(sReady.Phase == UpdatePhase.ReadyRestart && sReady.ShortText == I18n.T("可重启更新"),
+                "状态机 ReadyRestart：短文案为可重启更新", "ReadyRestart 态=" + sReady.ShortText);
             Check(sCheckFailed.Phase == UpdatePhase.CheckFailed && sCheckFailed.Tone == UpdateTone.RiskMed
                 && sCheckFailed.Title == I18n.T("检查失败") && sCheckFailed.Detail.Length > 0,
                 "状态机 CheckFailed：原因只进 Detail 不进 ShortText", "CheckFailed 态=" + sCheckFailed.ShortText);

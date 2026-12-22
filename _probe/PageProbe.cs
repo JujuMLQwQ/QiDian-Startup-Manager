@@ -39,12 +39,12 @@ namespace QiDian
             AppPaths.Init();
             // v1.26.0 三个专项是独立入口（不走 App.Main），在这里按 App.Main 的顺序补一次启动结论对账：
             // 必须在 _stBak 备份与 _shell.Init() 之前；QIDIAN_SKIP_RECONCILE 供 S1X 等隔离专项显式关闭。
-            // v1.26.1 两个新专项（closeask / updint）同走 UpdGuard("V1261")：
+            // v1.26.1 两个新专项（closeask / updint）与 v1.26.2 的 updconfirm 同走 UpdGuard("V1262")：
             // 否则 Other.exe 负控不会命中 Exit(9)，护栏等于没验。
             if (args.Length > 3 && (args[3] == "updgate" || args[3] == "updflow" || args[3] == "updnotes"
-                || args[3] == "closeask" || args[3] == "updint"))
+                || args[3] == "closeask" || args[3] == "updint" || args[3] == "updconfirm"))
             {
-                if (!UpdGuard("V1261"))
+                if (!UpdGuard("V1262"))
                 {
                     string gscen = args.Length > 4 ? args[4] : "-";
                     Console.WriteLine("UPDGATESUM scen=" + gscen + " guard=1 checks=0");
@@ -57,6 +57,9 @@ namespace QiDian
                     if (args[3] == "updint")
                         Console.WriteLine("UPDINTSUM lang=- fail=0 checks=0 options= labels= selected="
                             + " timer4320_ok=0 due= status=");
+                    if (args[3] == "updconfirm")
+                        Console.WriteLine("UPDCONFIRMSUM scen=" + gscen + " lang=- fail=0 checks=0"
+                            + " apply=0 quit=0 lastupdated=- phase=- stage=-");
                     Environment.Exit(9);
                 }
                 try
@@ -240,6 +243,18 @@ namespace QiDian
                 var ui = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
                 ui.Tick += (s, e) => { ui.Stop(); UpdIntStart(app); };
                 ui.Start();
+                app.Run();
+                Console.WriteLine("EXIT");
+                return;
+            }
+
+            // v1.26.2：待用户确认重启专项（机制证据与夹具证据分开打印）
+            if (args.Length > 3 && args[3] == "updconfirm")
+            {
+                string scen = args.Length > 4 ? args[4] : "wait";
+                var uc = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+                uc.Tick += (s, e) => { uc.Stop(); UpdConfirmStart(app, scen); };
+                uc.Start();
                 app.Run();
                 Console.WriteLine("EXIT");
                 return;
@@ -2609,7 +2624,7 @@ namespace QiDian
         }
 
         // ============ v1.25.9 ①② 恢复态资产 + 焦点框专项（updassets [deliver]） ============
-        const string UaVer = "1.26.2";
+        const string UaVer = "1.26.3";
         static int _uaPass, _uaFail, _uaTicks, _uaMaxPct;
         static bool _uaDeliver, _uaSawDownloading, _uaSawReady, _uaDone, _uaSawChecking;
         static readonly List<string> _uaPhases = new List<string>();
@@ -2617,6 +2632,8 @@ namespace QiDian
         static long _uaReadyZip;
         static bool _uaReadyExe, _uaReadyMZ, _uaReadyValid;
         static string _uaReadySha = "";
+        static bool _uaClickedReady;
+        static string _uaLast0 = "";
 
         static void UaOk(string name, bool ok, string detail)
         {
@@ -2740,13 +2757,14 @@ namespace QiDian
             bool deliver = mode == "deliver";
             bool lazy = mode == "lazy";
             _uaDeliver = deliver;
+            _uaLast0 = Settings.Current.LastUpdated ?? "";
             string exe = AppPaths.ExePath.Replace('\\', '/');
             string data = AppPaths.DataDir.Replace('\\', '/');
             Console.WriteLine("ISO exe=" + exe + " data=" + data);
-            bool guard = exe.StartsWith("H:/Core/_out/qd1261/iso", StringComparison.OrdinalIgnoreCase)
+            bool guard = exe.StartsWith("H:/Core/_out/qd1262/iso", StringComparison.OrdinalIgnoreCase)
                 && exe.IndexOf("Stftware", StringComparison.OrdinalIgnoreCase) < 0
                 && string.Equals(Path.GetFileName(exe), "QDTarget.exe", StringComparison.OrdinalIgnoreCase);
-            if (!guard) { Console.WriteLine("V1261 GUARD FAIL " + exe); Console.WriteLine("UPDASSETS GUARD FAIL " + exe); Environment.Exit(9); return; }
+            if (!guard) { Console.WriteLine("V1262 GUARD FAIL " + exe); Console.WriteLine("UPDASSETS GUARD FAIL " + exe); Environment.Exit(9); return; }
 
             var upd = UaField("_upd") as UpdateChecker.Result;
             var assets = upd == null ? new List<AutoUpdater.Asset>() : upd.Assets;
@@ -2811,6 +2829,19 @@ namespace QiDian
                     catch { }
                 }
             UaOk("C3 弹窗 BtnStyle 契约", dok == 3, dok + "/3");
+            // v1.26.2：新增自绘 Style 须同步进焦点契约列表（MEMORY 口径）——closeask 的 CheckBox。
+            int cok = 0;
+            var cm = typeof(Dialogs).GetMethod("CheckStyle", BindingFlags.NonPublic | BindingFlags.Static);
+            if (cm != null)
+            {
+                try
+                {
+                    var cst = cm.Invoke(null, null) as Style;
+                    if (cst != null && cst.TargetType == typeof(CheckBox) && UaFocusContract(cst)) cok++;
+                }
+                catch { }
+            }
+            UaOk("C3b 关闭询问窗 CheckStyle 契约", cok == 1, cok + "/1");
             var neg1 = new Style(typeof(Button));
             neg1.Setters.Add(new Setter(FrameworkElement.FocusVisualStyleProperty, new Style(typeof(Control))));
             var neg2 = new Style(typeof(Button));
@@ -2841,6 +2872,23 @@ namespace QiDian
                 {
                     _uaSawReady = true;
                     UaCaptureReady();
+                    // v1.26.2：改为「用户点击后才 Apply」，deliver 必须在看到待重启态的当帧模拟一次点击，
+                    // 否则 D6–D12 与 F-20/F-21 整组假红。点击前先把「不点就不交付」的独立证据打印出来。
+                    if (deliver && !_uaClickedReady)
+                    {
+                        _uaClickedReady = true;
+                        string bat0 = Path.Combine(AutoUpdater.WorkDir, "apply.bat");
+                        UaOk("D0a 点击前未生成 apply.bat", !File.Exists(bat0), "bat=" + bat0);
+                        UaOk("D0b 点击前 LastUpdated 未变",
+                            string.Equals(Settings.Current.LastUpdated, _uaLast0, StringComparison.Ordinal),
+                            "last=" + Settings.Current.LastUpdated + " init=" + _uaLast0);
+                        UaOk("D0c 点击前未调用 App.Quit", !Quitting(), "quitting=" + Quitting());
+                        var cta = _win.FindName("BtnUpdateGet") as Button;
+                        _win.Dispatcher.BeginInvoke(new Action(delegate ()
+                        {
+                            if (cta != null) cta.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        }), DispatcherPriority.Background);
+                    }
                 }
             };
 
@@ -3007,14 +3055,14 @@ namespace QiDian
                 + (string.IsNullOrEmpty(detail) ? "" : " :: " + detail));
         }
 
-        /// <summary>共用隔离护栏：exe 必须落在 _out/qd1261/iso_ 下且名为 QDTarget.exe，且不在真机目录。</summary>
+        /// <summary>共用隔离护栏：exe 必须落在 _out/qd1262/iso_ 下且名为 QDTarget.exe，且不在真机目录。</summary>
         static bool UpdGuard(string prefix)
         {
             string exe = AppPaths.ExePath.Replace('\\', '/');
-            bool ok = exe.StartsWith("H:/Core/_out/qd1261/iso_", StringComparison.OrdinalIgnoreCase)
+            bool ok = exe.StartsWith("H:/Core/_out/qd1262/iso_", StringComparison.OrdinalIgnoreCase)
                 && exe.IndexOf("Stftware", StringComparison.OrdinalIgnoreCase) < 0
                 && string.Equals(Path.GetFileName(exe), "QDTarget.exe", StringComparison.OrdinalIgnoreCase);
-            // 两种标记都打：V1261 是本轮口径，UPDGATE 是历史回归脚本的负控标记。
+            // 两种标记都打：V1262 是本轮口径，UPDGATE 是历史回归脚本的负控标记。
             if (!ok)
             {
                 Console.WriteLine((prefix ?? "UPDGATE") + " GUARD FAIL exe=" + exe);
@@ -3077,7 +3125,7 @@ namespace QiDian
             var badge = _win.FindName("UpdBadgeText") as TextBlock;
             var f0 = UpdFileState();
 
-            Gk(UpdGuard("V1261"), "G-01 隔离护栏", exe);
+            Gk(UpdGuard("V1262"), "G-01 隔离护栏", exe);
             Gk(upd == null || (upd.Latest ?? "") == diskLatest, "G-02 恢复态与磁盘同源",
                 "upd=" + (upd == null ? "null" : upd.Latest) + " disk=" + diskLatest);
             Gk(snap0.Phase == _shell.CaptureUpdate().Phase, "G-03 启动稳定态", _gatePhase0);
@@ -3193,7 +3241,7 @@ namespace QiDian
             var s0 = UpdateStateHub.Current;
             _flPhase0 = s0.Phase.ToString();
             var get = _win.FindName("BtnUpdateGet") as Button;
-            Fk(UpdGuard("V1261"), "F-01 隔离护栏", exe);
+            Fk(UpdGuard("V1262"), "F-01 隔离护栏", exe);
             Fk(s0.Phase == UpdatePhase.Newer && s0.CanGet, "F-02 夹具为可升级态", s0.Phase.ToString());
             Fk(get != null && get.Visibility == Visibility.Visible && get.IsEnabled,
                 "F-03 主 CTA 可见可点", get == null ? "null" : get.Visibility + "/" + get.IsEnabled);
@@ -3247,7 +3295,7 @@ namespace QiDian
             string keyPreparing = I18n.T("准备中…");
             string keyChecking = I18n.T("正在检查…");
             string keyDownload = I18n.T("下载中");
-            string keyReady = I18n.T("即将重启");
+            string keyReady = I18n.T("重启更新");
             // 序列串已把空格替成 ~ 防 kv() 断词；序列断言必须用同步 ~ 化的同键译文，
             // 否则 de-DE / ko-KR / en-US 等含空格译名一律假红。原 4 个 key 供 F-24 逐字比对用。
             string kPrepT = keyPreparing.Replace(" ", "~");
@@ -3269,7 +3317,7 @@ namespace QiDian
             Fk(UpdateStateHub.CheckCount == 0, "F-19 流程中零联网检查",
                 "checks=" + UpdateStateHub.CheckCount);
             Fk(term.Phase == UpdatePhase.ReadyRestart && _shell.UpdateStage == 4,
-                "F-20 终态就绪即将重启", term.Phase + "/" + _shell.UpdateStage);
+                "F-20 终态就绪待用户确认重启", term.Phase + "/" + _shell.UpdateStage);
             Fk(seqOk, "F-21 真实主 CTA 文案序列逐语一致", primaryReal);
             Fk(pctMono, "F-22 Pct 单调不减", "pctMono=" + pctMono);
             Fk(noEmpty, "F-23 PrimaryText 永不为空", "");
@@ -3286,13 +3334,13 @@ namespace QiDian
             var tablePrimary = new List<string>();
             // F-24 阶段表注入的 upd 必须真的带 Release 结论：UpdateState.Derive 的
             // newer = CanUpgrade(upd, App.Version) 只认「检查成功 + Latest 严格高于自身版本」。
-            // 本轮 App.Version = 1.26.1，故 Latest 用 QA 假新版本 1.26.2（同 _lib.sh 的 UP）；
+            // 本轮 App.Version = 1.26.2，故 Latest 用 QA 假新版本 1.26.3（同 _lib.sh 的 UP）；
             // 否则 ReleaseTitle/ReleaseNotes 被置空、ShowRelease=false，9 字段逐语假红。
             // Title/Notes 的期望值统一走 UpdateChecker.SanitizeRelease，不改 UpdateState.cs / Derive。
             var probeRes = new UpdateChecker.Result
             {
-                Ok = true, Latest = "1.26.2", Newer = true,
-                Title = "v1.26.2", Notes = "QA release notes"
+                Ok = true, Latest = "1.26.3", Newer = true,
+                Title = "v1.26.3", Notes = "QA release notes"
             };
             var probeRel = UpdateChecker.SanitizeRelease(probeRes.Title, probeRes.Notes);
             for (int stg = 1; stg <= 5; stg++)
@@ -3313,13 +3361,17 @@ namespace QiDian
                     : stg == 4 ? keyReady
                     : I18n.T("立即更新");
                 string wantCheck = (stg == 1 || stg == 2) ? keyChecking : I18n.T("立即检查");
-                bool wantEnabled = stg == 5;
+                // v1.26.2 R1-05：stage=4 主 CTA 可点（readyPhase 覆盖段），
+                // CheckEnabled / BadgeEnabled 在 stage=4 仍为 false，只有 stage=5 才全部放开。
+                bool wantPrimaryEnabled = stg == 4 || stg == 5;
+                bool wantCheckEnabled = stg == 5;
+                bool wantBadgeEnabled = stg == 5;
                 bool fieldsOk = ws.PrimaryText == wantPrimary
-                    && ws.PrimaryEnabled == wantEnabled
+                    && ws.PrimaryEnabled == wantPrimaryEnabled
                     && ws.PrimaryVisible
                     && ws.CheckText == wantCheck
-                    && ws.CheckEnabled == wantEnabled
-                    && ws.BadgeEnabled == wantEnabled
+                    && ws.CheckEnabled == wantCheckEnabled
+                    && ws.BadgeEnabled == wantBadgeEnabled
                     && ws.ReleaseTitle == probeRel.Title
                     && ws.ReleaseNotes == probeRel.Notes
                     && ws.ShowRelease;
@@ -3977,5 +4029,255 @@ namespace QiDian
             try { app.Shutdown(); } catch { }
             Environment.Exit(_uiFail == 0 ? 0 : 1);
         }
+
+        // ==================== v1.26.2 专项：updconfirm <wait|confirm|cancel|gate|exit> ====================
+        // 机制证据（不点就不 Apply）与夹具证据（deliver 当帧点击）分开打印，失败先排查夹具版本与隔离目录。
+        static int _ucFail, _ucChecks, _ucTicks;
+        static bool _ucSawReady, _ucApply, _ucQuit, _ucDone, _ucBat0;
+        static string _ucScen = "wait", _ucLast0 = "";
+        static DispatcherTimer _ucTimer;
+
+        static void UcOk(string id, bool ok, string detail)
+        {
+            _ucChecks++;
+            if (!ok) _ucFail++;
+            Console.WriteLine("UPDCONFIRM " + (ok ? "PASS " : "FAIL ") + id
+                + (string.IsNullOrEmpty(detail) ? "" : " :: " + detail));
+        }
+
+        static string UcBat() { return Path.Combine(AutoUpdater.WorkDir, "apply.bat"); }
+
+        static int UcPhase()
+        {
+            try { return (int)(UaField("_updPhase") ?? 0); } catch { return -1; }
+        }
+
+        static void UcSetField(string n, object v)
+        {
+            var f = typeof(Shell).GetField(n, BindingFlags.NonPublic | BindingFlags.Instance);
+            if (f != null) f.SetValue(_shell, v);
+        }
+
+        static void UcSetStage(int stage)
+        {
+            var m = typeof(Shell).GetMethod("SetUpdateStage", BindingFlags.NonPublic | BindingFlags.Instance);
+            if (m != null) m.Invoke(_shell, new object[] { stage });
+        }
+
+        static void UcClick(string name)
+        {
+            var b = _win.FindName(name) as Button;
+            if (b != null) b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+
+        static void UpdConfirmStart(Application app, string scen)
+        {
+            _ucScen = (scen == "confirm" || scen == "cancel" || scen == "gate" || scen == "exit") ? scen : "wait";
+            string exe = AppPaths.ExePath.Replace('\\', '/');
+            UcOk("U-01 隔离护栏", UpdGuard("V1262"), exe);
+            _ucLast0 = Settings.Current.LastUpdated ?? "";
+            _ucBat0 = File.Exists(UcBat());
+            if (_ucScen == "gate") { UcGate(); UcFinish(app); return; }
+            if (_ucScen == "exit") { UcExit(app); return; }
+            var s0 = UpdateStateHub.Current;
+            UcOk("U-02 夹具为可升级态", s0.Phase == UpdatePhase.Newer && s0.CanGet,
+                s0.Phase + "/canget=" + s0.CanGet);
+            var get = _win.FindName("BtnUpdateGet") as Button;
+            UcOk("U-03 主 CTA 可见可点",
+                get != null && get.Visibility == Visibility.Visible && get.IsEnabled,
+                get == null ? "null" : get.Visibility + "/" + get.IsEnabled);
+            UcOk("U-04 点击前未生成 apply.bat", !_ucBat0, "bat=" + _ucBat0);
+            UpdateStateHub.Changed += UcChanged;
+            if (get != null && get.IsEnabled) get.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            _ucTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            _ucTimer.Tick += delegate (object s, EventArgs e) { UcTick(app); };
+            _ucTimer.Start();
+        }
+
+        static void UcChanged()
+        {
+            var s = UpdateStateHub.Current;
+            if (s.Phase != UpdatePhase.ReadyRestart || _ucSawReady) return;
+            _ucSawReady = true;
+            UcOk("U-05 下载完成停在待重启态", _shell.UpdateStage == 4, "stage=" + _shell.UpdateStage);
+            UcOk("U-06 待重启态未生成 apply.bat", !File.Exists(UcBat()) || _ucBat0,
+                "bat=" + File.Exists(UcBat()) + " init=" + _ucBat0);
+            UcOk("U-07 待重启态 LastUpdated 未写",
+                string.Equals(Settings.Current.LastUpdated, _ucLast0, StringComparison.Ordinal),
+                "last=" + Settings.Current.LastUpdated + " init=" + _ucLast0);
+            UcOk("U-08 待重启态未调用 App.Quit", !Quitting(), "quitting=" + Quitting());
+            UcOk("U-09 主 CTA 为重启更新且可点",
+                s.PrimaryText == I18n.T("重启更新") && s.PrimaryEnabled && s.PrimaryVisible,
+                s.PrimaryText + "/" + s.PrimaryEnabled + "/" + s.PrimaryVisible);
+            UcOk("U-10 检查与胶囊 Derive 语义仍禁用", !s.CheckEnabled && !s.BadgeEnabled,
+                "check=" + s.CheckEnabled + " badge=" + s.BadgeEnabled);
+            // Changed 在 Publish 内部同步触发，控件属性此时还没被 RenderUpdate 赋值：
+            // 控件级断言与模拟点击都推迟到下一帧，避免读到上一帧的旧值造成假红。
+            _win.Dispatcher.BeginInvoke(new Action(delegate () { UcViewCheck(); }),
+                DispatcherPriority.Background);
+            if (_ucScen == "confirm" || _ucScen == "cancel")
+            {
+                string ctl = _ucScen == "confirm" ? "BtnUpdateGet" : "BtnUpdateNow";
+                _win.Dispatcher.BeginInvoke(new Action(delegate () { UcClick(ctl); }),
+                    DispatcherPriority.Background);
+            }
+        }
+
+        /// <summary>RenderUpdate 赋值完成后的视图级断言（胶囊 / 副入口）。</summary>
+        static void UcViewCheck()
+        {
+            var now = _win.FindName("BtnUpdateNow") as Button;
+            UcOk("U-11 副入口为稍后重启且可点",
+                now != null && now.IsEnabled && string.Equals(now.Content as string, I18n.T("稍后重启"), StringComparison.Ordinal),
+                now == null ? "null" : Convert.ToString(now.Content) + "/" + now.IsEnabled);
+            var badge = _win.FindName("BtnUpdateBadge") as Button;
+            UcOk("U-12 胶囊作为主 CTA 视图可点", badge != null && badge.IsEnabled,
+                badge == null ? "null" : badge.IsEnabled.ToString());
+        }
+
+        static void UcTick(Application app)
+        {
+            _ucTicks++;
+            bool bat = File.Exists(UcBat());
+            string res = AutoUpdater.ReadApplyResult();
+            if ((bat && !_ucBat0) || res == "OK") _ucApply = true;
+            if (Quitting()) _ucQuit = true;
+            int phase = UcPhase();
+            bool done = false;
+            // wait 跨过 3 秒自动重启窗口（20×250ms = 5s）仍不点，独立验「不点就一直不 Apply」。
+            if (_ucScen == "wait" && _ucSawReady && _ucTicks >= 20) done = true;
+            else if (_ucScen == "confirm" && res == "OK" && _ucQuit) done = true;
+            else if (_ucScen == "cancel" && _ucSawReady && _ucTicks >= 4 && phase == 0) done = true;
+            else if (_ucTicks > 120) done = true;
+            if (!done) return;
+            _ucTimer.Stop();
+            UcFinish(app);
+        }
+
+        /// <summary>gate：伪造旧结论 + 待重启态，点击必须被 CanUpgrade 闸门挡下，绝不 Apply。</summary>
+        static void UcGate()
+        {
+            var stale = new UpdateChecker.Result { Ok = true, Latest = App.Version, Newer = true };
+            UcOk("U-05 旧结论 CanUpgrade=false", !UpdateState.CanUpgrade(stale, App.Version),
+                "latest=" + stale.Latest + " app=" + App.Version);
+            UcSetField("_upd", stale);
+            UcSetField("_updPhase", 2);
+            UcSetStage(4);
+            bool batBefore = File.Exists(UcBat());
+            var badge = _win.FindName("BtnUpdateBadge") as Button;
+            if (badge != null && badge.IsEnabled) badge.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            UcOk("U-06 点击不绕过 CanUpgrade", !File.Exists(UcBat()) || batBefore,
+                "batBefore=" + batBefore + " batAfter=" + File.Exists(UcBat()));
+            UcOk("U-07 闸门拒绝后回 stage=0", _shell.UpdateStage == 0, "stage=" + _shell.UpdateStage);
+            UcOk("U-08 未调用 App.Quit", !Quitting(), "quitting=" + Quitting());
+            UcOk("U-09 LastUpdated 未变",
+                string.Equals(Settings.Current.LastUpdated, _ucLast0, StringComparison.Ordinal),
+                "last=" + Settings.Current.LastUpdated + " init=" + _ucLast0);
+        }
+
+        /// <summary>exit：Q5 —— 点 ✕ 的询问窗不叠加「有更新待重启」，关闭流程保持单一职责。</summary>
+        static void UcExit(Application app)
+        {
+            SetAppWin();
+            Settings.Current.CloseAction = 0;
+            Settings.Current.CloseToTray = false;
+            SetAppTray(null);
+            SetQuitting(false);
+            var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            t.Tick += (s, e) => { t.Stop(); UcExitInteract(); };
+            t.Start();
+            // 兜底：询问窗若没被正常关闭，ShowDialog 的嵌套帧不能把探针挂住。
+            var guardT = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2000) };
+            guardT.Tick += (s, e) =>
+            {
+                guardT.Stop();
+                try
+                {
+                    foreach (Window w in Application.Current.Windows)
+                        if (!ReferenceEquals(w, _win)) { try { w.Close(); } catch { } }
+                }
+                catch { }
+            };
+            guardT.Start();
+            var ev = InvokeClosing();
+            UcOk("U-11 OnClosing 先置 Cancel", ev.Cancel, "cancel=" + ev.Cancel);
+            UcFinish(app);
+        }
+
+        static void UcExitInteract()
+        {
+            var dlg = AskDlg();
+            UcOk("U-06 询问窗出现", dlg != null, "lang=" + I18n.Lang);
+            if (dlg == null) return;
+            var texts = DlgTexts(dlg);
+            string[] hints = { I18n.T("重启更新"), I18n.T("可重启更新"),
+                               I18n.T("更新已下载完成"), I18n.T("稍后重启") };
+            int hit = 0;
+            foreach (var h in hints) if (texts.Contains(h)) hit++;
+            UcOk("U-07 询问窗不叠加待重启提示", hit == 0, "hit=" + hit);
+            UcOk("U-08 七语文案齐全", DlgMissingTexts(dlg) == 0, "texts=" + texts.Count);
+            var cbs = All<CheckBox>(dlg);
+            bool styleOk = cbs.Count == 1 && UaFocusContract(cbs[0].Style) && cbs[0].FocusVisualStyle == null;
+            UcOk("U-09 勾选框自绘样式契约", styleOk, "count=" + cbs.Count);
+            UcOk("U-10 无边框且不可缩放", dlg.WindowStyle == WindowStyle.None
+                && dlg.ResizeMode == ResizeMode.NoResize && dlg.Owner == _win && !dlg.ShowInTaskbar,
+                "style=" + dlg.WindowStyle + " resize=" + dlg.ResizeMode);
+            bool clicked = ClickDlg(I18n.T("取消"));
+            UcOk("U-12 取消按钮命中", clicked, "clicked=" + clicked);
+            if (!clicked) { try { dlg.Close(); } catch { } }
+        }
+
+        static void UcFinish(Application app)
+        {
+            if (_ucDone) return;
+            _ucDone = true;
+            string res = AutoUpdater.ReadApplyResult();
+            int phase = UcPhase();
+            int stage = _shell.UpdateStage;
+            string last = Settings.Current.LastUpdated ?? "";
+            bool lastSame = string.Equals(last, _ucLast0, StringComparison.Ordinal);
+            if (_ucScen == "wait")
+            {
+                UcOk("U-20 不点击始终不 Apply", !_ucApply, "apply=" + _ucApply + " bat=" + File.Exists(UcBat()));
+                UcOk("U-21 不点击始终不 Quit", !_ucQuit, "quit=" + _ucQuit);
+                UcOk("U-22 不点击 LastUpdated 不变", lastSame, "last=" + last + " init=" + _ucLast0);
+                UcOk("U-23 仍在待重启态", phase == 2 && stage == 4, "phase=" + phase + " stage=" + stage);
+                UcOk("U-24 并发检查被守卫挡下", UpdateStateHub.CheckCount == 0,
+                    "checks=" + UpdateStateHub.CheckCount + " ticks=" + _ucTicks);
+            }
+            else if (_ucScen == "confirm")
+            {
+                UcOk("U-20 点击后生成 apply.bat 并回执 OK", _ucApply && res == "OK",
+                    "apply=" + _ucApply + " res=" + res);
+                UcOk("U-21 点击后 3 秒自动退出", _ucQuit, "quit=" + _ucQuit);
+                UcOk("U-22 LastUpdated 写入目标版本", last == UaVer, "last=" + last + " expect=" + UaVer);
+                UcOk("U-23 状态机仍在待重启态", phase == 2 && stage == 4, "phase=" + phase + " stage=" + stage);
+            }
+            else if (_ucScen == "cancel")
+            {
+                UcOk("U-20 稍后重启不交付", !_ucApply, "apply=" + _ucApply);
+                UcOk("U-21 Cancel 清掉半成品",
+                    !File.Exists(AutoUpdater.ZipPath) && !File.Exists(AutoUpdater.NewExe),
+                    "zip=" + File.Exists(AutoUpdater.ZipPath) + " new=" + File.Exists(AutoUpdater.NewExe));
+                UcOk("U-22 回稳态", phase == 0 && stage == 0, "phase=" + phase + " stage=" + stage);
+                bool cancelled = false;
+                try { cancelled = (bool)(UaField("_updCancelled") ?? false); } catch { }
+                UcOk("U-23 _updCancelled 置位", cancelled, "cancelled=" + cancelled);
+                UcOk("U-24 LastUpdated 不变", lastSame, "last=" + last + " init=" + _ucLast0);
+            }
+            else if (_ucScen == "exit")
+            {
+                UcOk("U-20 关闭流程不触发 Apply", !_ucApply, "apply=" + _ucApply);
+            }
+            Console.WriteLine("UPDCONFIRMSUM scen=" + _ucScen + " lang=" + I18n.Lang
+                + " fail=" + _ucFail + " checks=" + _ucChecks
+                + " apply=" + (_ucApply ? 1 : 0) + " quit=" + (_ucQuit ? 1 : 0)
+                + " lastupdated=" + (last.Length == 0 ? "-" : last)
+                + " phase=" + phase + " stage=" + stage);
+            try { _win.Close(); } catch { }
+            try { app.Shutdown(); } catch { }
+            Environment.Exit(_ucFail == 0 ? 0 : 1);
+        }
+
     }
 }

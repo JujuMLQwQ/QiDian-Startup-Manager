@@ -362,7 +362,13 @@ namespace QiDian
             _win.Closing += (s, e) => { SaveWindowState(); };
 
             var vb = Find<TextBlock>("VersionBadge");
-            if (vb != null) vb.Text = "v" + App.Version + (AppPaths.Portable ? " · " + I18n.T("便携") : "");
+            if (vb != null)
+            {
+                // v1.26.2 R3-01/03：完整文案不省略形态；德语等长译由 XAML 的 MaxWidth /
+                // TextTrimming 护栏兜底，ToolTip 承载同串，避免挤压标题栏相邻控件。
+                vb.Text = VersionLabel();
+                vb.ToolTip = VersionLabel();
+            }
 
             t0 = Prof.Span("Init 管理员与托盘状态", t0);
             SetStatus(I18n.T("就绪") + " · " + I18n.T("正在扫描启动项…"));
@@ -2828,6 +2834,15 @@ namespace QiDian
 
         const string MitText = "MIT License\r\n\r\nCopyright (c) 2025 JujuMLQwQ\r\n\r\nPermission is hereby granted, free of charge, to any person obtaining a copy\r\nof this software and associated documentation files (the \"Software\"), to deal\r\nin the Software without restriction, including without limitation the rights\r\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\r\ncopies of the Software, and to permit persons to whom the Software is\r\nfurnished to do so, subject to the following conditions:\r\n\r\nThe above copyright notice and this permission notice shall be included in all\r\ncopies or substantial portions of the Software.\r\n\r\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\r\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\r\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\r\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\r\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\r\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\r\nSOFTWARE.";
 
+        /// <summary>
+        /// v1.26.2 R3-01：统一的版本显示格式 v{Version} · {形态}。
+        /// 纯函数：不读 UI、不写盘、不发网络；形态复用既有 I18n「安装版 / 便携版」词条。
+        /// </summary>
+        internal static string VersionLabel()
+        {
+            return "v" + App.Version + " · " + I18n.T(AppPaths.Portable ? "便携版" : "安装版");
+        }
+
         void BuildAbout()
         {
             var info = Find<StackPanel>("AboutInfo");
@@ -2844,7 +2859,7 @@ namespace QiDian
             {
                 info.Children.Clear();
                 AddInfo(info, I18n.T("名称"), "启点 · 启动管理器（QiDian Startup Manager）");
-                AddInfo(info, I18n.T("版本"), "v" + App.Version);
+                AddInfo(info, I18n.T("版本"), VersionLabel());
                 AddInfo(info, I18n.T("运行环境"), OsInfo.FullName + "  ·  CLR " + Environment.Version);
                 AddInfo(info, I18n.T("安装形态"), I18n.T(AppPaths.Portable ? "便携版" : "安装版"));
                 AddInfo(info, I18n.T("数据目录"), AppPaths.DataDir);
@@ -3080,6 +3095,13 @@ namespace QiDian
             host.Children.Clear();
             // v1.26.0 新增 3 条七语真译词条（含 _de 德译与繁中转换）；v1.25.9 新增 3 条；v1.25.8 新增 3 条；v1.25.7 复用既有七语词条。
             // v1.26.1 新增 3 条七语真译词条（含 _de 德译与繁中转换）。
+            // v1.26.2 新增 3 条七语真译词条（含 _de 德译与繁中转换），历史各组逐字不动。
+            AddLog(host, "v1.26.2", new string[]
+            {
+                I18n.T("自动更新下载完成后不再自动重启：界面显示「更新已下载完成」与「重启更新」，点一下才自动重启并更新到新版本，正在工作时不会被打断；也可点「稍后重启」取消，残留包下次启动按版本闸门忽略。"),
+                I18n.T("关闭询问窗的勾选框改用与主程序同族的自绘圆角样式，颜色随主题切换；窗口留白整体收紧，三态决策、记住选择与无边框不可拖动的行为不变。"),
+                I18n.T("版本号统一显示为「v{版本} · 安装版/便携版」：标题栏胶囊、关于页版本行与两个使用说明弹窗都带形态标识，复用既有七语词条与德语真译，不新增形态词条。"),
+            });
             AddLog(host, "v1.26.1", new string[]
             {
                 I18n.T("检查间隔新增「每周 / 每月 / 每半年」三档（168 / 720 / 4320 小时），下拉与状态栏改用频率词；定时器轮询间隔夹取到 24 小时以内，真正的检查间隔仍由节流判定负责，长周期不再抛异常。"),
@@ -3550,11 +3572,11 @@ namespace QiDian
         UpdateChecker.Result _upd;
         DispatcherTimer _updTimer;
         bool _updBusy;
-        int _updPhase;        // 0 空闲 / 1 下载中 / 2 已交付升级脚本，等待重启
+        int _updPhase;        // 0 空闲 / 1 下载中 / 2 已下载完成，等待用户确认重启
         int _updPct;
         string _updErr = "";
         bool _updCancelled;   // 本次启动里用户点过「暂不更新」，不再自动重试
-        // v1.26.0：表现层阶段（0 稳态 / 1 准备中 / 2 检查中 / 3 下载中 / 4 即将重启 / 5 失败可重试）。
+        // v1.26.0：表现层阶段（0 稳态 / 1 准备中 / 2 检查中 / 3 下载中 / 4 待用户确认重启 / 5 失败可重试）。
         // 不改八态枚举、不改 _updPhase 的 0/1/2 语义；只影响按钮视图，托盘与状态文案逐字不变。
         int _updStage;
         UpdateSnapshot _updSnap;   // 仅缓存最近一次 RenderUpdate 的只读快照，不是状态源
@@ -3632,7 +3654,7 @@ namespace QiDian
             var aboutBtn = Find<Button>("BtnCheckUpdate");
             if (aboutBtn != null) aboutBtn.Click += (s, e) => { UpdatePrimary(); };
             var nowBtn = Find<Button>("BtnUpdateNow");
-            if (nowBtn != null) nowBtn.Click += (s, e) => { UpdatePrimary(); };
+            if (nowBtn != null) nowBtn.Click += (s, e) => { UpdateSecondary(); };
             var getBtn = Find<Button>("BtnUpdateGet");
             if (getBtn != null) getBtn.Click += (s, e) => { UpdateAction(); };
             // 标题栏右上角那枚常驻状态胶囊：点它有新版就升级（或开发布页），否则当场查一次
@@ -3787,6 +3809,8 @@ namespace QiDian
 
         void UpdatePrimary()
         {
+            // v1.26.2 A4：胶囊（BtnUpdateBadge）与关于页（BtnCheckUpdate）在待重启态等价于主 CTA。
+            if (_updPhase == 2) { ApplyPendingUpdate(); return; }
             if (_updBusy || _updPhase != 0) return;
             // G2 闸门①：旧结论绝不进入任何动作，只按自身版本重算出的 newer 决策。
             bool upgradeable = UpdateState.CanUpgrade(_upd, App.Version);
@@ -3814,6 +3838,8 @@ namespace QiDian
                 SetStatus(I18n.T("已暂不更新"));
                 return;
             }
+            // v1.26.2 A4：设置页主 CTA（BtnUpdateGet）在待重启态直达「重启更新」动作。
+            if (_updPhase == 2) { ApplyPendingUpdate(); return; }
             // G2 闸门②：取消分支继续只认 _updPhase==1，其余动作一律过版本闸门。
             if (!UpdateState.CanUpgrade(_upd, App.Version)) { SetUpdateStage(0); return; }
             // 设置页主 CTA 的点击首行同步进入 stage=1：按钮当场禁用变字，恰好 Publish 一次。
@@ -3826,6 +3852,64 @@ namespace QiDian
                 if (Settings.Current.AutoUpdate) StartAutoUpdate();
                 else { SetUpdateStage(0); OpenUrl(_upd.Page); }
             });
+        }
+
+        /// <summary>
+        /// v1.26.2 A2：「重启更新」的主 CTA 动作。原 BeginDownload 成功分支里
+        /// Apply() / LooksValid() / LastUpdated / 3 秒 DispatcherTimer → App.Quit() 整段原样搬迁至此，
+        /// 只把触发点从「下载完成自动」改为「用户点击后」；AutoUpdater.cs 一行不动。
+        /// </summary>
+        void ApplyPendingUpdate()
+        {
+            // 新点击路径必须先过 CanUpgrade（G2 全链路唯一「是否升级」事实源），绝不裸用 upd.Newer。
+            if (_updPhase != 2 || !UpdateState.CanUpgrade(_upd, App.Version)) { SetUpdateStage(0); return; }
+            string ver = _upd == null ? "" : (_upd.Latest ?? "");
+            string err = AutoUpdater.Apply();
+            if (err != null)
+            {
+                _updPhase = 0;
+                _updErr = err;
+                SetUpdateStage(5);
+                SetStatus(I18n.T("自动更新失败") + " · " + I18n.T(err));
+                return;
+            }
+            // v1.25.4 R5：收紧 LastUpdated 写入时机，交付前再复核一次主程序可用性。
+            if (!AutoUpdater.LooksValid())
+            {
+                _updPhase = 0;
+                _updErr = "更新包里的主程序不可用";
+                SetUpdateStage(5);
+                SetStatus(I18n.T("自动更新失败") + " · " + I18n.T(_updErr));
+                return;
+            }
+            Settings.Current.LastUpdated = ver;
+            Settings.Current.Save();
+            SetStatus(I18n.T("正在重启更新"));
+            var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+            t.Tick += (s, e) => { t.Stop(); App.Quit(); };
+            t.Start();
+        }
+
+        /// <summary>
+        /// v1.26.2 A3：「稍后重启」副入口。复用 AutoUpdater.Cancel() 清半成品、回稳态，
+        /// _updCancelled 阻止本次启动自动重下；用户仍可点「立即更新」手动重走一轮。
+        /// </summary>
+        void CancelPendingUpdate()
+        {
+            if (_updPhase != 2) return;
+            AutoUpdater.Cancel();
+            _updPhase = 0;
+            _updErr = "";
+            _updCancelled = true;
+            SetUpdateStage(0);
+            SetStatus(I18n.T("已暂不更新"));
+        }
+
+        /// <summary>v1.26.2 A4：BtnUpdateNow 在待重启态是「稍后重启」，其余态沿用原主 CTA 行为。</summary>
+        void UpdateSecondary()
+        {
+            if (_updPhase == 2) { CancelPendingUpdate(); return; }
+            UpdatePrimary();
         }
 
         /// <summary>发现新版后由软件自己完成下载 → 解压 → 校验 → 交付延时脚本 → 重启。</summary>
@@ -3937,31 +4021,12 @@ namespace QiDian
                         SetStatus(I18n.T("自动更新失败") + " · " + I18n.T(err));
                         return;
                     }
+                    // v1.26.2 A1：下载 / 解压 / 校验完成只进入「待用户确认重启」内存态：
+                    // 不再 Apply()、不再生成 apply.bat、不再 Quit()、不写 LastUpdated，
+                    // 业务逻辑整段搬到 ApplyPendingUpdate()，由用户点击才触发（A2）。
                     _updPhase = 2;
                     SetUpdateStage(4);
-                    err = AutoUpdater.Apply();
-                    if (err != null)
-                    {
-                        _updPhase = 0;
-                        _updErr = err;
-                        SetUpdateStage(5);
-                        return;
-                    }
-                    // v1.25.4 R5：收紧 LastUpdated 写入时机，交付前再复核一次主程序可用性。
-                    if (!AutoUpdater.LooksValid())
-                    {
-                        _updPhase = 0;
-                        _updErr = "更新包里的主程序不可用";
-                        SetUpdateStage(5);
-                        SetStatus(I18n.T("自动更新失败") + " · " + I18n.T(_updErr));
-                        return;
-                    }
-                    Settings.Current.LastUpdated = ver;
-                    Settings.Current.Save();
-                    SetStatus(I18n.T("更新已就绪，即将重启"));
-                    var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
-                    t.Tick += (s, e) => { t.Stop(); App.Quit(); };
-                    t.Start();
+                    SetStatus(CaptureUpdate(false).StatusText);
                 });
             });
         }
@@ -4014,6 +4079,12 @@ namespace QiDian
             {
                 nowBtn.IsEnabled = snap.CheckEnabled;
                 nowBtn.Content = snap.CheckText;
+                // v1.26.2 A6：待重启态把副入口改造成「稍后重启」（走 UpdateSecondary → CancelPendingUpdate）。
+                if (snap.Phase == UpdatePhase.ReadyRestart)
+                {
+                    nowBtn.IsEnabled = true;
+                    nowBtn.Content = I18n.T("稍后重启");
+                }
             }
             if (getBtn != null)
             {
@@ -4046,7 +4117,8 @@ namespace QiDian
                 var bdot = Find<Ellipse>("UpdBadgeDot");
                 if (bdot != null) bdot.Fill = bc;
                 badge.ToolTip = t + " · " + sub;
-                badge.IsEnabled = snap.BadgeEnabled;
+                // v1.26.2 A6：胶囊在待重启态作为主 CTA 可点；BadgeEnabled 的 Derive 语义不变（仍 false）。
+                badge.IsEnabled = snap.BadgeEnabled || snap.Phase == UpdatePhase.ReadyRestart;
                 badge.Visibility = Visibility.Visible;
             }
 
@@ -4103,7 +4175,8 @@ namespace QiDian
 
         void CheckUpdateAsync(bool silent)
         {
-            if (_updBusy) return;
+            // v1.26.2 A7：待重启态挡住定时 / 托盘并发检查；守卫在 NoteCheck 之前，F-19 不回归。
+            if (_updBusy || _updPhase == 2) return;
             UpdateStateHub.NoteCheck(silent);
             _updBusy = true;
             SetUpdateStage(2);

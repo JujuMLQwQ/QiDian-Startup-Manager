@@ -75,6 +75,49 @@ namespace QiDian
             });
         }
 
+        /// <summary>
+        /// v1.26.2：关闭询问窗勾选框的自绘样式（与 BtnStyle / 主窗口 Switch 同族）。
+        /// 16×16 圆角 5 方框 + 勾选标记，颜色全部经 Hex(Theme.*)，切换主题靠 ResetStyles() 重解析。
+        /// FocusVisualStyle={x:Null} + 模板内 IsKeyboardFocused 同圆角描边，杜绝系统直角虚线穿模。
+        /// </summary>
+        static Style CheckStyle()
+        {
+            return Cached("check", () =>
+            {
+                string x = @"<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='CheckBox'>
+<Setter Property='Foreground' Value='" + Hex(Theme.TextSub) + @"'/><Setter Property='FontSize' Value='11.5'/>
+<Setter Property='Cursor' Value='Hand'/><Setter Property='VerticalContentAlignment' Value='Center'/>
+<Setter Property='FocusVisualStyle' Value='{x:Null}'/>
+<Setter Property='Template'><Setter.Value><ControlTemplate TargetType='CheckBox'>
+<Grid Background='Transparent'>
+<Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>
+<Border x:Name='box' Grid.Column='0' Width='16' Height='16' CornerRadius='5'
+        Background='" + Hex(Theme.Card) + @"' BorderBrush='" + Hex(Theme.Border) + @"' BorderThickness='1'
+        VerticalAlignment='Center' HorizontalAlignment='Left'>
+<Path x:Name='mark' Data='M 3,8 L 6.5,11.5 L 13,4.5' Stroke='" + Hex(Theme.TextMain) + @"'
+      StrokeThickness='1.8' StrokeLineJoin='Round' StrokeStartLineCap='Round' StrokeEndLineCap='Round'
+      Visibility='Collapsed' HorizontalAlignment='Center' VerticalAlignment='Center'/>
+</Border>
+<ContentPresenter Grid.Column='1' Margin='8,0,0,0' VerticalAlignment='Center'
+                  HorizontalAlignment='Left' RecognizesAccessKey='True'/>
+</Grid>
+<ControlTemplate.Triggers>
+<Trigger Property='IsChecked' Value='True'>
+<Setter TargetName='box' Property='Background' Value='" + Hex(Theme.Accent) + @"'/>
+<Setter TargetName='box' Property='BorderBrush' Value='" + Hex(Theme.Accent) + @"'/>
+<Setter TargetName='mark' Property='Visibility' Value='Visible'/>
+</Trigger>
+<Trigger Property='IsMouseOver' Value='True'><Setter TargetName='box' Property='Opacity' Value='0.86'/></Trigger>
+<Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.4'/></Trigger>
+<Trigger Property='IsKeyboardFocused' Value='True'>
+<Setter TargetName='box' Property='BorderBrush' Value='" + Hex(Theme.Accent) + @"'/>
+<Setter TargetName='box' Property='BorderThickness' Value='1.5'/>
+</Trigger>
+</ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>";
+                return (Style)XamlReader.Parse(x);
+            });
+        }
+
         public static Button Btn(string text, Action click, int kind)
         {
             var b = new Button();
@@ -107,7 +150,7 @@ namespace QiDian
             public bool Result;
             Border _root;
 
-            public Dlg(Window owner, string title, double w, double h, bool footer, bool draggable = true)
+            public Dlg(Window owner, string title, double w, double h, bool footer, bool draggable = true, bool compact = false)
             {
                 W = new Window();
                 W.WindowStyle = WindowStyle.None;
@@ -130,9 +173,10 @@ namespace QiDian
                 W.Content = _root;
 
                 var g = new Grid();
-                g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(44) });
+                // v1.26.2：compact=true 只有关闭询问窗使用（标题栏 36 / footer 48），其余弹窗逐字保持原值。
+                g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(compact ? 36 : 44) });
                 g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-                if (footer) g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(58) });
+                if (footer) g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(compact ? 48 : 58) });
                 _root.Child = g;
 
                 var head = new Grid();
@@ -154,9 +198,9 @@ namespace QiDian
                 var sv = new ScrollViewer();
                 sv.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
                 sv.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
-                sv.Padding = new Thickness(18, 0, 26, 0);
+                sv.Padding = compact ? new Thickness(16, 0, 16, 0) : new Thickness(18, 0, 26, 0);
                 Body = new StackPanel();
-                Body.Margin = new Thickness(0, 2, 6, 10);
+                Body.Margin = compact ? new Thickness(0, 0, 0, 6) : new Thickness(0, 2, 6, 10);
                 sv.Content = Body;
                 Grid.SetRow(sv, 1);
                 g.Children.Add(sv);
@@ -265,12 +309,12 @@ namespace QiDian
         public static CloseChoice AskClose(Window owner)
         {
             var choice = new CloseChoice();
-            var d = new Dlg(owner, I18n.T("关闭启点"), 500, 250, true, false);
+            var d = new Dlg(owner, I18n.T("关闭启点"), 460, 196, true, false, true);
             d.Body.Children.Add(Lbl(I18n.T("彻底退出，还是保留托盘后台运行？"), 12.5, Theme.TextSub, false));
-            d.Body.Children.Add(new Border { Height = 12 });
+            d.Body.Children.Add(new Border { Height = 8 });
             var remember = new CheckBox();
             remember.Content = I18n.T("记住我的选择，不再每次询问");
-            remember.Foreground = Theme.TextSub;
+            remember.Style = CheckStyle();
             remember.FontFamily = Theme.FontUI;
             remember.FontSize = 11.5;
             remember.VerticalContentAlignment = VerticalAlignment.Center;
@@ -841,7 +885,7 @@ namespace QiDian
             d.Add(row);
 
             d.Section("关于");
-            d.Note("启点 · 启动管理器 v" + App.Version + "  ·  " + OsInfo.FullName + "  ·  " + (AppPaths.Portable ? "便携版" : "安装版"), Theme.TextMuted);
+            d.Note("启点 · 启动管理器 " + "v" + App.Version + " · " + I18n.T(AppPaths.Portable ? "便携版" : "安装版") + " · " + OsInfo.FullName, Theme.TextMuted);
             d.Note("支持注册表 / 启动文件夹 / 任务计划 / 起点托管四类启动位置，运行于 .NET Framework 4.0 及以上（Win7 自带）。", Theme.TextMuted);
 
             var save = Btn("保存", () =>
@@ -925,7 +969,7 @@ namespace QiDian
             d.Add(row);
 
             d.Section(I18n.T("关于"));
-            d.Note("QiDian · Startup Manager v" + App.Version + "  ·  " + OsInfo.FullName + "  ·  " + I18n.T(AppPaths.Portable ? "便携版" : "安装版"), Theme.TextMuted);
+            d.Note("QiDian · Startup Manager " + "v" + App.Version + " · " + OsInfo.FullName + " · " + I18n.T(AppPaths.Portable ? "便携版" : "安装版"), Theme.TextMuted);
             d.Note(I18n.T("注册表 / 启动文件夹 / 任务计划 / 软件托管 四类启动位置统一管理，运行于 .NET Framework 4.0 及以上（Win7 自带）。"), Theme.TextMuted);
 
             var save = Btn(I18n.T("保存"), () =>
