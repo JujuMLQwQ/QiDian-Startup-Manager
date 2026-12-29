@@ -481,8 +481,43 @@ namespace QiDianSetup
                     if (string.Equals(Path.GetFullPath(f), Path.GetFullPath(self), StringComparison.OrdinalIgnoreCase)) continue;
                     try { File.Delete(f); } catch { }
                 }
+                // 009：原先固定 2~3s 延时后单次 del，卸载器进程仍活着（RunUninstall 先弹「已卸载。」再 Close），
+                // 文件占用导致 del 失败、bat 又自删，卸载.exe 与安装目录残留。改成：
+                //   ① tasklist 按 PID 轮询等卸载器进程真正退出（60 轮上限）；
+                //   ② del 失败重试 30 轮，成功后才往下走；
+                //   ③ rmdir 按清理后实际内容决定：目录非空（默认保留的 QiDianData）就原样留着；
+                //   ④ 最后才自删 bat。注册表 / 快捷方式 / 登录任务 / purgeData 逻辑逐字不动。
                 string tmp = Path.Combine(Path.GetTempPath(), "qidian_uninstall_self.bat");
-                File.WriteAllText(tmp, "@echo off\r\ntimeout /t 2 /nobreak >nul 2>&1\r\nping -n 2 127.0.0.1 >nul\r\ndel /f /q \"" + self + "\"\r\nrmdir \"" + root + "\" 2>nul\r\ndel /f /q \"%~f0\"\r\n");
+                string pid = Process.GetCurrentProcess().Id.ToString();
+                string bat = "@echo off\r\n"
+                    + "setlocal\r\n"
+                    + "set \"QDSELF=" + self + "\"\r\n"
+                    + "set \"QDROOT=" + root + "\"\r\n"
+                    + "set \"QDPID=" + pid + "\"\r\n"
+                    + "set /a QDN=0\r\n"
+                    + ":qdwait\r\n"
+                    + "tasklist /FI \"PID eq %QDPID%\" /NH 2>nul | find /I \"%QDPID% \" >nul\r\n"
+                    + "if errorlevel 1 goto qddel\r\n"
+                    + "set /a QDN+=1\r\n"
+                    + "if %QDN% GEQ 60 goto qddel\r\n"
+                    + "ping -n 2 127.0.0.1 >nul\r\n"
+                    + "goto qdwait\r\n"
+                    + ":qddel\r\n"
+                    + "set /a QDD=0\r\n"
+                    + ":qdretry\r\n"
+                    + "del /f /q \"%QDSELF%\" >nul 2>&1\r\n"
+                    + "if not exist \"%QDSELF%\" goto qdclean\r\n"
+                    + "set /a QDD+=1\r\n"
+                    + "if %QDD% GEQ 30 goto qdclean\r\n"
+                    + "ping -n 2 127.0.0.1 >nul\r\n"
+                    + "goto qdretry\r\n"
+                    + ":qdclean\r\n"
+                    + "for /f %%A in ('dir /b /a \"%QDROOT%\" 2^>nul') do goto qdend\r\n"
+                    + "rmdir \"%QDROOT%\" 2>nul\r\n"
+                    + ":qdend\r\n"
+                    + "del /f /q \"%~f0\"\r\n";
+                // cmd.exe 按系统 OEM/ANSI 代码页读 bat；中文安装路径必须用它写，不能用 UTF-8。
+                File.WriteAllText(tmp, bat, System.Text.Encoding.Default);
                 Process.Start(new ProcessStartInfo("cmd.exe", "/c \"" + tmp + "\"") { WindowStyle = ProcessWindowStyle.Hidden, CreateNoWindow = true, UseShellExecute = false });
             }
             catch { }
