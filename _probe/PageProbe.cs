@@ -3151,7 +3151,10 @@ namespace QiDian
             UaFocusProbe("C7 BtnRefresh", "BtnRefresh", 0, 1.5);
             UaFocusProbe("C8 BtnAdd", "BtnAdd", 0, 1);
             UaFocusProbe("C9 NavAll", "NavAll", 0, 1);
-            UaFocusProbe("C10 LogChipAll", "LogChipAll", 3, 1.5);
+            // 008：ChipMono 焦点态不再改 BorderThickness（1→1.5 会改 DesiredSize，
+            // 焦点转到搜索框时列 0 重排、后面胶囊跟着位移），改为只换 Background / BorderBrush。
+            // 故 C10 的期望描边厚度回到基准 1；断言数仍 37，不改 updassets/verify_sums 的计数口径。
+            UaFocusProbe("C10 LogChipAll", "LogChipAll", 3, 1);
             }
 
             // 离线模式：强制把资产 URL 指向不可达端口，保证不会真的交付升级脚本
