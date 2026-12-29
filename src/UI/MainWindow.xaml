@@ -690,10 +690,17 @@
             <StackPanel Grid.Row="0" Margin="0,8,0,0">
               <TextBlock Text="来源筛选" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="18,6,0,6"/>
               <RadioButton x:Name="NavAll" Style="{StaticResource NavItem}" GroupName="nav" Tag="{StaticResource IcoGrid}" Content="全部项目" IsChecked="True"/>
+              <!-- 004：两个只读分组小标题 + 空行；不进 navs、不参与 _kindFilter、不可点击不聚焦。 -->
+              <Border Height="6"/>
+              <TextBlock x:Name="NavGroupGeneral" Text="常规" FontSize="11" Foreground="{DynamicResource MutedBrush}"
+                         Margin="18,6,0,6" IsHitTestVisible="False" Focusable="False"/>
               <RadioButton x:Name="NavReg" Style="{StaticResource NavItem}" GroupName="nav" Tag="{StaticResource IcoBars}" Content="注册表"/>
               <RadioButton x:Name="NavFolder" Style="{StaticResource NavItem}" GroupName="nav" Tag="{StaticResource IcoFolder}" Content="启动文件夹"/>
               <RadioButton x:Name="NavTask" Style="{StaticResource NavItem}" GroupName="nav" Tag="{StaticResource IcoRingSmall}" Content="任务计划"/>
               <RadioButton x:Name="NavHosted" Style="{StaticResource NavItem}" GroupName="nav" Tag="{StaticResource IcoDiamond}" Content="起点托管"/>
+              <Border Height="6"/>
+              <TextBlock x:Name="NavGroupOther" Text="其他" FontSize="11" Foreground="{DynamicResource MutedBrush}"
+                         Margin="18,6,0,6" IsHitTestVisible="False" Focusable="False"/>
               <RadioButton x:Name="NavService" Style="{StaticResource NavItem}" GroupName="nav" Tag="{StaticResource IcoSliders}" Content="服务"/>
               <!-- 状态筛选只在列表上方的胶囊里做一次：以前侧栏与胶囊各有一套，两边不同步 -->
             </StackPanel>
