@@ -754,6 +754,83 @@ namespace QiDian
             Console.WriteLine("  TRAYMENU " + (ok ? "PASS " : "FAIL ") + name + (detail.Length > 0 ? " -> " + detail : ""));
         }
 
+        /// <summary>清空一次 WPF 消息队列（动画 Completed 会回来），供 110ms 进场回调取证。</summary>
+        static void PumpMessages(int ms)
+        {
+            var frame = new DispatcherFrame();
+            var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms) };
+            t.Tick += (s, e) => { t.Stop(); frame.Continue = false; };
+            t.Start();
+            Dispatcher.PushFrame(frame);
+        }
+
+        /// <summary>010：三次 NavigateAboutTab(i) 后顶部 RadioButton 高亮与内容 pane 必须一一对应。</summary>
+        static bool AboutTabHighlight()
+        {
+            string[] tabs = { "TabInfo", "TabFaq", "TabLog" };
+            string[] panes = { "AboutInfoPane", "AboutFaqPane", "AboutLogPane" };
+            bool ok = true;
+            for (int i = 0; i < 3; i++)
+            {
+                try { _shell.NavigateAboutTab(i); }
+                catch (Exception ex) { Console.WriteLine("  TRAYMENU TABEX " + i + " " + ex.Message); ok = false; continue; }
+                PumpMessages(300);   // 110ms SwapPage 进场完成回调 + 110ms SwapTab
+                var rb = _win.FindName(tabs[i]) as RadioButton;
+                var pane = _win.FindName(panes[i]) as FrameworkElement;
+                bool rbOk = rb != null && rb.IsChecked == true;
+                bool paneOk = pane != null && pane.Visibility == Visibility.Visible;
+                Console.WriteLine("  TRAYMENU TAB i=" + i + " " + tabs[i] + " checked=" + rbOk + " pane=" + paneOk);
+                if (!rbOk || !paneOk) ok = false;
+            }
+            try { _shell.NavigateAboutTab(0); PumpMessages(300); } catch { }
+            return ok;
+        }
+
+        /// <summary>
+        /// 008：日志页焦点态取证 —— 焦点转到 LogSearch 前后，4 枚 LogChip* 的位置与
+        /// 整行 Y 必须逐字不变（ChipMono 焦点态不得再改 BorderThickness / DesiredSize）。
+        /// 只打印观测行，不新增 Grab 页，40 页灰盒计数不变。
+        /// </summary>
+        static void LogFocusCheck()
+        {
+            string[] chips = { "LogChipAll", "LogChipCmd", "LogChipOp", "LogChipErr" };
+            var before = new List<Point>();
+            var after = new List<Point>();
+            try
+            {
+                // 复现路径：先让 LogChipCmd 拿到键盘焦点（旧 ChipMono 会加粗 0.5px 描边），
+                // 再把焦点交给 LogSearch，量后续胶囊是否相对位移。
+                var focused = _win.FindName(chips[1]) as RadioButton;
+                if (focused != null) { focused.IsChecked = true; focused.Focus(); }
+                _win.UpdateLayout();
+                foreach (string n in chips)
+                {
+                    var fe = _win.FindName(n) as FrameworkElement;
+                    before.Add(fe == null ? new Point(-1, -1) : fe.TransformToAncestor(_win).Transform(new Point(0, 0)));
+                }
+                var search = _win.FindName("LogSearch") as TextBox;
+                if (search != null) search.Focus();
+                _win.UpdateLayout();
+                foreach (string n in chips)
+                {
+                    var fe = _win.FindName(n) as FrameworkElement;
+                    after.Add(fe == null ? new Point(-1, -1) : fe.TransformToAncestor(_win).Transform(new Point(0, 0)));
+                }
+                double maxDx = 0, maxDy = 0;
+                for (int i = 0; i < chips.Length; i++)
+                {
+                    maxDx = Math.Max(maxDx, Math.Abs(before[i].X - after[i].X));
+                    maxDy = Math.Max(maxDy, Math.Abs(before[i].Y - after[i].Y));
+                }
+                bool ok = maxDx <= 0.5 && maxDy <= 0.5 && before[0].X >= 0;
+                Console.WriteLine("  LOGFOCUS " + (ok ? "PASS" : "FAIL")
+                    + " maxDx=" + Math.Round(maxDx, 2) + " maxDy=" + Math.Round(maxDy, 2)
+                    + " before=" + string.Join(";", before.ConvertAll(p => (int)p.X + "," + (int)p.Y).ToArray())
+                    + " after=" + string.Join(";", after.ConvertAll(p => (int)p.X + "," + (int)p.Y).ToArray()));
+            }
+            catch (Exception ex) { Console.WriteLine("  LOGFOCUS EX " + ex.Message); }
+        }
+
         /// <summary>真实弹出托盘菜单，量出每一行文字相对菜单的 X，验证统一左对齐与新入口。</summary>
         static void TrayMenuCheck()
         {
@@ -815,17 +892,21 @@ namespace QiDian
                 }
                 Console.WriteLine("  TRAYMENU items=" + itemCount + " sep=" + sepCount + " tick=" + tickCount
                     + " tickX=" + tickX + " statusCells=" + statusCells + " clipped=" + clipped);
-                Tm(itemCount == 12 || itemCount == 11, "菜单项数量（12 项，裁剪 P1-1 时 11 项）", "items=" + itemCount);
+                string project = I18n.T("项目信息"), manual = I18n.T("使用说明"), logTab = I18n.T("更新日志");
+                int iProject = texts.IndexOf(project), iManual = texts.IndexOf(manual), iLog = texts.IndexOf(logTab);
+                bool tailOrder = iProject >= 0 && iManual == iProject + 1 && iLog == iProject + 2;
+                Tm(itemCount == 13 && tailOrder, "菜单项 13 项且尾部三项顺序 项目信息→使用说明→更新日志",
+                    "items=" + itemCount + " idx=" + iProject + "/" + iManual + "/" + iLog);
                 Tm(sepCount == 5, "分隔线 5 条", "sep=" + sepCount);
                 Tm(texts.Contains(I18n.T("检查更新")), "「检查更新」入口保留", "");
                 Tm(texts.Contains(I18n.T("创建桌面快捷方式")), "「创建桌面快捷方式」入口保留", "");
-                Tm(texts.Contains(I18n.T("关于")), "「关于」入口保留", "");
+                Tm(iProject >= 0 && !texts.Contains(I18n.T("关于")), "「关于」直接改名「项目信息」", "idx=" + iProject);
                 Tm(texts.Contains(I18n.T("打开数据目录")), "新增「打开数据目录」入口", "");
                 Tm(texts.Contains(I18n.T("打开系统设置")), "新增「打开系统设置」入口", "");
-                if (itemCount == 12) Tm(texts.Contains(I18n.T("使用说明")), "新增「使用说明」入口", "");
+                Tm(iManual >= 0 && iLog >= 0, "「使用说明」与「更新日志」入口齐备", "idx=" + iManual + "/" + iLog);
                 Tm(statusCells == 1, "只有「检查更新」一行承载状态", "statusCells=" + statusCells);
-                Tm(tickCols == itemCount, "每项都有状态列（未勾选时 Hidden）", "cols=" + tickCols + "/" + itemCount);
-                Tm(tickCount <= 1, "可见 ✓ 不超过一项", "visible=" + tickCount);
+                Tm(tickCols == itemCount && tickCount <= 1, "每项都有状态列且可见 ✓ 不超过一项",
+                    "cols=" + tickCols + "/" + itemCount + " visible=" + tickCount);
                 bool same = xs.Count > 0;
                 double x0 = xs.Count > 0 ? xs[0] : -1;
                 foreach (double x in xs) if (Math.Abs(x - x0) > 0.8) same = false;
@@ -853,6 +934,8 @@ namespace QiDian
                 }
                 catch (Exception ex) { Tm(false, "工作区几何可测", ex.Message); }
                 GrabPopup("traymenu");
+                // 放在所有菜单几何断言与截图之后：切页会让 StaysOpen 的 Popup 失活收起。
+                Tm(AboutTabHighlight(), "托盘三项落点索引与关于页三页签高亮一致", "");
             }
             catch (Exception ex) { Tm(false, "托盘菜单专项无异常", ex.GetType().Name + " " + ex.Message); }
             Console.WriteLine("TRAYMENUSUM pass=" + _tmPass + " fail=" + _tmFail);
@@ -1150,7 +1233,7 @@ namespace QiDian
         {
             try
             {
-                var th = new TrayHost(() => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { });
+                var th = new TrayHost(() => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { });
                 var show = typeof(TrayHost).GetMethod("ShowMenu", BindingFlags.NonPublic | BindingFlags.Instance);
                 var fld = typeof(TrayHost).GetField("_menu", BindingFlags.NonPublic | BindingFlags.Instance);
                 if (show == null || fld == null) { GCheck(false, "拿到托盘菜单入口", "no-reflection"); return; }
@@ -1391,7 +1474,8 @@ namespace QiDian
             if (_tray == null)
             {
                 // 探针不走 App.Main，托盘没被创建：自己造一个只为截菜单
-                _tray = new TrayHost(() => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { });
+                _tray = new TrayHost(() => { }, () => { }, () => { }, () => { }, () => { }, () => { },
+                    () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { });
                 Console.WriteLine("  TRAY built");
             }
             return _tray;

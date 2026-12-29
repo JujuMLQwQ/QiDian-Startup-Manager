@@ -348,11 +348,11 @@ namespace QiDian
                 CheckUpdateAsync(true);
 
             var tabInfo = Find<RadioButton>("TabInfo");
-            if (tabInfo != null) tabInfo.Checked += (s, e) => ShowAboutTab(0);
+            if (tabInfo != null) tabInfo.Checked += (s, e) => { if (!_syncAboutTab) ShowAboutTab(0); };
             var tabFaq = Find<RadioButton>("TabFaq");
-            if (tabFaq != null) tabFaq.Checked += (s, e) => ShowAboutTab(1);
+            if (tabFaq != null) tabFaq.Checked += (s, e) => { if (!_syncAboutTab) ShowAboutTab(1); };
             var tabLog = Find<RadioButton>("TabLog");
-            if (tabLog != null) tabLog.Checked += (s, e) => ShowAboutTab(2);
+            if (tabLog != null) tabLog.Checked += (s, e) => { if (!_syncAboutTab) ShowAboutTab(2); };
             var copyLic = Find<Button>("BtnCopyLicense");
             if (copyLic != null) copyLic.Click += (s, e) => CopyLicense();
             var gh = Find<Button>("BtnOpenGithub");
@@ -2109,8 +2109,9 @@ namespace QiDian
         // ================= 页面（列表 / 设置 / 关于） =================
         int _page;
         bool _syncNav;   // 程序化勾选侧栏筛选项时，别让 Checked 里的 ShowPage 再绕回来
+        bool _syncAboutTab;   // 010：程序化同步关于页三页签高亮时，别让 Checked 再播一次 SwapTab
 
-        public void ShowPage(int p)
+        public void ShowPage(int p, Action onShown = null)
         {
             int oldPage = _page;
             bool changed = oldPage != p;
@@ -2143,6 +2144,8 @@ namespace QiDian
                 }
                 // 编辑页要等新页面真正显示出来才能聚焦，否则过渡期间 Focus 会被 WPF 丢掉
                 if (p == 4 && _edName != null) { _edName.Focus(); _edName.CaretIndex = _edName.Text.Length; }
+                // 010：托盘落点靠「进场完成回调」收口 ShowPage 与 ShowAboutTab 两个 110ms 动画 token。
+                if (onShown != null) onShown();
             };
             if (changed) SwapPage(prev, next, 110, p != 0, shown);
             else
@@ -4172,8 +4175,34 @@ namespace QiDian
             }
         }
 
-        /// <summary>托盘「使用说明」：直接落到关于页的使用说明子页签，纯页面导航。</summary>
-        public void ShowManualFromTray() { ShowPage(2); ShowAboutTab(1); }
+        /// <summary>
+        /// 010 托盘三项唯一落点入口：亮出窗口 → ShowPage(2) → 页面进场完成回调内
+        /// 先同步 TabInfo/TabFaq/TabLog.IsChecked，再 ShowAboutTab(i)。
+        /// i∈{0,1,2} 与菜单顺序、关于页三个子页签顺序一一对应；不再三处各写一遍导航，
+        /// 也不让 SwapPage(110ms) 与 SwapTab(110ms) 的动画 token 竞争。
+        /// </summary>
+        public void NavigateAboutTab(int i)
+        {
+            int tab = i < 0 || i > 2 ? 0 : i;
+            ShowPage(2, delegate
+            {
+                string[] names = { "TabInfo", "TabFaq", "TabLog" };
+                _syncAboutTab = true;
+                try
+                {
+                    for (int k = 0; k < names.Length; k++)
+                    {
+                        var rb = Find<RadioButton>(names[k]);
+                        if (rb != null) rb.IsChecked = k == tab;
+                    }
+                }
+                finally { _syncAboutTab = false; }
+                ShowAboutTab(tab);
+            });
+        }
+
+        /// <summary>托盘「使用说明」：收敛到统一落点路径 TabFaq(1)。</summary>
+        public void ShowManualFromTray() { NavigateAboutTab(1); }
 
         void CheckUpdateAsync(bool silent)
         {

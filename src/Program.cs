@@ -299,7 +299,8 @@ namespace QiDian
 
             long tTray = Prof.Now;
             Tray = new TrayHost(ShowWindow, ShowSettingsPage, ShowLogPage, () => { _shell.StartScan(); }, ToggleSelfStart, Quit,
-                ShowUpdateCheck, ShowAboutPage, ShowDesktopShortcut, ShowDataDir, ShowSystemSettings, ShowManual);
+                ShowUpdateCheck, ShowAboutPage, ShowDesktopShortcut, ShowDataDir, ShowSystemSettings, ShowManual,
+                ShowChangelogPage);
             Tray.InstallTaskbarHook(win);
             Prof.Span("托盘图标", tTray);
             // 窗口在前台时也把托盘图标钉住：切换最小化/最大化、重新激活都补一次
@@ -531,7 +532,7 @@ namespace QiDian
         public static void ShowAboutPage()
         {
             ShowWindow();
-            if (_shell != null) _shell.ShowPage(2);
+            if (_shell != null) _shell.NavigateAboutTab(0);
         }
 
         /// <summary>托盘「打开数据目录」：与设置页 BtnDataDir 同链路，只开目录不亮出窗口。</summary>
@@ -546,11 +547,18 @@ namespace QiDian
             if (_shell != null) _shell.OpenSystemEntryFromTray();
         }
 
-        /// <summary>托盘「使用说明」：亮出窗口后直达关于页的使用说明子页签。</summary>
+        /// <summary>托盘「使用说明」：亮出窗口后直达关于页的使用说明子页签 TabFaq(1)。</summary>
         public static void ShowManual()
         {
             ShowWindow();
-            if (_shell != null) _shell.ShowManualFromTray();
+            if (_shell != null) _shell.NavigateAboutTab(1);
+        }
+
+        /// <summary>托盘「更新日志」：亮出窗口后直达关于页的更新日志子页签 TabLog(2)。</summary>
+        public static void ShowChangelogPage()
+        {
+            ShowWindow();
+            if (_shell != null) _shell.NavigateAboutTab(2);
         }
 
         /// <summary>
@@ -710,7 +718,7 @@ namespace QiDian
         IntPtr _mouseHook, _keyHook;
         LowLevelMouseProc _mouseProc, _keyProc;
         readonly Action _open, _settings, _log, _rescan, _auto, _quit, _checkUpdate, _about, _deskShortcut;
-        readonly Action _openDataDir, _openSysSettings, _openManual;
+        readonly Action _openDataDir, _openSysSettings, _openManual, _changelog;
 
         // 托盘状态列：只收 statusHost 行（当前只有「检查更新」），其余行仍按 ✓ / Hidden 渲染。
         readonly List<TextBlock> _statusCells = new List<TextBlock>();
@@ -1129,12 +1137,13 @@ namespace QiDian
 
         public TrayHost(Action open, Action openSettings, Action openLog, Action rescan, Action toggleAuto, Action quit,
             Action checkUpdate, Action about, Action deskShortcut,
-            Action openDataDir, Action openSysSettings, Action openManual)
+            Action openDataDir, Action openSysSettings, Action openManual, Action changelog)
         {
             _open = open; _settings = openSettings; _log = openLog;
             _rescan = rescan; _auto = toggleAuto; _quit = quit;
             _checkUpdate = checkUpdate; _about = about; _deskShortcut = deskShortcut;
             _openDataDir = openDataDir; _openSysSettings = openSysSettings; _openManual = openManual;
+            _changelog = changelog;
 
             // 快路径：Shell.RenderUpdate() → Publish → Changed 同步派发（只在 UI 线程直接刷新）。
             UpdateStateHub.Changed += OnUpdateStateChanged;
@@ -1376,8 +1385,9 @@ namespace QiDian
                 cm.Items.Add(Sep());
                 cm.Items.Add(Item("设置…", _settings, false, null));
                 cm.Items.Add(Item("操作日志", _log, false, null));
-                cm.Items.Add(Item("关于", _about, false, null));
+                cm.Items.Add(Item("项目信息", _about, false, null));
                 cm.Items.Add(Item("使用说明", _openManual, false, null));
+                cm.Items.Add(Item("更新日志", _changelog, false, null));
                 cm.Items.Add(Sep());
                 cm.Items.Add(Item("退出启点", _quit, false, null));
                 cm.Opened += (s, e) =>
@@ -1458,7 +1468,7 @@ namespace QiDian
 
         /// <summary>菜单项：两列 Grid（列 0 * 左对齐文字，起点 6+12=18px；列 1 Auto/MinWidth=92 右对齐状态）。
         /// 不回退旧 35px 勾选列，文字列绝不裁切；状态列用 TextTrimming + ToolTip 承载长译。
-        /// 只有「检查更新」行 statusHost=true 且 keepOpen=true，其余 11 项点击第一件事仍是 CloseMenu()。</summary>
+        /// 只有「检查更新」行 statusHost=true 且 keepOpen=true，其余 12 项点击第一件事仍是 CloseMenu()。</summary>
         MenuItem Item(string text, Action click, bool strong, bool? check,
                       bool statusHost = false, bool keepOpen = false)
         {
