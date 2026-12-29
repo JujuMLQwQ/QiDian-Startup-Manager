@@ -1381,6 +1381,25 @@ namespace QiDian
               "バージョン表記を「v{バージョン} · インストール版/ポータブル版」に統一しました。タイトルバーのバッジ、情報ページのバージョン行、2 つの使用説明ダイアログすべてに形態を表示し、既存の 7 言語訳とドイツ語真訳を再利用して形態の新規詞条は追加していません。",
               "버전 표기를 'v{버전} · 설치 버전/포터블 버전'으로 통일했습니다. 제목 표시줄 배지, 정보 페이지 버전 행, 두 사용 설명 창 모두 형태를 표시하며 기존 7개 언어 항목과 독일어 실제 번역을 재사용하고 새 형태 항목은 추가하지 않았습니다.",
               "Единый формат версии: v{версия} · установленная/портативная. Значок в заголовке, строка версии в «О программе» и оба окна руководства теперь показывают форму сборки; использованы существующие переводы на семь языков и подлинные немецкие формулировки, новые записи для формы не добавлялись.");
+            // —— 大更新第一批词条基线（T01 一次性集中）：004 侧栏分组标题 2 条 + 发版本版更新日志 3 条 ——
+            // 对应 _de[...] 全部写在 InitOverrides() 内，static I18n() 首行调用，执行序先于全部 A()。
+            A("常规", "General", "一般", "일반", "Общие");
+            A("其他", "Other", "その他", "기타", "Прочее");
+            A("九个自绘弹窗共用同一副圆角骨架：阴影外移、内容按圆角裁剪，浅色模式四角不再显出方角暗边；切换深浅主题时已打开的弹窗颜色也会跟随。",
+              "All nine custom dialogs now share one rounded skeleton: the shadow sits on an outer layer and content is clipped to the radius, so light mode no longer shows square, dark corners; already-open dialogs also follow a theme switch.",
+              "9 つの自作ダイアログが同じ丸角の骨格を共有します。影を外側に移し内容を丸角で切り抜くため、ライトモードの四隅に角張った暗い縁が出なくなり、開いているダイアログもテーマ切替に追従します。",
+              "아홉 개 자체 그리기 대화 상자가 하나의 둥근 골격을 공유합니다. 그림자를 바깥쪽으로 옮기고 내용을 둥근 모서리에 맞춰 자르므로 밝은 모드의 네 모서리에 각진 어두운 테두리가 생기지 않으며, 이미 열린 창도 테마 전환을 따라갑니다.",
+              "Девять собственных диалогов используют единый скруглённый каркас: тень вынесена наружу, содержимое обрезано по радиусу, поэтому в светлой теме больше нет тёмных прямых углов; уже открытые окна тоже следуют за сменой темы.");
+            A("托盘「检查更新」菜单不再自动消失：超时后状态列显示「检查失败」，成功与失败都靠点菜单外面或按 Esc 收起；托盘「关于」改名「项目信息」并新增「更新日志」，三项分别直达关于页三个页签。",
+              "The tray Check for updates menu no longer closes by itself: on timeout the status column shows Check failed, and both success and failure are dismissed only by clicking outside or pressing Esc. The tray About item is renamed Project, a Changelog item is added, and the three entries land on the three About tabs.",
+              "トレイの「アップデートを確認」メニューは自動で閉じなくなりました。タイムアウト時は状態列に「確認に失敗」と表示し、成功・失敗ともに外側クリックか Esc で閉じます。「バージョン情報」を「プロジェクト情報」に改め、「更新履歴」を追加し、3 項目が「バージョン情報」の 3 タブへ直接移動します。",
+              "트레이 '업데이트 확인' 메뉴가 저절로 사라지지 않습니다. 시간 초과 시 상태 열에 '확인 실패'를 표시하고 성공·실패 모두 바깥 클릭이나 Esc 로만 닫힙니다. '정보'는 '프로젝트 정보'로 바뀌고 '변경 내역'이 추가되어 세 항목이 정보 페이지의 세 탭으로 바로 이동합니다.",
+              "Меню «Проверить обновления» в трее больше не закрывается само: по тайм-ауту в колонке состояния появляется «Проверка не удалась», а успех и ошибка закрываются только щелчком вне меню или клавишей Esc. Пункт «О программе» переименован в «О проекте», добавлен «Журнал изменений»; все три ведут на соответствующие вкладки.");
+            A("日志页筛选按钮不再随焦点或七语计数位移，侧栏新增「常规」「其他」只读分组小标题；卸载器会等自身进程退出后再删除，卸载后不再残留卸载.exe。",
+              "Log-page filter buttons no longer shift with focus or with the seven-language counter, the sidebar gains read-only General and Other group captions, and the uninstaller waits for its own process to exit before deleting itself, so no uninstaller executable is left behind.",
+              "ログページのフィルターボタンはフォーカスや 7 言語の件数表示で動かなくなり、サイドバーに読み取り専用の「一般」「その他」見出しを追加。アンインストーラーは自プロセス終了を待ってから自身を削除するため、実行ファイルが残りません。",
+              "로그 페이지 필터 버튼이 포커스나 7개 언어 개수 표시에 따라 움직이지 않으며, 사이드바에 읽기 전용 '일반'·'기타' 구분 제목을 추가했습니다. 제거 프로그램은 자체 프로세스가 종료된 뒤 자신을 삭제하므로 제거 실행 파일이 남지 않습니다.",
+              "Кнопки фильтра журнала больше не смещаются при фокусе или из-за счётчика на семи языках; в боковой панели появились некликабельные заголовки «Общие» и «Прочее». Деинсталлятор удаляет себя только после завершения своего процесса, поэтому исполняемый файл не остаётся.");
         }
 
 
@@ -2402,6 +2421,12 @@ namespace QiDian
             _de["自动更新下载完成后不再自动重启：界面显示「更新已下载完成」与「重启更新」，点一下才自动重启并更新到新版本，正在工作时不会被打断；也可点「稍后重启」取消，残留包下次启动按版本闸门忽略。"] = "Das automatische Update startet nach dem Download nicht mehr selbst neu: Die Oberfläche zeigt „Update vollständig heruntergeladen“ und „Jetzt neu starten und aktualisieren“; erst ein Klick startet mit der neuen Version neu, sodass laufende Arbeit nicht unterbrochen wird. „Später neu starten“ bricht ab, und zurückgebliebene Pakete werden beim nächsten Start von der Versionsprüfung ignoriert.";
             _de["关闭询问窗的勾选框改用与主程序同族的自绘圆角样式，颜色随主题切换；窗口留白整体收紧，三态决策、记住选择与无边框不可拖动的行为不变。"] = "Das Kontrollkästchen im Schließen-Dialog nutzt nun denselben abgerundeten eigenen Stil wie das Hauptfenster, die Farben folgen dem Design; die Abstände wurden insgesamt gestrafft, während die drei Entscheidungen, das Merken der Wahl sowie das rahmenlose, nicht verschiebbare Verhalten unverändert bleiben.";
             _de["版本号统一显示为「v{版本} · 安装版/便携版」：标题栏胶囊、关于页版本行与两个使用说明弹窗都带形态标识，复用既有七语词条与德语真译，不新增形态词条。"] = "Versionsangaben sind einheitlich: v{Version} · installierte Version/portable Version. Titelleisten-Plakette, Versionszeile unter „Über“ und beide Handbuch-Dialoge zeigen nun die Bauform; vorhandene Einträge in sieben Sprachen und die echten deutschen Übersetzungen werden wiederverwendet, neue Begriffe für die Bauform gibt es nicht.";
+            // —— 大更新第一批 5 条德语真译（_de 在 InitOverrides() 内，执行序先于所有 A()） ——
+            _de["常规"] = "Allgemein";
+            _de["其他"] = "Sonstiges";
+            _de["九个自绘弹窗共用同一副圆角骨架：阴影外移、内容按圆角裁剪，浅色模式四角不再显出方角暗边；切换深浅主题时已打开的弹窗颜色也会跟随。"] = "Alle neun selbst gezeichneten Dialoge nutzen dasselbe abgerundete Grundgerüst: Der Schatten liegt auf einer äußeren Ebene, der Inhalt wird entlang des Radius beschnitten, daher zeigt das helle Design keine dunklen eckigen Ecken mehr; bereits geöffnete Dialoge folgen ebenfalls dem Designwechsel.";
+            _de["托盘「检查更新」菜单不再自动消失：超时后状态列显示「检查失败」，成功与失败都靠点菜单外面或按 Esc 收起；托盘「关于」改名「项目信息」并新增「更新日志」，三项分别直达关于页三个页签。"] = "Das Menü „Nach Updates suchen“ im Systemfach schließt sich nicht mehr von selbst: Nach Zeitablauf erscheint in der Statusspalte „Prüfung fehlgeschlagen“, und Erfolg wie Fehler werden nur durch einen Klick außerhalb oder mit Esc beendet. „Über“ heißt nun „Projektinformationen“, „Änderungen“ ist neu, und alle drei Einträge führen direkt zu den drei Registerkarten der Infoseite.";
+            _de["日志页筛选按钮不再随焦点或七语计数位移，侧栏新增「常规」「其他」只读分组小标题；卸载器会等自身进程退出后再删除，卸载后不再残留卸载.exe。"] = "Die Filterschaltflächen der Protokollseite verschieben sich weder beim Fokuswechsel noch durch den Zähler in sieben Sprachen; die Seitenleiste erhält die nicht anklickbaren Gruppentitel „Allgemein“ und „Sonstiges“. Der Deinstallierer löscht sich erst nach Beendigung des eigenen Prozesses, sodass keine Deinstallationsdatei zurückbleibt.";
         }
 
         /// <summary>把整段中文文本转成繁体（内置说明在 zh-TW 下用）。</summary>
