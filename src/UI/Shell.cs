@@ -1070,6 +1070,8 @@ namespace QiDian
             for (int i = 0; i < olds.Length; i++) if (olds[i] != null && !map.ContainsKey(olds[i])) map[olds[i]] = news[i];
             BindThemeResources();
             Dialogs.ResetStyles();
+            // 011：Dlg 是独立 Window，不在 _all 里；用同一份 olds→news map 刷新已打开弹窗。
+            Dialogs.RefreshOpen(map);
             foreach (var e in _all) e.RefreshBrushes();
             if (_empty != null) _empty.Foreground = Theme.TextMuted;
             var dot = Find<Ellipse>("AdminDot");

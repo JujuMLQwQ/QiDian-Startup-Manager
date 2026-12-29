@@ -34,6 +34,52 @@ namespace QiDian
         static readonly Dictionary<string, Style> _cache = new Dictionary<string, Style>();
         public static void ResetStyles() { _cache.Clear(); }
 
+        /// <summary>已打开的 Dlg 登记列表：Dlg.Show() 的 finally 里注销，主题切换时可逐个刷新画刷。</summary>
+        static readonly List<Dlg> _open = new List<Dlg>();
+
+        /// <summary>
+        /// 由 Shell.SwapTheme() 在 Theme.Apply() 之后、Dialogs.ResetStyles() 同处调用。
+        /// 复用 olds→news 画刷 map：Dlg 是独立 Window，不在 Shell._all 里，仅靠 ResetStyles()
+        /// 重解析样式缓存不会更新已打开窗口里持有的旧 Theme.* 引用。
+        /// </summary>
+        public static void RefreshOpen(Dictionary<Brush, Brush> map)
+        {
+            if (map == null || map.Count == 0) return;
+            Dlg[] snapshot;
+            lock (_open) { snapshot = _open.ToArray(); }
+            foreach (var d in snapshot)
+            {
+                try { d.ApplyBrushMap(map); }
+                catch (Exception ex) { AppPaths.Log(ex, "弹窗主题刷新"); }
+            }
+        }
+
+        static readonly DependencyProperty[] BrushProps = new DependencyProperty[]
+        {
+            Control.BackgroundProperty, Control.ForegroundProperty, Control.BorderBrushProperty,
+            TextBlock.BackgroundProperty, TextBlock.ForegroundProperty,
+            Panel.BackgroundProperty, Border.BackgroundProperty, Border.BorderBrushProperty,
+            Shape.FillProperty, Shape.StrokeProperty
+        };
+
+        /// <summary>只替换本窗口视觉树里本地持有的旧画刷引用，不碰几何 / Effect / ScrollViewer。</summary>
+        static void Retint(DependencyObject node, Dictionary<Brush, Brush> map)
+        {
+            if (node == null || !(node is Visual || node is System.Windows.Media.Media3D.Visual3D)) return;
+            int n = VisualTreeHelper.GetChildrenCount(node);
+            for (int i = 0; i < n; i++) Retint(VisualTreeHelper.GetChild(node, i), map);
+            foreach (var dp in BrushProps)
+            {
+                object v = node.ReadLocalValue(dp);
+                if (v == DependencyProperty.UnsetValue) continue;
+                var br = v as SolidColorBrush;
+                if (br == null) continue;
+                Brush nb;
+                if (!map.TryGetValue(br, out nb)) continue;
+                try { node.SetValue(dp, nb); } catch { }
+            }
+        }
+
         static Style BtnStyle(string bg, string fg, string bd, string padding)
         {
             string key = "b|" + bg + fg + bd + padding;
@@ -148,7 +194,8 @@ namespace QiDian
             public StackPanel Body;
             public StackPanel Bar;
             public bool Result;
-            Border _root;
+            Border _shadow;   // 外层：只承载圆角投影，不承载内容
+            Border _root;     // 内层：圆角背景 + 1px 描边 + 按圆角裁剪的内容
 
             public Dlg(Window owner, string title, double w, double h, bool footer, bool draggable = true, bool compact = false)
             {
@@ -164,13 +211,24 @@ namespace QiDian
                 W.FontFamily = Theme.FontUI;
                 W.ResizeMode = ResizeMode.NoResize;
 
+                // 011 共用地基：投影挂到独立外层 Border，内层 _root 只做背景 / 描边 / 裁剪。
+                // 原先 Effect 直接挂在 _root 上，且带 CornerRadius 的 Border 不裁剪子内容：
+                // 浅色高对比下头尾两行的矩形内容会从圆角外露出方角，投影又把整个矩形子树
+                // 栅格化成暗边，深色下与背景融合看不出来。9 个 new Dlg(...) 调用点逐字不动。
+                _shadow = new Border();
+                _shadow.CornerRadius = new CornerRadius(12);
+                _shadow.Background = Theme.Panel;
+                _shadow.Effect = new DropShadowEffect { BlurRadius = 24, ShadowDepth = 4, Opacity = 0.45, Color = Colors.Black };
+                W.Content = _shadow;
+
                 _root = new Border();
                 _root.CornerRadius = new CornerRadius(12);
                 _root.Background = Theme.Panel;
                 _root.BorderBrush = Theme.Border;
                 _root.BorderThickness = new Thickness(1);
-                _root.Effect = new DropShadowEffect { BlurRadius = 24, ShadowDepth = 4, Opacity = 0.45, Color = Colors.Black };
-                W.Content = _root;
+                _root.SizeChanged += (s, e) => UpdateClip();
+                _root.Loaded += (s, e) => UpdateClip();
+                _shadow.Child = _root;
 
                 var g = new Grid();
                 // v1.26.2：compact=true 只有关闭询问窗使用（标题栏 36 / footer 48），其余弹窗逐字保持原值。
@@ -217,6 +275,23 @@ namespace QiDian
                 }
             }
 
+            /// <summary>把内层子内容裁到与 CornerRadius 一致的圆角矩形，杜绝矩形内容从圆角外露出。</summary>
+            void UpdateClip()
+            {
+                double w = _root.ActualWidth, h = _root.ActualHeight;
+                if (w <= 0 || h <= 0) return;
+                _root.Clip = new RectangleGeometry(new Rect(0, 0, w, h), 12, 12);
+            }
+
+            /// <summary>主题切换时只做画刷映射：不碰 CornerRadius / Effect / ScrollViewer / ResizeMode。</summary>
+            public void ApplyBrushMap(Dictionary<Brush, Brush> map)
+            {
+                if (map == null) return;
+                var content = W.Content as DependencyObject;
+                if (content != null) Retint(content, map);
+                UpdateClip();
+            }
+
             public void Gap(double h) { Body.Children.Add(new Border { Height = h }); }
 
             public TextBlock Section(string s)
@@ -254,8 +329,8 @@ namespace QiDian
                 {
                     W.Opacity = 0;
                     var sc = new ScaleTransform(0.96, 0.96);
-                    _root.RenderTransformOrigin = new Point(0.5, 0.5);
-                    _root.RenderTransform = sc;
+                    _shadow.RenderTransformOrigin = new Point(0.5, 0.5);
+                    _shadow.RenderTransform = sc;
                     W.Loaded += (s, e) =>
                     {
                         var dur = TimeSpan.FromMilliseconds(220);
@@ -265,7 +340,9 @@ namespace QiDian
                         sc.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.96, 1, dur) { EasingFunction = ease });
                     };
                 }
-                W.ShowDialog();
+                lock (_open) _open.Add(this);
+                try { W.ShowDialog(); }
+                finally { lock (_open) _open.Remove(this); }
                 return Result;
             }
         }
