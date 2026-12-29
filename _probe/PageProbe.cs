@@ -3060,9 +3060,8 @@ namespace QiDian
             string exe = AppPaths.ExePath.Replace('\\', '/');
             string data = AppPaths.DataDir.Replace('\\', '/');
             Console.WriteLine("ISO exe=" + exe + " data=" + data);
-            bool guard = exe.StartsWith("H:/Core/_out/qd1262/iso", StringComparison.OrdinalIgnoreCase)
-                && exe.IndexOf("Stftware", StringComparison.OrdinalIgnoreCase) < 0
-                && string.Equals(Path.GetFileName(exe), "QDTarget.exe", StringComparison.OrdinalIgnoreCase);
+            // 与 UpdGuard 共用同一份隔离夹具判定（此前这里另写死 qd1262，deliver 仍会 Exit(9)）。
+            bool guard = IsIsolatedProbeExe(exe);
             if (!guard) { Console.WriteLine("V1262 GUARD FAIL " + exe); Console.WriteLine("UPDASSETS GUARD FAIL " + exe); Environment.Exit(9); return; }
 
             var upd = UaField("_upd") as UpdateChecker.Result;
@@ -3354,10 +3353,10 @@ namespace QiDian
                 + (string.IsNullOrEmpty(detail) ? "" : " :: " + detail));
         }
 
-        /// <summary>共用隔离护栏：exe 必须落在 _out/qd1262/iso_ 下且名为 QDTarget.exe，且不在真机目录。</summary>
-        static bool UpdGuard(string prefix)
+        /// <summary>隔离夹具判定：exe 必须落在 _out/qd&lt;批次号&gt;/iso_ 下、名为 QDTarget.exe 且不在真机目录。
+        /// UpdGuard 与 UpdAssetsStart 共用同一份判定，避免两处各写一遍、漏改一处就把换批回归误杀。</summary>
+        static bool IsIsolatedProbeExe(string exe)
         {
-            string exe = AppPaths.ExePath.Replace('\\', '/');
             // 回归工装按批次落在 H:/Core/_out/qd<批次号>/iso_ 下。护栏只认这个隔离夹具前缀，
             // 不能写死单一批次目录：换一批回归副本时若仍认 qd1262，closeask / updint /
             // updconfirm / updgate / updflow / updnotes / updassets 会被 Exit(9) 全部误杀。
@@ -3372,9 +3371,16 @@ namespace QiDian
                     && exe.Substring(slash + 1).StartsWith("iso_", StringComparison.OrdinalIgnoreCase);
                 foreach (char c in batch) if (c < '0' || c > '9') { iso = false; break; }
             }
-            bool ok = iso
+            return iso
                 && exe.IndexOf("Stftware", StringComparison.OrdinalIgnoreCase) < 0
                 && string.Equals(Path.GetFileName(exe), "QDTarget.exe", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>共用隔离护栏：exe 必须落在 _out/qd&lt;批次号&gt;/iso_ 下且名为 QDTarget.exe，且不在真机目录。</summary>
+        static bool UpdGuard(string prefix)
+        {
+            string exe = AppPaths.ExePath.Replace('\\', '/');
+            bool ok = IsIsolatedProbeExe(exe);
             // 两种标记都打：V1262 是本轮口径，UPDGATE 是历史回归脚本的负控标记。
             if (!ok)
             {
