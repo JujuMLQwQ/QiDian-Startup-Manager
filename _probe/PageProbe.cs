@@ -2923,7 +2923,7 @@ namespace QiDian
         }
 
         // ============ v1.25.9 ①② 恢复态资产 + 焦点框专项（updassets [deliver]） ============
-        const string UaVer = "1.26.3";
+        const string UaVer = "1.26.4";
         static int _uaPass, _uaFail, _uaTicks, _uaMaxPct;
         static bool _uaDeliver, _uaSawDownloading, _uaSawReady, _uaDone, _uaSawChecking;
         static readonly List<string> _uaPhases = new List<string>();
@@ -3656,13 +3656,13 @@ namespace QiDian
             var tablePrimary = new List<string>();
             // F-24 阶段表注入的 upd 必须真的带 Release 结论：UpdateState.Derive 的
             // newer = CanUpgrade(upd, App.Version) 只认「检查成功 + Latest 严格高于自身版本」。
-            // 本轮 App.Version = 1.26.2，故 Latest 用 QA 假新版本 1.26.3（同 _lib.sh 的 UP）；
+            // 本轮 App.Version = 1.26.3，故 Latest 用 QA 假新版本 1.26.4（同 _lib.sh 的 UP）；
             // 否则 ReleaseTitle/ReleaseNotes 被置空、ShowRelease=false，9 字段逐语假红。
             // Title/Notes 的期望值统一走 UpdateChecker.SanitizeRelease，不改 UpdateState.cs / Derive。
             var probeRes = new UpdateChecker.Result
             {
-                Ok = true, Latest = "1.26.3", Newer = true,
-                Title = "v1.26.3", Notes = "QA release notes"
+                Ok = true, Latest = "1.26.4", Newer = true,
+                Title = "v1.26.4", Notes = "QA release notes"
             };
             var probeRel = UpdateChecker.SanitizeRelease(probeRes.Title, probeRes.Notes);
             for (int stg = 1; stg <= 5; stg++)
