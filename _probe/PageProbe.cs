@@ -446,7 +446,7 @@ namespace QiDian
             _names.Add("back2"); _acts.Add(BackTwoStep);
             _names.Add("detail"); _acts.Add(ShowDetail);
             _names.Add("detailend"); _acts.Add(ShowDetailEnd);
-            _names.Add("log"); _acts.Add(() => { SeedLog(); _shell.ShowPage(3); });
+            _names.Add("log"); _acts.Add(() => { SeedLog(); _shell.ShowPage(3); LogFocusCheck(); });
             _names.Add("log_cmd"); _acts.Add(() => { var rb = _win.FindName("LogChipCmd") as RadioButton; if (rb != null) rb.IsChecked = true; });
             _names.Add("log_err"); _acts.Add(() => { var rb = _win.FindName("LogChipErr") as RadioButton; if (rb != null) rb.IsChecked = true; });
             if (!(args.Length > 4 && args[4] == "notheme")) _names.Add("theme_log");

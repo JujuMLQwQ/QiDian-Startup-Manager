@@ -608,9 +608,11 @@
                 <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
                 <Setter Property="Foreground" Value="White"/>
               </Trigger>
+              <!-- 008：焦点态只换颜色，不改 BorderThickness。原来 1→1.5 会改胶囊 DesiredSize，
+                   焦点转到搜索框时列 0 重排，后面 3 个胶囊跟着相对位移。 -->
               <Trigger Property="IsKeyboardFocused" Value="True">
                 <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
-                <Setter TargetName="bd" Property="BorderThickness" Value="1.5"/>
+                <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverBrush}"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -1543,8 +1545,10 @@
           <!-- 筛选与搜索：命令 / 操作 / 错误三类，加关键字过滤 -->
           <Grid Grid.Row="1" Margin="2,0,0,12">
             <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="Auto"/>
-              <ColumnDefinition Width="*"/>
+              <!-- 008：列 0 定宽锁死四枚胶囊的横向基准；列 1 给 MinWidth，
+                   七语长计数撑宽列 2 时不会把弹性传导回搜索框与筛选按钮。 -->
+              <ColumnDefinition Width="340"/>
+              <ColumnDefinition Width="*" MinWidth="300"/>
               <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <StackPanel Orientation="Horizontal">
