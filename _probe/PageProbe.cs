@@ -3358,7 +3358,21 @@ namespace QiDian
         static bool UpdGuard(string prefix)
         {
             string exe = AppPaths.ExePath.Replace('\\', '/');
-            bool ok = exe.StartsWith("H:/Core/_out/qd1262/iso_", StringComparison.OrdinalIgnoreCase)
+            // 回归工装按批次落在 H:/Core/_out/qd<批次号>/iso_ 下。护栏只认这个隔离夹具前缀，
+            // 不能写死单一批次目录：换一批回归副本时若仍认 qd1262，closeask / updint /
+            // updconfirm / updgate / updflow / updnotes / updassets 会被 Exit(9) 全部误杀。
+            const string isoRoot = "h:/core/_out/qd";
+            bool iso = exe.StartsWith(isoRoot, StringComparison.OrdinalIgnoreCase);
+            if (iso)
+            {
+                int slash = exe.IndexOf('/', isoRoot.Length);
+                string batch = slash > isoRoot.Length
+                    ? exe.Substring(isoRoot.Length, slash - isoRoot.Length) : "";
+                iso = batch.Length > 0
+                    && exe.Substring(slash + 1).StartsWith("iso_", StringComparison.OrdinalIgnoreCase);
+                foreach (char c in batch) if (c < '0' || c > '9') { iso = false; break; }
+            }
+            bool ok = iso
                 && exe.IndexOf("Stftware", StringComparison.OrdinalIgnoreCase) < 0
                 && string.Equals(Path.GetFileName(exe), "QDTarget.exe", StringComparison.OrdinalIgnoreCase);
             // 两种标记都打：V1262 是本轮口径，UPDGATE 是历史回归脚本的负控标记。
