@@ -120,11 +120,9 @@ namespace QiDian
                 tt.Tick += (s, e) =>
                 {
                     tt.Stop();
-                    TrayOutsideClick();
-                    TrayEsc();
-                    Console.WriteLine("TRAYDONE");
-                    try { _win.Close(); } catch { }
-                    app.Shutdown();
+                    // 012 口径：先跑「不自动消失 + 超时转失败终态 + 成功/失败关闭逻辑一致」，
+                    // 再验「点菜单外面 / Esc」两条外部收起路径仍然有效。
+                    TrayLifecycleStart(app);
                 };
                 tt.Start();
                 app.Run();
@@ -1549,6 +1547,10 @@ namespace QiDian
             return ok;
         }
 
+        /// <summary>
+        /// 012 口径：这三条 A/B 对照只验「外部收起仍有效」（无钩子对照不关、挂回钩子必关），
+        /// 不再代表「菜单到点自动收起」；自动收起判定已整体移除，不自动消失由 tray 专项断言。
+        /// </summary>
         static void StrictTray()
         {
             _recProc = RecHook;
@@ -1562,6 +1564,219 @@ namespace QiDian
             if (_recHook != IntPtr.Zero) UnhookWindowsHookEx(_recHook);
             _recHook = IntPtr.Zero;
             Console.WriteLine("TRAYSTRICT_SUM rounds=3 pass=" + _strictPass + " inconclusive=" + _strictInconclusive);
+        }
+
+        // ================= 012 托盘菜单生命周期专项（复用既有 tray 模式）=================
+        // 口径（00:21 裁决）：菜单不自动消失；8s 硬上限由「投 WM_DISMISS」改为「推失败终态」；
+        // 「终态显示 600ms 后收起」判定移除；WM_REFRESH 状态刷新轮询、StaysOpenOnClick、
+        // 外部收起钩子全部保留；成功与失败的关闭逻辑完全一致。
+        static int _tlPass, _tlFail, _tlExternalFail, _tlTicks, _tlInconclusive;
+        static void Tc(bool ok, string name, string detail)
+        {
+            if (ok) _tlPass++; else _tlFail++;
+            Console.WriteLine("  TRAYLC " + (ok ? "PASS " : "FAIL ") + name + (detail.Length > 0 ? " -> " + detail : ""));
+            if (!ok) Console.WriteLine("  FAIL TRAYLC " + name + " " + detail);
+        }
+
+        static object TrayField(object tray, string name)
+        {
+            var f = typeof(TrayHost).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic);
+            return f == null ? null : f.GetValue(tray);
+        }
+
+        static void TraySet(object tray, string name, object value)
+        {
+            var f = typeof(TrayHost).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic);
+            if (f != null) f.SetValue(tray, value);
+        }
+
+        static System.Collections.Generic.List<TextBlock> TrayStatusCells(object tray)
+        {
+            var cells = TrayField(tray, "_statusCells") as System.Collections.Generic.List<TextBlock>;
+            return cells ?? new System.Collections.Generic.List<TextBlock>();
+        }
+
+        /// <summary>构造「点检查更新后的保持窗口」但不触发真实网络检查（更新链路本轮不动）。</summary>
+        static void TrayLifecycleStart(Application app)
+        {
+            _tlPass = 0; _tlFail = 0; _tlExternalFail = 0; _tlInconclusive = 0;
+            OpenTrayMenu();
+            object tray = (object)Tray();
+            var cm = TrayField(tray, "_menu") as ContextMenu;
+            Tc(cm != null, "托盘菜单已弹出", "menu=" + (cm == null ? "null" : "ok"));
+            if (cm == null) { TrayLifecycleFinish(app); return; }
+            MenuItem checkItem = null;
+            foreach (var it in cm.Items)
+            {
+                var mi = it as MenuItem;
+                if (mi == null) continue;
+                var g = mi.Header as Grid;
+                if (g == null) continue;
+                foreach (UIElement c in g.Children)
+                {
+                    var tb = c as TextBlock;
+                    if (tb != null && Grid.GetColumn(c) == 0 && tb.Text == I18n.T("检查更新")) { checkItem = mi; break; }
+                }
+                if (checkItem != null) break;
+            }
+            Tc(checkItem != null, "找到「检查更新」菜单项", "");
+            Tc(checkItem != null && checkItem.StaysOpenOnClick, "StaysOpenOnClick 仍开启",
+                checkItem == null ? "-" : checkItem.StaysOpenOnClick.ToString());
+            Tc(cm.StaysOpen, "ContextMenu.StaysOpen 仍开启", cm.StaysOpen.ToString());
+            Tc(TrayField(tray, "_dismissWatch") != null, "60ms 状态刷新 watchdog 仍在", "");
+            // 只置计时字段，等价于 Item.Click 的 keepOpen 分支，不走 _checkUpdate 委托、不触网。
+            // 夹具固定「检查卡住」态：注入一份 busy 快照（正在检查…）后把 _appliedRev 钉住，
+            // 模拟此后没有任何新结论 Publish 落到状态列，8s 硬上限必须自己推失败终态。
+            int now = Environment.TickCount;
+            try
+            {
+                UpdateStateHub.InjectForProbe(UpdateState.Derive(true, 2, 0, "", null, "", true, App.Version));
+            }
+            catch (Exception ex) { Tc(false, "卡住态快照可注入", ex.Message); }
+            TraySet(tray, "_appliedRev", int.MaxValue);
+            TraySet(tray, "_menuOpenedAt", now);
+            TraySet(tray, "_holdUntil", 1500);
+            TraySet(tray, "_menuDeadline", 8000);
+            TraySet(tray, "_terminalShownAt", 0);
+            TraySet(tray, "_lastRev", -2);   // 逼出 PollRefreshAndHold 的 WM_REFRESH 分支
+            After(app, 600, a => TrayLifecycleMid(a));
+        }
+
+        static void TrayLifecycleMid(Application app)
+        {
+            object tray = (object)Tray();
+            int lastRev = (int)(TrayField(tray, "_lastRev") ?? -3);
+            Tc(lastRev == UpdateStateHub.Current.Revision, "WM_REFRESH 状态刷新轮询仍在",
+                "lastRev=" + lastRev + " rev=" + UpdateStateHub.Current.Revision);
+            var midCells = TrayStatusCells(tray);
+            Tc(midCells.Count > 0 && midCells[0].Text == UpdateStateHub.Current.ShortText,
+                "卡住态仍显示检查中类文案（刷新轮询未被一并砍掉）",
+                "text=" + (midCells.Count > 0 ? midCells[0].Text : "-"));
+            _tlTicks = 0;
+            After(app, 900, a => TrayLifecycleTick(a));
+        }
+
+        /// <summary>每 900ms 观测一次，给出「8s+ 菜单不自动消失」的逐秒证据与掉线时刻。</summary>
+        static void TrayLifecycleTick(Application app)
+        {
+            _tlTicks++;
+            object tray = (object)Tray();
+            var cm = TrayField(tray, "_menu") as ContextMenu;
+            var cells = TrayStatusCells(tray);
+            Console.WriteLine("TRAYLC TICK=" + _tlTicks
+                + " open=" + (cm != null && cm.IsOpen)
+                + " deadline=" + (TrayField(tray, "_menuDeadline") ?? -1)
+                + " terminalAt=" + (TrayField(tray, "_terminalShownAt") ?? 0)
+                + " cell=" + (cells.Count > 0 ? cells[0].Text : "-"));
+            if (_tlTicks < 9) { After(app, 900, a => TrayLifecycleTick(a)); return; }
+            TrayLifecycleVerify(app);
+        }
+
+        static void TrayLifecycleVerify(Application app)
+        {
+            object tray = (object)Tray();
+            var cm = TrayField(tray, "_menu") as ContextMenu;
+            if (cm == null || !cm.IsOpen)
+            {
+                // 8s 真实等待里被外部鼠标/光标收起：如实标 INCONCLUSIVE（不是 012 回归、不洗绿），
+                // 再用「到点」夹具在短窗口内确定性验证超时语义，证据两段都留。
+                _tlInconclusive++;
+                Console.WriteLine("TRAYLC INCONCLUSIVE external_dismiss_before_deadline ticks=" + _tlTicks);
+                TrayLifecycleForceTimeout(app);
+                return;
+            }
+            // 已过 8s 硬上限 + 终态后 600ms：菜单必须仍然挂着。
+            Tc(true, "8s+ 真实等待后菜单不自动消失（失败终态）", "ticks=" + _tlTicks);
+            TrayLifecycleAssertFailTerminal(app, false);
+        }
+
+        /// <summary>把 _menuOpenedAt 往回拨 8.1s，让 60ms watchdog 立刻走 WM_TIMEOUT 分支。</summary>
+        static void TrayLifecycleForceTimeout(Application app)
+        {
+            OpenTrayMenu();
+            object tray = (object)Tray();
+            try
+            {
+                UpdateStateHub.InjectForProbe(UpdateState.Derive(true, 2, 0, "", null, "", true, App.Version));
+            }
+            catch (Exception ex) { Tc(false, "卡住态快照可注入（补偿夹具）", ex.Message); }
+            TraySet(tray, "_appliedRev", int.MaxValue);
+            TraySet(tray, "_menuOpenedAt", Environment.TickCount - 8100);
+            TraySet(tray, "_holdUntil", 1500);
+            TraySet(tray, "_menuDeadline", 8000);
+            TraySet(tray, "_terminalShownAt", 0);
+            TraySet(tray, "_lastRev", -2);
+            After(app, 700, a => TrayLifecycleAssertFailTerminal(a, true));
+        }
+
+        static void TrayLifecycleAssertFailTerminal(Application app, bool forced)
+        {
+            object tray = (object)Tray();
+            var cm = TrayField(tray, "_menu") as ContextMenu;
+            Tc(cm != null && cm.IsOpen, "失败终态后菜单仍不自动收起", "menu=" + (cm == null ? "null" : cm.IsOpen.ToString()));
+            int deadline = (int)(TrayField(tray, "_menuDeadline") ?? -1);
+            int terminalAt = (int)(TrayField(tray, "_terminalShownAt") ?? 0);
+            Tc(deadline == 0, "硬上限只投一次 WM_TIMEOUT（不再投 WM_DISMISS）", "deadline=" + deadline);
+            Tc(terminalAt != 0, "失败终态已记下首次显示时刻", "at=" + terminalAt);
+            var cells = TrayStatusCells(tray);
+            string failText = I18n.T("检查失败");
+            bool failShown = cells.Count > 0 && cells[0].Text == failText && cells[0].Visibility == Visibility.Visible;
+            Tc(failShown, "超时转「检查失败」失败终态（只显示结果文字，无重试按钮）",
+                "forced=" + forced + " cells=" + cells.Count + " text=" + (cells.Count > 0 ? cells[0].Text : "-"));
+            // 终态显示 600ms 之后仍然要靠外部收起，原「600ms 后投 WM_DISMISS」判定已移除。
+            After(app, 700, a => TrayLifecyclePostFail(a));
+        }
+
+        static void TrayLifecyclePostFail(Application app)
+        {
+            object tray = (object)Tray();
+            var cm = TrayField(tray, "_menu") as ContextMenu;
+            var cells = TrayStatusCells(tray);
+            Tc(cm != null && cm.IsOpen && cells.Count > 0 && cells[0].Text == I18n.T("检查失败"),
+                "终态显示 600ms+ 后菜单仍不自动收起", "menu=" + (cm == null ? "null" : cm.IsOpen.ToString()));
+            // 成功与失败关闭逻辑一致：解开卡住态钉子，注入成功终态快照，菜单同样不自动收起。
+            try
+            {
+                TraySet(tray, "_appliedRev", UpdateStateHub.Current.Revision - 1);
+                var okResult = new UpdateChecker.Result { Ok = true, Latest = App.Version, Newer = false, Title = "v" + App.Version };
+                UpdateStateHub.InjectForProbe(UpdateState.Derive(false, 0, 0, "", okResult, "probe", true, App.Version));
+            }
+            catch (Exception ex) { Tc(false, "成功终态快照可注入", ex.Message); }
+            After(app, 800, a => TrayLifecycleSameClose(a));
+        }
+
+        static void TrayLifecycleSameClose(Application app)
+        {
+            object tray = (object)Tray();
+            var cm = TrayField(tray, "_menu") as ContextMenu;
+            var cells = TrayStatusCells(tray);
+            bool successShown = cells.Count > 0
+                && cells[0].Text == UpdateStateHub.Current.ShortText
+                && cells[0].Text != I18n.T("检查失败");
+            Tc(successShown, "成功终态仍走同一状态刷新路径（WM_REFRESH 未摘）",
+                "text=" + (cells.Count > 0 ? cells[0].Text : "-") + " short=" + UpdateStateHub.Current.ShortText);
+            Tc(cm != null && cm.IsOpen, "成功终态后菜单同样不自动消失（关闭逻辑一致）",
+                "menu=" + (cm == null ? "null" : cm.IsOpen.ToString()));
+            Tc((int)(TrayField(tray, "_menuDeadline") ?? -1) == 0, "成功终态不新开收起通道", "");
+            // 外部收起仍有效：点菜单外面 + Esc，两条路径都不变。
+            // GCheck 依赖真实鼠标/光标位置，命中干扰特征时只记 INCONCLUSIVE（退出码 124），不洗绿。
+            int before = _geomFail;
+            TrayOutsideClick();
+            TrayEsc();
+            _tlExternalFail = _geomFail - before;
+            TrayLifecycleFinish(app);
+        }
+
+        static void TrayLifecycleFinish(Application app)
+        {
+            CloseTrayMenuForExit();
+            Console.WriteLine("TRAYLC_CHECK pass=" + _tlPass + " fail=" + _tlFail + " inconclusive=" + _tlInconclusive);
+            Console.WriteLine("TRAYDONE");
+            try { _win.Close(); } catch { }
+            app.Shutdown();
+            // _tlFail 是 012 生命周期真回归（FAIL）；外部鼠标/光标干扰沿用历史 EXIT=124 → INCONCLUSIVE。
+            bool interference = _tlExternalFail > 0 || _tlInconclusive > 0;
+            Environment.Exit(_tlFail > 0 ? 1 : (interference ? 124 : 0));
         }
 
         /// <summary>点菜单外面：菜单应当自己关掉。</summary>

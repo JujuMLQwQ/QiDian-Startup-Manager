@@ -733,8 +733,9 @@ namespace QiDian
         const int WH_MOUSE_LL = 14, WH_KEYBOARD_LL = 13;
 
         const int WM_TRAY = 0x8001;          // WM_APP + 1：托盘回调消息
-        const int WM_DISMISS = 0x8007;       // WM_APP + 7：线程池请求收起托盘菜单
+        const int WM_DISMISS = 0x8007;       // WM_APP + 7：外部收起路径专用（点菜单外面 / Esc）
         const int WM_REFRESH = 0x8008;       // WM_APP + 8：线程池请求只读刷新状态列（不改 IsOpen / _menuRect / 钩子）
+        const int WM_TIMEOUT = 0x8009;       // WM_APP + 9：检查卡住 / 超时，把状态列推成失败终态（不收起菜单）
         const int WM_LBUTTONDBLCLK = 0x0203;
         const int WM_RBUTTONUP = 0x0205;
 
@@ -973,8 +974,9 @@ namespace QiDian
 
         /// <summary>
         /// 线程池边界：只读 int / Revision 等值类型并 PostMessage，绝不碰任何 DependencyObject。
-        /// 兜底慢路径：Changed 快路径被 Popup 嵌套 DispatcherFrame 压住时，60ms 内投递 WM_REFRESH；
-        /// 同时按 Q3 口径在终态显示 600ms 后（或硬上限 8000ms）投递 WM_DISMISS。
+        /// 012：兜底慢路径 WM_REFRESH 状态刷新轮询照常保留；_menuDeadline 的用途由
+        /// 「投 WM_DISMISS 收起」改为「投 WM_TIMEOUT 推失败终态」；原「终态显示 600ms 后收起」
+        /// 判定彻底移除。菜单不再自动消失，成功与失败都只靠点菜单外面 / Esc 收起。
         /// </summary>
         void PollRefreshAndHold()
         {
@@ -987,11 +989,10 @@ namespace QiDian
             if (_menuDeadline == 0) return;
             int now = Environment.TickCount;
             int age = now - _menuOpenedAt;
-            bool terminalShown = _terminalShownAt != 0 && now - _terminalShownAt >= 600;
-            if (age >= _menuDeadline || (age >= _holdUntil && terminalShown))
+            if (age >= _menuDeadline && age >= _holdUntil)
             {
-                _menuDeadline = 0;   // 只投一次，避免连发 WM_DISMISS
-                try { PostMessage(_hwnd, WM_DISMISS, IntPtr.Zero, IntPtr.Zero); } catch { }
+                _menuDeadline = 0;   // 只投一次，避免连发 WM_TIMEOUT
+                try { PostMessage(_hwnd, WM_TIMEOUT, IntPtr.Zero, IntPtr.Zero); } catch { }
             }
         }
 
@@ -1021,16 +1022,28 @@ namespace QiDian
             }
         }
 
-        /// <summary>状态文字 + 可选 ✓ 的统一渲染点；文字列绝不裁切，状态列超宽只裁自身并留 ToolTip 全文。</summary>
-        void SetStatusCell(TextBlock cell, UpdateSnapshot s, bool? check)
+        /// <summary>
+        /// 状态文字 + 可选 ✓ 的统一渲染点；文字列绝不裁切，状态列超宽只裁自身并留 ToolTip 全文。
+        /// 012：forcedText/forcedBrush 是失败终态的同一条渲染路径，成功态与失败态共用本方法，
+        /// 不开特殊通道、不投 WM_DISMISS；失败终态只显示结果文字，不加重试按钮。
+        /// </summary>
+        void SetStatusCell(TextBlock cell, UpdateSnapshot s, bool? check,
+                           string forcedText = null, SolidColorBrush forcedBrush = null)
         {
-            if (cell == null || s == null) return;
+            if (cell == null) return;
             bool host = cell.Tag is bool && (bool)cell.Tag;
             string text = "";
             bool visible = false;
             SolidColorBrush brush = Theme.TextMuted;
             string tip = null;
-            if (host)
+            if (forcedText != null)
+            {
+                text = forcedText;
+                visible = true;
+                brush = forcedBrush ?? Theme.TextMuted;
+                tip = forcedText;
+            }
+            else if (host && s != null)
             {
                 tip = s.Detail + " · " + I18n.T("上次检查") + "：" + s.LastCheck;
                 if (!string.IsNullOrEmpty(s.ShortText))
@@ -1052,6 +1065,19 @@ namespace QiDian
             cell.Visibility = visible ? Visibility.Visible : Visibility.Hidden;
             cell.Foreground = brush;
             cell.ToolTip = tip;
+        }
+
+        /// <summary>
+        /// 012 失败终态：超时后状态列显示「检查失败」，复用既有词条（_de 已齐，零新增文案）。
+        /// 与成功终态的关闭逻辑完全一致 —— 不投 WM_DISMISS、不自动收起，只靠外部钩子收起。
+        /// </summary>
+        void FailTerminal()
+        {
+            if (_menu == null) return;
+            if (_terminalShownAt != 0) return;   // 已经出过结论（成功或失败）就不覆盖
+            _terminalShownAt = Environment.TickCount;
+            foreach (var cell in _statusCells)
+                SetStatusCell(cell, null, null, I18n.T("检查失败"), Theme.RiskHigh);
         }
 
         /// <summary>幂等：两条刷新通道最终都落到这里，按 Revision 去重；终态记下首次显示时刻。</summary>
@@ -1286,6 +1312,7 @@ namespace QiDian
                 return IntPtr.Zero;
             }
             if (msg == WM_DISMISS) { CloseMenu(); return IntPtr.Zero; }
+            if (msg == WM_TIMEOUT) { FailTerminal(); return IntPtr.Zero; }
             if (msg == WM_TRAY)
             {
                 int ev = (int)(lParam.ToInt64() & 0xFFFF);
